@@ -38,7 +38,7 @@ import {
   type CustomBinding,
 } from "../../lib/keymap";
 import type { RendererMode } from "../../lib/renderer";
-import { t, type StringKey } from "../../lib/strings";
+import { listed, t, type StringKey } from "../../lib/strings";
 
 /** One of the six. A section id that is not here does not compile. */
 export type SettingsSectionId =
@@ -278,7 +278,7 @@ export function discoveryKey(d: api.Discovery, index: number): string {
  */
 export function systemAppearanceNote(system: "light" | "dark" | "unreadable" | null): string {
   if (system === null) return t("settings.theSystemSettingHasNot");
-  return t("settings.theSystemIsCurrently", { system });
+  return t(system === "dark" ? "settings.systemIsDark" : system === "light" ? "settings.systemIsLight" : "settings.systemIsUnreadable");
 }
 
 /**
@@ -292,9 +292,7 @@ export function systemAppearanceNote(system: "light" | "dark" | "unreadable" | n
 export function rendererInUse(inUse: RendererMode[]): string {
   if (inUse.length === 0) return t("settings.renderer.none");
   if (inUse.length === 1) return t("settings.drawingWith", { renderer: RENDERER_NAMES[inUse[0]!] });
-  return t("settings.panesAreDrawingWithA", { inUse: inUse
-    .map((m) => RENDERER_NAMES[m])
-    .join(" and ") });
+  return t("settings.panesAreDrawingWithA", { inUse: listed(inUse.map((m) => RENDERER_NAMES[m])) });
 }
 
 /**
@@ -823,7 +821,7 @@ export function dockerLines(probe: api.IsolationStatus["probe"]): string[] {
       : [];
   return [
     ...found,
-    `Container: ${capabilityNote(probe.container)}`,
+    t("settings.containerProbe", { note: capabilityNote(probe.container) }),
     `gVisor: ${capabilityNote(probe.gvisor)}`,
   ];
 }
@@ -838,7 +836,7 @@ export function savedLine(saved: api.IsolationStatus["defaults"]): string {
   }
   const d = saved.defaults;
   const image = d.image ? t("settings.image", { image: d.image, imageId: d.image_id ?? t("settings.noId") }) : "";
-  return `Saved: ${TIER_WORDS[d.default_tier]}${image}.`;
+  return t("settings.savedTier", { tier: `${TIER_WORDS[d.default_tier]}${image}` });
 }
 
 /** The tier row's sub: what a launch can use now, then what is saved. */

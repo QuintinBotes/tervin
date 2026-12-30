@@ -1960,6 +1960,10 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "nolasīts no {n} no {reporting} {n, plural, zero {komandām} one {komandas} other {komandām}}, kas to ziņoja",
   "debug.dock.group.show": "Rādīt {what}",
+  "debug.dock.group.errors": "{n, plural, zero {kļūdas} one {kļūdas} other {kļūdas}}",
+  "debug.dock.group.warnings": "{n, plural, zero {brīdinājumus} one {brīdinājumus} other {brīdinājumus}}",
+  "debug.dock.group.info": "{n, plural, zero {informatīvos} one {informatīvos} other {informatīvos}}",
+  "debug.dock.group.hints": "{n, plural, zero {padomus} one {padomus} other {padomus}}",
   "debug.dock.group.hide": "Paslēpt {what}",
   "debug.diagnostic.open": "Atvērt {path} skatā Review. Review rāda faila diff, nevis rindu {line}.",
   "debug.diagnostic.noRoute": "{where}. Tervin šo ceļu diskā nav redzējis, tāpēc nav, kur iet.",
@@ -2244,6 +2248,13 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.left.lines": "{n, plural, zero {# rindu} one {# rinda} other {# rindas}}, garākas par 64 KB",
   "search.text.filtered":
     "Nemeklēts: faila teksts neko nepasaka par to, kas to rakstījis, kur un kad. {n, plural, zero {Iestatīti} one {Iestatīts} other {Iestatīti}}: {named}. Notīriet, lai atkal meklētu failos.",
+  "search.set.project": "projekts",
+  "search.set.branch": "zars",
+  "search.set.host": "resursdators",
+  "search.set.date": "datums",
+  "search.set.status": "statuss",
+  "search.set.tag": "birka",
+  "search.set.errors": "kļūdas",
   "search.scrollback.bound":
     "Pārmeklēts: {panes, plural, zero {# rūšu} one {# rūts} other {# rūtis}}, jaunākā rinda pirmā, ne vairāk kā {rows} atbilstošas rindas rūtī. Cilnei, ko neesat atvēruši, nav termināļa, ko meklēt. {find}",
   "search.scrollback.secret":
@@ -3450,11 +3461,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Jaunā zara nosaukums. Tāda vēl nedrīkst būt.",
   "template.base": "Zars, no kura sākt. Tukšs nozīmē pašlaik aktīvo komitu.",
   "template.pickFolder": "Izvēlēties mapi…",
-  "template.worktree.makes": "„Atvērt” izveido Git worktree vietā",
-  "template.worktree.on": "jaunajā zarā",
-  "template.worktree.from": "sākot no",
+  "template.worktree.whole":
+    "„Atvērt” izveido Git worktree vietā {path} jaunajā zarā {branch}, sākot no {base} ({commit}). Tervin to nekad nenoņem.",
   "template.worktree.head": "pašlaik aktīvā komita",
-  "template.worktree.stays": "Tervin to nekad nenoņem.",
   "template.worktree.leftUnopened":
     "Worktree vietā {path} tika izveidots un joprojām tur ir. Nekas tajā netika atvērts un neviena komanda netika izpildīta, jo tā recenzija tika aizvērta vai projekts iepriekš mainījās.",
   "template.worktree.elsewhere":
@@ -5273,8 +5282,9 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Patēriņš",
   "app.diagnostics": "Diagnostika",
   "app.settings": "Iestatījumi",
-  "app.thisShellEnds": "Šī čaula beigsies:",
-  "app.theseShellsEnd": "Šīs čaulas beigsies:",
+  "app.shellsEnd":
+    "{n, plural, zero {Šīs čaulas beigsies:} one {Šī čaula beigsies:} other {Šīs čaulas beigsies:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Atcelt",
   "app.closePane": "Aizvērt rūti",
   "app.replaceTab": "Aizstāt cilni",
@@ -5332,9 +5342,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin to nevar atsaukt. Jūsu atbilde nonāk audita žurnālā, Iestatījumos, sadaļā Rules.",
   "approvalSheet.workingDirectory": "Darba direktorija",
   "approvalSheet.host": "Resursdators",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Lai ko jūs izvēlētos, tas nonāk audita žurnālā kā jūsu lēmums, un Iestatījumi uzskaita tos, ko nevarēja ierakstīt. Atļaujot šo, tiek atļauta tieši šī darbība un neviena cita: „jā” komandai",
-  "approvalSheet.isNeverAYesTo": "nekad nav „jā” komandai",
+  "approvalSheet.yourDecisionIsLogged":
+    "Lai ko jūs izvēlētos, tas nonāk audita žurnālā kā jūsu lēmums, un Iestatījumi uzskaita tos, ko nevarēja ierakstīt. Atļaujot šo, tiek atļauta tieši šī darbība un neviena cita: „jā” komandai {asked} nekad nav „jā” komandai {other}.",
   "approvalSheet.tervinDidNotWorkThis": "Tervin to neizskaitļoja: šis pieprasījums nav komandrinda.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin nevarēja pateikt. Rinda sastāv no aizvietojumiem, tāpēc to, kurp tā ved, izlemj izpildes brīdī.",
@@ -5342,7 +5351,6 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "Ceļi ārpus repozitorija kopijas, kas tika dota šim Thread.",
   "approvalSheet.pathsInsideTheCopyOf": "Ceļi repozitorija kopijā, kas tika dota šim Thread.",
   "blocksPanel.running": "Darbojas",
-  "blocksPanel.commands": "{n} komandas",
   "blocksPanel.noBlocksMatchThisFilter":
     "Neviena Block neatbilst šim filtram. Notīriet augstāk esošo meklēšanas lauku vai izslēdziet filtrus blakus; jebkurš no tiem var turēt šo sarakstu tukšu.",
   "blocksPanel.noBlocksYet": "Block vēl nav.",
@@ -5568,7 +5576,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓, lai pārvietotos, ↵, lai ieliktu. Pieņemot vienu, trūkstošās rakstzīmes tiek ierakstītas uzvednē. Return netiek nosūtīts; darbojas jūsu čaulas taustiņu piesaistes.",
   "completionMenu.close": "Aizvērt",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} komandas",
   "completionMenu.wholeLine": "visa rinda",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules nevarēja nolasīt šo rindu: {failed}",
   "completionMenu.aliasExpanded": "Aizstājvārds izvērsts",
@@ -5632,14 +5639,18 @@ export const LINES: LanguageFile["LINES"] = {
     "zemāk pieraksta cilnes un rūtis, kurās esat, un nākamreiz tas atveras tāpat.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Nekas šeit atvērtais nav atverams no jauna, tāpēc nav ko saglabāt. Rūts, kurā darbojas aģents, nav pārstartējama; tās Thread ir Vēsturē.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} var saglabāt.",
   "connectionsPanel.launch": "Palaist",
   "connectionsPanel.save": "Saglabāt",
   "connectionsPanel.cancel": "Atcelt",
   "connectionsPanel.commandFor": "Komanda priekš {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Šeit saglabāta komanda tiek ierakstīta tās rūts uzvednē, kad salikums atveras, ar kursoru aiz tās. Tervin to nenosūta.",
-  "connectionsPanel.in": "{p} cilnē {t}",
+  "connectionsPanel.runsCommands": "izpilda {commands}",
+  "connectionsPanel.typesCommands": "ieraksta {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, zero {# rūšu} one {# rūts} other {# rūtis}} {tabs, plural, zero {# cilnēs} one {# cilnē} other {# cilnēs}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "Var saglabāt: {panes, plural, zero {# rūšu} one {# rūts} other {# rūtis}} {tabs, plural, zero {# cilnēs} one {# cilnē} other {# cilnēs}}.",
   "connectionsPanel.runs": "Izpilda: {preview}",
   "connectionsPanel.startsIn": "Sākas mapē",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5683,8 +5694,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin nevarēja noskaidrot, kuri galapunkti darbojas, tāpēc pagaidām neko nevar jautāt.",
   "describeCommand.lookAgain": "Meklēt vēlreiz",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Neviens modeļa galapunkts neatbild, tāpēc nav kam jautāt un nekas netiek nosūtīts. Palaidiet lokālu serveri, piemēram, LM Studio vai Ollama, vai pievienojiet galapunktu Iestatījumos, sadaļā Aģenti:",
+  "describeCommand.noEndpointOpenSettings":
+    "Neviens modeļa galapunkts neatbild, tāpēc nav kam jautāt un nekas netiek nosūtīts. Palaidiet lokālu serveri, piemēram, LM Studio vai Ollama, vai pievienojiet galapunktu Iestatījumos, sadaļā Aģenti: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Iestatījumi komandu paletē",
   "describeCommand.answeredBy": "Atbildēja",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5800,6 +5811,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Izvēlieties bāzes zaru",
   "launchModal.localBranches": "Lokālie zari",
   "launchModal.branch": "Zars",
+  "launchModal.branchLine": "Zars: {branch}",
   "launchModal.whereItRuns": "Kur tas darbojas",
   "launchModal.thisMachine2": "Šis dators",
   "launchModal.hostsInYourSshConfig": "Resursdatori jūsu ssh konfigurācijā",
@@ -5902,8 +5914,9 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", komitētu repozitorijā, ar tekstu un komandu šūnām, kas izpildās pa vienai.",
   "notebook.commands": "{n, plural, zero {# komandu} one {# komanda} other {# komandas}}",
-  "notebook.runs": "{n, plural, zero {# run} one {# run} other {# run}}",
-  "notebook.recorded": "pierakstīti",
+  "notebook.runsInList": "pierakstīti {n, plural, zero {# run} one {# run} other {# run}}",
+  "notebook.runsDropped":
+    "{n, plural, zero {Atmestas # vecāku run atsauču} one {Atmesta # vecāka run atsauce} other {Atmestas # vecākas run atsauces}}: burtnīca patur dažas jaunākās katrai šūnai. Pašas Block joprojām ir vēsturē.",
   "notebook.discoveryStoppedAtItsCap":
     "Atklāšana apstājās pie griestiem, tāpēc šī ir daļa no tā, kas tur ir, nevis viss.",
   "notebook.newNotebookName": "Jaunās burtnīcas nosaukums",
@@ -5912,10 +5925,6 @@ export const LINES: LanguageFile["LINES"] = {
     "Šī burtnīca vēl nav ierakstīta. Šūna tiek izpildīta tā, kā tā ir failā, tāpēc vispirms saglabājiet to.",
   "notebook.hasNotFinishedTervinFollows": "„{name}” vēl nav pabeigts. Tervin seko vienai secībai vienlaikus.",
   "notebook.theFocusedPaneHasNo": "Fokusētajā rūtī nedarbojas čaula, tāpēc nav kam nosūtīt komandu.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, zero {# vecāku run atsauču} one {# vecāka run atsauce} other {# vecākas run atsauces}}",
-  "notebook.droppedANotebookKeepsThe":
-    "vairs nav: burtnīca patur dažas jaunākās katrai šūnai. Pašas Block joprojām ir vēsturē.",
   "notebook.line": "{line}. rinda: {detail}",
   "notebook.thisNotebookIsEmpty": "Šī burtnīca ir tukša.",
   "notebook.edit": "Rediģēt",
@@ -5958,7 +5967,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Process beidzies. {closeChord} aizver šo rūti.",
   "paneTree.processExited": "Process beidzies.",
   "paneTree.resizePanes": "Mainīt rūšu izmēru",
-  "partnerSheet.reported": "{command}: ziņoja {passed}",
+  "partnerSheet.reportedPassed": "{command}: ziņots kā izdevies",
+  "partnerSheet.reportedFailed": "{command}: ziņots kā neizdevies",
   "pasteHistory.thereIsNoPaneTo": "Nav rūts, kurā ielīmēt.",
   "pasteHistory.pasteHistory": "Ielīmējumu vēsture",
   "pasteHistory.searchWhatYouCopiedOr": "Meklēt to, ko šeit kopējāt vai ielīmējāt",
@@ -6013,6 +6023,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "no {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin šis nosaukums jau ir",
   "projectInstructions.ignoredIsPresent": "ignorēts, ir {beside}",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "lasa",
+  "projectInstructions.ignored": "ignorēts",
   "projectInstructions.readAfterWorkspaceTrust": "lasa pēc darbvides uzticēšanas",
   "projectInstructions.inForce": "spēkā",
   "projectInstructions.afterTrust": "pēc uzticēšanas",
@@ -6048,6 +6061,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.noMatches": "Nav atbilstību",
   "promptHistory.nothingRecordedYet": "Vēl nekas nav pierakstīts",
   "promptHistory.results": "{n, plural, zero {# rezultātu} one {# rezultāts} other {# rezultāti}}",
+  "promptHistory.you": "jūs",
   "promptHistory.searchWhatYouAskedAnd": "Meklēt to, ko jautājāt, un ko aģenti atbildēja",
   "promptHistory.searchPrompts": "Meklēt uzvednēs",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6081,8 +6095,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Meklēt saglabātajās komandās",
   "savedCommands.searchSavedCommands2": "Meklēt saglabātajās komandās",
   "savedCommands.nothingSavedMatches": "Neviena saglabātā neatbilst „{query}”.",
-  "savedCommands.nothingSavedYet": "Vēl nekas nav saglabāts.",
-  "savedCommands.belowWritesOneWithThe": "zemāk uzraksta vienu, ar nosauktām mainīgajām daļām:",
+  "savedCommands.nothingYetSaveOne":
+    "Vēl nekas nav saglabāts. {control} zemāk uzraksta vienu, ar nosauktām mainīgajām daļām: {example}.",
   "savedCommands.toFill": "{n} jāaizpilda",
   "savedCommands.forgetThisCommand": "Aizmirst šo komandu",
   "savedCommands.forget": "Aizmirst",
@@ -6103,9 +6117,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Nav daļu, ko aizpildīt; tā nonāk tieši rūtī.",
   "savedCommands.youWillBeAskedFor": "Jums prasīs: {unique}",
   "savedCommands.save": "Saglabāt",
-  "savedPrompts.noPromptIsKeptYet": "Vēl nav paturētas uzvednes.",
+  "savedPrompts.nothingYetKeepOne":
+    "Vēl nav paturētas uzvednes. {control} zemāk uzraksta vienu, ar nosauktām mainīgajām daļām: {example}.",
   "savedPrompts.keepAPrompt": "Paturēt uzvedni",
-  "savedPrompts.belowWritesOneWithThe": "zemāk uzraksta vienu, ar nosauktām mainīgajām daļām:",
   "searchOverlay.n1LongCommand": "1 gara komanda",
   "searchOverlay.longCommands": "{inPart} garas komandas",
   "searchOverlay.searchedInPart": ", {result} meklēts daļēji",
@@ -6178,6 +6192,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} darbojas šajā rūtī. Šis atver Tervin ierakstu par to, „{title}”.",
   "terminalPane.noBranch": "nav zara",
+  "terminalPane.mode": "Režīms: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Lasa ievadi, ko neatbalso: ekrāns netiek saglabāts, apraide apturēta, ielīmētais netiek paturēts",
   "terminalPane.searchScrollback": "Meklēt ritināšanas vēsturē",
@@ -6284,8 +6299,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "ansi melnā · {ratio} · aizpildījums, nevis teksta krāsa, tāpēc to mēra, bet augšā neskaita",
   "themeEditor.swatch": "{key} krāsas paraugs",
-  "threadPanel.noThreadOpenDescribeA":
-    "Neviens Thread nav atvērts. Aprakstiet uzdevumu zemāk esošajā ziņojuma laukā un nosūtiet to ar",
+  "threadPanel.noThreadOpenSendOne":
+    "Neviens Thread nav atvērts. Aprakstiet uzdevumu zemāk esošajā ziņojuma laukā un nosūtiet to ar {control}.",
   "threadPanel.theSendButton": "pogu „Nosūtīt”",
   "threadPanel.nothingHasHappenedOnThis": "Šajā Thread vēl nekas nav noticis.",
   "threadPanel.typesThisAtTheFocused":
@@ -6392,7 +6407,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Pēdējā diena",
   "universalSearch.pastWeek": "Pēdējā nedēļa",
   "universalSearch.pastMonth": "Pēdējais mēnesis",
-  "universalSearch.and": "{controls} un {last}",
   "universalSearch.theFiltersCouldNotBe":
     "{n, plural, zero {Filtrus} one {Filtru} other {Filtrus}} {named} nevarēja izveidot: {reasons} {n, plural, zero {To nav} one {Tā nav} other {To nav}} šeit, jo lasīšana neizdevās, nevis tāpēc, ka nav no kā izvēlēties.",
   "universalSearch.blocks": "Block",
@@ -6434,7 +6448,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} līdz šim",
   "universalSearch.theMostAskedFor": "{counted} · prasītais maksimums",
   "universalSearch.aPaneThatHasClosed": "rūts, kas aizvērta",
-  "universalSearch.and2": "{set} un {last}",
   "universalSearch.open": "atvērt",
   "webPage.webPage": "interneta lapa: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6638,8 +6651,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Gaida",
   "graph.noPackagesOnThisMap": "Šajā kartē nav pakotņu",
   "graph.noAgentsRunning": "Neviens aģents nedarbojas",
-  "graph.threads": "Thread",
-  "graph.recordedHandoffs": "{laid} {view}, pierakstītas nodošanas: {laid2}",
+  "graph.packagesAndDependencies":
+    "{packages, plural, zero {# pakotņu} one {# pakotne} other {# pakotnes}}, {dependencies, plural, zero {# atkarību} one {# atkarība} other {# atkarības}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, zero {# Thread} one {# Thread} other {# Thread}}, {handoffs, plural, zero {# pierakstītu nodošanu} one {# pierakstīta nodošana} other {# pierakstītas nodošanas}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, zero {# Role} one {# Role} other {# Role}}, {handoffs, plural, zero {# pierakstītu nodošanu} one {# pierakstīta nodošana} other {# pierakstītas nodošanas}}",
   "history.history": "Vēsture",
   "history.aboutTheseResults": "Par šiem rezultātiem",
   "history.slowestHere": "Lēnākais šeit",
@@ -6866,6 +6883,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Iziet no grupas",
   "tabMenu.closeTab": "Aizvērt cilni",
   "timeline.approvalRequested": "prasīts apstiprinājums",
+  "timeline.completed": "pabeigts",
   "timeline.at": "{kind} plkst. {at}",
   "timeline.playhead": "Atskaņošanas galva",
   "timeline.pause": "Pauzēt",
@@ -6896,6 +6914,9 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Šis fails dod {slot} bez sarkanās, zaļās un zilās komponentes starp 0 un 1.",
   "themefile.thatIterm2ColourSchemeHas": "Šai iTerm2 krāsu shēmai nav {missing}.",
+  "themefile.importedFromIterm2": "Importēts no iTerm2 krāsu shēmas, kas zīmēta fonam {background}.{read}",
+  "themefile.coloursAreGivenIn": "Tās krāsas ir dotas {spaces} un nolasītas kā sRGB.",
+  "themefile.carriedTransparency": "Ar caurspīdīgumu, kāda paletei nav: {names}.",
   "themes.dark": "Tumšs",
   "themes.light": "Gaišs",
   "themes.aStoredTheme": "saglabāta tēma",
@@ -7197,7 +7218,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "„{keys}” nav derīga kombinācija vai kombināciju secība.",
   "layouts.theTerminalProfileIsNo":
     "Termināļa profila {profileId} vairs nav terminals.toml, tāpēc {titles} izkārtojumā „{name}” atveras bez tā tēmas un fonta. To, ko tās izpilda, tas neskar: komanda, direktorija un vide tika saglabāta ar konfigurāciju.",
-  "layouts.and": "{quoted} un {quoted2}",
   "layouts.aControlCharacterWhichA": "vadības rakstzīme, ko rindas redaktors lasa kā taustiņu",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "divvirzienu formatēšanas rakstzīme, kas maina secību, kādā komandu zīmē",
@@ -7316,6 +7336,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Ritināšanas vēstures vi režīms",
   "scrollback.lineOf": "rinda {line} no {total}",
   "scrollback.selectingLines": "atlasa rindas",
+  "scrollback.selecting": "atlasa",
   "scrollback.pending": "{pending} gaida",
   "session.tabsSplitsEachPanesDirectory":
     "Cilnes, dalījumi, katras rūts direktorija un nesenā izvade atgriežas, palaižot.",
@@ -7328,6 +7349,21 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Atteikts",
   "severity.error": "Kļūda",
   "severity.warning": "Brīdinājums",
+  "count.errors": "{n, plural, zero {# kļūdu} one {# kļūda} other {# kļūdas}}",
+  "count.warnings": "{n, plural, zero {# brīdinājumu} one {# brīdinājums} other {# brīdinājumi}}",
+  "count.info": "{n, plural, zero {# informatīvu} one {# informatīvs} other {# informatīvi}}",
+  "count.hints": "{n, plural, zero {# padomu} one {# padoms} other {# padomi}}",
+  "count.panes": "{n, plural, zero {# rūšu} one {# rūts} other {# rūtis}}",
+  "count.commandLines": "{n, plural, zero {# komandrindu} one {# komandrinda} other {# komandrindas}}",
+  "count.cells": "{n, plural, zero {# šūnu} one {# šūna} other {# šūnas}}",
+  "count.servers": "{n, plural, zero {# serveru} one {# serveris} other {# serveri}}",
+  "count.messages": "{n, plural, zero {# ziņojumu} one {# ziņojums} other {# ziņojumi}}",
+  "count.characters": "{n, plural, zero {# rakstzīmju} one {# rakstzīme} other {# rakstzīmes}}",
+  "blockStatus.running": "darbojas",
+  "blockStatus.succeeded": "izdevās",
+  "blockStatus.failed": "neizdevās",
+  "blockStatus.interrupted": "pārtraukts",
+  "blockStatus.unknown": "nezināms",
   "steprunner.tervinDidNotSayWhich":
     "Tervin nepateica, kurai direktorijai šis solis tika izlemts. Sāciet vēlreiz.",
   "steprunner.theStepsAfterItWere":
@@ -7354,8 +7390,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "nav nosūtīts",
   "steprunner.theSequence": "secība",
   "steprunner.stepOf": "solis {what} no {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "gaida atļauju priekš",
-  "steprunner.finishedAt": "beidzās pie",
+  "steprunner.underWay.checking": "{name}: pārbauda, {where}.",
+  "steprunner.underWay.waiting": "{name}: gaida atļauju, {where}.",
+  "steprunner.underWay.running": "{name}: izpilda, {where}.",
+  "steprunner.underWay.finished": "{name}: beidzās, {where}.",
+  "steprunner.finished": "pabeigts",
   "steprunner.itFailed": "tas neizdevās.",
   "steprunner.itExited": "tas beidzās ar {exitCode}.",
   "steprunner.itWasInterrupted": "tas tika pārtraukts.",
@@ -7389,15 +7428,19 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, inspektors atvērts",
   "store.debugBench": "Atkļūdošanas sols",
   "store.diagnosticsInspectorOpen": "Diagnostika, inspektors atvērts",
-  "store.panesInTabs": "rūtis {tabs} cilnēs",
-  "store.broadcast": "Apraide · {total} {panes}",
+  "store.broadcastToPanes": "Apraide · {total, plural, zero {# rūšu} one {# rūts} other {# rūtis}}",
+  "store.broadcastToTabs":
+    "Apraide · {total, plural, zero {# rūšu} one {# rūts} other {# rūtis}} {tabs, plural, zero {# cilnēs} one {# cilnē} other {# cilnēs}}",
+  "store.broadcastToSome":
+    "Apraide · {reachable} no {total, plural, zero {# rūtīm} one {# rūts} other {# rūtīm}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Apraide · {reachable} no {total, plural, zero {# rūtīm} one {# rūts} other {# rūtīm}} {tabs, plural, zero {# cilnēs} one {# cilnē} other {# cilnēs}}; {why}",
   "store.oneShellHasExited": "viena čaula ir beigusies",
   "store.shellsHaveExited": "beigušās čaulas: {exited}",
   "store.oneHasNoSessionYet": "vienai vēl nav sesijas",
   "store.haveNoSessionYet": "{starting} vēl nav sesijas",
   "store.oneHasLostItsSupervisor": "viena ir zaudējusi uzraugu",
   "store.haveLostTheirSupervisor": "{lost} ir zaudējušas uzraugu",
-  "store.broadcastOf": "Apraide · {reachable} no {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "Apraide ir ieslēgta: tas, ko rakstāt aptvertā rūtī, vienlaikus nonāk visās aptvertajās rūtīs. Nekas to nekontrolē, un vienreiz apstiprinātu ielīmējumu nosūta visām. Jaunas rūtis nepievienojas; izslēdziet un ieslēdziet to atkal, lai tās iekļautu.",
   "store.broadcastIsHoldingAPane":
@@ -7597,8 +7640,10 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.threadsItStarts": "{n, plural, zero {# Thread} one {# Thread} other {# Thread}} tas sāk",
   "triggers.withheldThisProjectsTervinIs":
     "Paturēts: {held}. Šī projekta .tervin/ ir apstiprināts, un šis trigeris tika nolasīts no citiem failiem, nevis apstiprinātajiem, ko Tervin ielādē pats dažās sekundēs. Paraugs tagad salīdzina, un tas neko neizpilda.",
-  "triggers.offUntilThisProjectsTervin":
-    "Izslēgts, līdz šī projekta .tervin/ tiek apstiprināts{again}: {held}. Paraugs tagad salīdzina, un tas neko neizpilda.",
+  "triggers.offUntilApproved":
+    "Izslēgts, līdz šī projekta .tervin/ tiek apstiprināts: {held}. Paraugs tagad salīdzina, un tas neko neizpilda.",
+  "triggers.offUntilApprovedAgain":
+    "Izslēgts, līdz šī projekta .tervin/ tiek atkal apstiprināts: {held}. Paraugs tagad salīdzina, un tas neko neizpilda.",
   "viewport.linesBelow": "{n, plural, zero {# rindu} one {# rinda} other {# rindas}} zemāk",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7727,7 +7772,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.ofCriteriaMet": "Izpildīti {met} no {n} kritērijiem",
   "board.openQuestionsOn":
     "{n, plural, zero {# atvērtu jautājumu} one {# atvērts jautājums} other {# atvērti jautājumi}} pie {spec}",
-  "board.onGithub": "#{number} {entry} GitHub",
+  "board.issueOpen": "#{number} atvērta GitHub",
+  "board.issueClosed": "#{number} aizvērta GitHub",
   "board.port": "Ports {port}",
   "board.on": "datorā {alias}",
   "board.noAgentIsOnThis": "Neviens aģents šeit nestrādā ar šo Task; klikšķis to atlasa.",
@@ -7897,10 +7943,11 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.into": "Uz",
   "branchPull.holds": "Satur",
   "branchPull.thisCloneHasNotSeen": "Šis klons nav redzējis {into} origin, tāpēc nevar pateikt, kuri komiti.",
-  "branchPull.thatDoesNotHave": "{count}, kuru {into} nav",
+  "branchPull.commitsMissingThere":
+    "{n, plural, zero {# komitu, kuru} one {# komits, kura} other {# komiti, kuru}} {into} nav",
   "branchPull.olderOnesToo": "arī {n} vecāki.",
-  "branchPull.onHereAreNotOn":
-    "{commits} zarā {from} šeit {n, plural, zero {nav} one {nav} other {nav}} origin, tāpēc {n, plural, zero {to} one {tā} other {to}} šajā nav.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, zero {# komitu} one {# komits} other {# komiti}} zarā {from} šeit {n, plural, zero {nav} one {nav} other {nav}} origin, tāpēc {n, plural, zero {to} one {tā} other {to}} šajā nav.{push}",
   "branchPull.openingThePullRequest": "Atver pull request",
   "branchPull.createPullRequest": "Izveidot pull request",
   "branchPull.ghDidNotSayWhich": "gh nepateica, kuru pull request atvēra.",
@@ -7925,6 +7972,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "nekas nav nosaukts",
   "breaker.blames": "vaino {blames}",
   "breaker.cites": "citē {cites}",
+  "breaker.undocumented": "nedokumentēts: {what}",
+  "breaker.acknowledged": "pieņemts zināšanai",
   "breaker.citesNothing": "necitē neko",
   "breaker.verdict": "spriedums {verdict}",
   "breaker.claimReportedByTheAgent": "apgalvojumu ziņoja aģents; apstiprinājumu pierakstīja circuit-breaker",
@@ -8034,12 +8083,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} un vēl {n}",
   "conflicts.isMarkedResolved": "{path} atzīmēts kā atrisināts.",
   "conflicts.writtenStillHasSomethingTo": "Ierakstīts. {path} vēl ir kas atrisināms.",
-  "conflicts.takeAllOf": "Paņemt visu {kind}",
-  "conflicts.deleteItAsDid": "Dzēst to, kā to darīja {kind}",
-  "conflicts.takesAllOfFrom": "paņem visu {path} no {kind}",
-  "conflicts.deletes": "dzēš {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Šis {exists}. Otras puses izmaiņas tajā un viss, kas tajā līdz šim atrisināts, tiek zaudēts.",
+  "conflicts.ours.takeAll": "Paņemt visu no mūsējā",
+  "conflicts.ours.deleteIt": "Dzēst to, kā to darīja mūsējais",
+  "conflicts.ours.takesAll":
+    "Šis paņem visu {path} no mūsējā. Otras puses izmaiņas tajā un viss, kas tajā līdz šim atrisināts, tiek zaudēts.",
+  "conflicts.theirs.takeAll": "Paņemt visu no viņējā",
+  "conflicts.theirs.deleteIt": "Dzēst to, kā to darīja viņējais",
+  "conflicts.theirs.takesAll":
+    "Šis paņem visu {path} no viņējā. Otras puses izmaiņas tajā un viss, kas tajā līdz šim atrisināts, tiek zaudēts.",
+  "conflicts.deletesFile":
+    "Šis dzēš {path}. Otras puses izmaiņas tajā un viss, kas tajā līdz šim atrisināts, tiek zaudēts.",
   "conflicts.markResolvedAsItIs": "Atzīmēt kā atrisinātu, kāds tas ir",
   "conflicts.thisTakesAsItIs": "Šis paņem {path}, kāds tas tagad ir diskā.",
   "conflicts.thisFileIsNotText": "Šis fails nav teksts, tāpēc to atrisina veselu.",
@@ -8061,16 +8114,22 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "Rebase laikā mūsējie ir tas, uz kā komiti tiek atskaņoti, un viņējie ir atskaņotais komits.",
   "conflicts.oursIsWhatWasHere": "Mūsējie ir tas, kas bija šeit, un viņējie ir tas, kas ienāca.",
-  "conflicts.continueThe": "Turpināt {word}",
-  "conflicts.gitGoesOnWithThe":
-    "Git turpina {word} un komitē to, kas šeit atrisināts, ar tā sagatavoto ziņojumu.",
   "conflicts.itThenRuns": "Tad tas izpilda: {runs}",
-  "conflicts.theWentOn": "{word} turpinājās.",
-  "conflicts.abortThe": "Atcelt {word}",
-  "conflicts.thisPutsBackToBefore":
-    "Šis atgriež {checkout} stāvoklī pirms {word}. Katrs atrisinājums tiek zaudēts",
   "conflicts.andSoIsAnythingUncommitted": ", un arī viss nekomitētais failā {lost}.",
-  "conflicts.theWasAborted": "{word} tika atcelts.",
+  "conflicts.rebase.continue": "Turpināt rebase",
+  "conflicts.rebase.goesOn":
+    "Git turpina rebase un komitē to, kas šeit atrisināts, ar tā sagatavoto ziņojumu.",
+  "conflicts.rebase.wentOn": "Rebase turpinājās.",
+  "conflicts.rebase.abort": "Atcelt rebase",
+  "conflicts.rebase.putsBack":
+    "Šis atgriež {checkout} stāvoklī pirms rebase. Katrs atrisinājums tiek zaudēts",
+  "conflicts.rebase.aborted": "Rebase tika atcelts.",
+  "conflicts.merge.continue": "Turpināt merge",
+  "conflicts.merge.goesOn": "Git turpina merge un komitē to, kas šeit atrisināts, ar tā sagatavoto ziņojumu.",
+  "conflicts.merge.wentOn": "Merge turpinājās.",
+  "conflicts.merge.abort": "Atcelt merge",
+  "conflicts.merge.putsBack": "Šis atgriež {checkout} stāvoklī pirms merge. Katrs atrisinājums tiek zaudēts",
+  "conflicts.merge.aborted": "Merge tika atcelts.",
   "conflicts.whatYouTypedForWhich":
     "Ko ierakstījāt priekš {path}, kas kopš tā laika mainījies. Nokopējiet, lai to izmantotu.",
   "conflicts.conflictsCouldNotBeRead": "Konfliktus nevarēja nolasīt: {problem}",
@@ -8213,6 +8272,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub neziņo par review pavedieniem.",
   "pullRequest.noAuthor": "Nav autora",
   "pullRequest.on": "{said}, {t}, {t2}",
+  "pullRequest.thread.resolved": "atrisināts",
+  "pullRequest.thread.unresolved": "neatrisināts",
+  "pullRequest.thread.outdated": "{state}, novecojis",
   "pullRequest.moreCommentsWereNotRead": "Vēl {commentsUnread} komentāri netika nolasīti.",
   "pullRequest.sendTheThreadOn": "Nosūtīt pavedienu par {t}",
   "pullRequest.sendTickedToTheAgent": "Nosūtīt atzīmētos aģentam",
@@ -8224,6 +8286,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "nenosaukts komits",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, zero {# atkarīgie nav} one {# atkarīgais nav} other {# atkarīgie nav}} ne mainīti, ne testēti, no {total}, kas ir {m, plural, zero {# mainīto simbolu} one {# mainītajam simbolam} other {# mainītajiem simboliem}}, pēc Proofmesh momentuzņēmumā {snapshot} ({commit}).",
+  "reach.unnamed": "bez nosaukuma",
   "reach.askingProofmesh": "Jautā Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Pārbaudīt, ko šī izmaiņa sniedz (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh nevarēja atbildēt: {problem}",
@@ -8325,10 +8388,12 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", testu run nav novērots",
   "verdict.on": "{role} uz {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Tā izmaiņas nevarēja nolasīt",
-  "verdict.changedSinceTheBase": "{files} mainīti kopš bāzes",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} ārpus šī projekta direktorijas, ko apstiprinājums arī sapludina",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} nav komitēti, ko apstiprinājums nesapludina",
+  "verdict.filesChanged":
+    "{n, plural, zero {# failu mainīti} one {# fails mainīts} other {# faili mainīti}} kopš bāzes",
+  "verdict.filesOutside":
+    "{n, plural, zero {# failu} one {# fails} other {# faili}} ārpus šī projekta direktorijas, ko apstiprinājums arī sapludina",
+  "verdict.filesNotCommitted":
+    "{n, plural, zero {# failu nav komitēti} one {# fails nav komitēts} other {# faili nav komitēti}}, ko apstiprinājums nesapludina",
   "verdict.testsReportedInTheOutput2":
     "Testi ziņoti {testsCommand} izvadē: {passed} izdevās, {failed} neizdevās",
   "verdict.noTestRunObserved2": "Testu run nav novērots",
@@ -8368,6 +8433,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Saskaņojiet nepabeigto palaišanu pirms „Apstiprināt un sapludināt”; trūkst tās zara vai worktree ieraksta.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. „Noraidīt” to patur, līdz arhivēts; „Apstiprināt un sapludināt” pēc sekmīga merge to un tā zaru izdzēš.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: nav.",
   "verdict.noWorktreeToDeleteApprove":
     "Nav dzēšama worktree. „Apstiprināt” pieraksta spriedumu, neveicot merge.",
   "verdict.or": "{approveLabel} vai",
@@ -8466,7 +8533,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Atbalstīts, kur izpildlaiks to atbalsta, un nekur nav prasīts: paša Tervin atļauju vārti, plāns un rīku notikumi neiet pa MCP.",
   "agents.channelRelay": "Kanāla pārsūtīšana {level}: {channelRelay}",
-  "agents.servers": "{n} serveri",
   "agents.n1ToolInTheSession": "1 rīks sesijā",
   "agents.toolsInTheSession": "{tools} rīki sesijā",
   "agents.mcpServersForAcpAgents2": "MCP serveri ACP aģentiem ir konfigurēti",
@@ -8482,7 +8548,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Jautā resursdatoram, vai ārējā vadība ir ieslēgta…",
   "agents.noSocketIsBoundSo":
     "Nav piesaistīta neviena ligzda, tāpēc tervin ctl nav ar ko savienoties. Abi AppleScript darbības vārdi joprojām atbild programmām, ko pieļauj zemāk esošā izvēle. Izslēdziet šo, lai tās aizvērtu, vai izslēdziet un ieslēdziet atkal, lai atkārtoti mēģinātu ligzdu.",
-  "agents.messages": "{n} ziņojumi",
   "agents.mostRecent": "Jaunākais, {row}",
   "agents.hideMessage": "Paslēpt ziņojumu",
   "agents.showMessage": "Rādīt ziņojumu",
@@ -8519,6 +8584,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Izmērs · {fontSize}px",
   "appearance.lineHeight": "Rindas augstums · {lineHeight}",
   "appearance.dimInactivePanes": "Aptumšot neaktīvās rūtis · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Aptumšot neaktīvās rūtis · izslēgts",
   "appearance.panesWithoutTheKeyboardFade":
     "Rūtis bez tastatūras izbalē uz termināļa fona pusi, apstājoties pie {round}%, lai zvana atzīme uz malas paliktu redzama.",
   "appearance.scrollbackLines": "Ritināšanas vēsture · {scrollback} rindas",
@@ -8760,6 +8826,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", krātuve {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice nav saglabājis politiku.",
   "reviewvoice.approvedEarlierNotActive": "apstiprināts agrāk, nav aktīvs",
+  "reviewvoice.active": "aktīvs",
+  "reviewvoice.pending": "gaida",
   "reviewvoice.anotherRowReadsTheSame":
     "Cita rinda lasās tāpat, tāpēc apstipriniet to ar /review-voice:policy, pēc tās id {policyId}.",
   "reviewvoice.approveV": "Apstiprināt {p} v{version}",
@@ -8917,6 +8985,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "trekns teksts",
   "terminallook.letterSpacingScreenPx": "Burtu atstarpe · {letterSpacing} ekrāna px",
   "terminallook.smallestContrast": "Mazākais kontrasts · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Mazākais kontrasts · izslēgts",
   "terminallook.spaceBesideTextPx": "Atstarpe blakus tekstam · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Atstarpe virs un zem teksta · {terminalPaddingY} px",
   "terminallook.off": "Izslēgts",
@@ -8942,7 +9011,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (jebkāda lietošana)",
   "settings.overTheControlSocket": "{text} (pa vadības ligzdu)",
   "settings.theSystemSettingHasNot": "Sistēmas iestatījums vēl nav nolasīts.",
-  "settings.theSystemIsCurrently": "Sistēma pašlaik ir {system}.",
+  "settings.systemIsLight": "Sistēma pašlaik ir gaiša.",
+  "settings.systemIsUnreadable": "Sistēmas tēmu pašlaik nevar nolasīt.",
+  "settings.systemIsDark": "Sistēma pašlaik ir tumša.",
   "settings.drawingWith": "Zīmē ar {renderer}.",
   "settings.panesAreDrawingWithA":
     "Rūtis zīmē ar {inUse}. Rūts pati pāriet uz DOM zīmētāju, kad tās WebGL konteksts ir zaudēts.",
@@ -8991,6 +9062,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "atrasts docker: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Šim projektam nekas nav saglabāts: palaišana izmanto pašas Task līmeni.",
+  "settings.savedTier": "Saglabāts: {tier}.",
+  "settings.containerProbe": "Konteiners: {note}",
   "settings.couldNotBeReadUntil":
     "{path} nevarēja nolasīt: {reason}. Līdz to salabo vai noņem, palaišanai jāizvēlas līmenis tās logā.",
   "settings.noId": "nav id",
@@ -9028,10 +9101,10 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Nav birkas repozitorijā {repo}, tāpēc izlaistas: {labelsLeftOff}.",
   "issuesSheet.cancel": "Atcelt",
   "issuesSheet.sending": "Sūta…",
-  "issuesSheet.issues": "{n} problēmas",
-  "issuesSheet.createOn": "Izveidot {drafts} repozitorijā {repo}",
+  "issuesSheet.createIssuesOn":
+    "Izveidot {n, plural, zero {# problēmu} one {# problēmu} other {# problēmas}} repozitorijā {repo}",
+  "issuesSheet.labels": "Birkas: {labels}",
   "specFiles.specFiles": "spec faili",
-  "specFiles.files": "{n} faili",
   "specFiles.theSpecFilesCouldNot": "Spec failus nevarēja nolasīt: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Šajā direktorijā ir vairāk spec failu, nekā Tervin uzskaita, tāpēc augšā esošais ir daļa.",
@@ -9056,10 +9129,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Saglabāt {unsaved} atbildes failā spec.md",
   "specFiles.theFileAsItIs": "fails, kāds tas ir diskā",
   "specFiles.checkTheFileAgain": "Pārbaudīt failu vēlreiz",
-  "specFiles.tasks": "{lines} Task",
-  "specFiles.onTheBoard": "{file}, {imported} uz Board.",
-  "specFiles.lines": "{unreadable} rindas",
-  "specFiles.notImportedItStartsLike": "{file} nav importēts: tas sākas kā Task, un to nevarēja nolasīt.",
+  "specFiles.tasksOnTheBoard":
+    "{n, plural, zero {# uzdevumu} one {# uzdevums} other {# uzdevumi}}, {imported} uz Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, zero {# rindu nav importētas: tās sākas kā Task, un tās} one {# rinda nav importēta: tā sākas kā Task, un to} other {# rindas nav importētas: tās sākas kā Task, un tās}} nevarēja nolasīt.",
   "specFiles.filesATaskForEach":
     "Izveido Task katrai rindai, kurai Board tāda nav. Atzīmēta rinda neko neizveido, un nekas netiek sākts.",
   "specFiles.importTasksMd": "Importēt tasks.md",
@@ -9175,12 +9248,12 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.alreadyOnTheBoard": "{already} jau uz Board.",
   "specs.ofThemChangedInThe": "{changed} no tiem kopš tā laika mainīti failā un atstāti, kā importēti.",
   "specs.alreadyTickedInTheFile": "{doneInFile} failā jau atzīmēti.",
-  "specs.lines": "{notImported} rindas",
-  "specs.notImported": "{did} nav importēts.",
-  "specs.lines2": "{ticked} rindas",
-  "specs.tickedInTasksMd": "{ticked} atzīmēts failā tasks.md.",
-  "specs.answers": "{saved} atbildes",
-  "specs.savedIntoSpecMd": "{saved} saglabātas failā spec.md.",
+  "specs.linesNotImported":
+    "{n, plural, zero {# rindu nav importētas} one {# rinda nav importēta} other {# rindas nav importētas}}.",
+  "specs.linesTicked":
+    "{n, plural, zero {# rindu atzīmētas} one {# rinda atzīmēta} other {# rindas atzīmētas}} failā tasks.md.",
+  "specs.answersSaved":
+    "{n, plural, zero {# atbilžu saglabātas} one {# atbilde saglabāta} other {# atbildes saglabātas}} failā spec.md.",
   "specs.answeredHereAndOpenUntil": "Atbildēts šeit un atvērts, līdz „Saglabāt” to ieraksta spec.md.",
   "specs.questionResolved": "Jautājums atrisināts.",
   "specs.noReasonWasGiven": "iemesls netika dots",
@@ -9220,10 +9293,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "{machine} no šī datora procesoriem tiek izmantoti.",
   "readouts.ofThisMachinesMemoryIs":
     "{machine} no šī datora atmiņas tiek izmantoti: aktīvā, piesaistītā un saspiestā.",
-  "readouts.ofThatIsTheTervin":
-    "{mine} no tiem {machine} ir {counted}, ko sāka Tervin: šī loga rūtis un viss, kas tajās darbojas. Paša Tervin logs to starpā nav.",
-  "readouts.ofThatIsTheResident":
-    "{mine} no tiem {machine} ir {counted}, ko sāka Tervin, rezidentā atmiņa. Rezidentā atmiņa lappusi skaita katrā procesā, kurā tā ir kartēta, tāpēc to, ko šie procesi koplieto, skaita vairāk nekā vienreiz.",
+  "readouts.shareOfProcessors":
+    "{mine} no tiem {machine} ir {n, plural, zero {# procesu} one {# process} other {# procesi}}, ko sāka Tervin: šī loga rūtis un viss, kas tajās darbojas. Paša Tervin logs to starpā nav.",
+  "readouts.shareOfMemory":
+    "{mine} no tiem {machine} ir rezidentā atmiņa, ko izmanto {n, plural, zero {# procesu} one {# process} other {# procesi}}, ko sāka Tervin. Rezidentā atmiņa lappusi skaita katrā procesā, kurā tā ir kartēta, tāpēc to, ko šie procesi koplieto, skaita vairāk nekā vienreiz.",
   "readouts.nothingTervinStartedIsRunning":
     "Nekas, ko sāka Tervin, nedarbojas, tāpēc neviena šī skaitļa daļa nav Tervin.",
   "readouts.theContextInspector": "Konteksta inspektors",

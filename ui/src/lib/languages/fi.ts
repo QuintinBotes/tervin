@@ -1980,6 +1980,10 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "luettu: {n}/{reporting} {n, plural, one {komennosta} other {komennosta}}, joka ilmoitti portin",
   "debug.dock.group.show": "Näytä {what}",
+  "debug.dock.group.errors": "{n, plural, one {virhe} other {virheet}}",
+  "debug.dock.group.warnings": "{n, plural, one {varoitus} other {varoitukset}}",
+  "debug.dock.group.info": "{n, plural, one {info} other {infot}}",
+  "debug.dock.group.hints": "{n, plural, one {vihje} other {vihjeet}}",
   "debug.dock.group.hide": "Piilota {what}",
   "debug.diagnostic.open": "Avaa {path} Review-näkymässä. Review näyttää tiedoston diffin, ei riviä {line}.",
   "debug.diagnostic.noRoute":
@@ -2271,6 +2275,13 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.left.lines": "{n, plural, one {# yli 64 kt:n rivi} other {# yli 64 kt:n riviä}}",
   "search.text.filtered":
     "Ei haettu: tiedoston teksti ei kerro, kuka sen kirjoitti, missä tai milloin. {named} {n, plural, one {on asetettu} other {ovat asetettuina}}. Hae tiedostoista taas tyhjentämällä se.",
+  "search.set.project": "projekti",
+  "search.set.branch": "haara",
+  "search.set.host": "isäntä",
+  "search.set.date": "päivämäärä",
+  "search.set.status": "tila",
+  "search.set.tag": "tunniste",
+  "search.set.errors": "virheet",
   "search.scrollback.bound":
     "{panes, plural, one {# paneelista haettiin} other {# paneelista haettiin}}, uusin rivi ensin, enintään {rows} osuvaa riviä paneelia kohti. Avaamattomalla välilehdellä ei ole terminaalia, josta hakea. {find}",
   "search.scrollback.secret":
@@ -3492,11 +3503,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Uuden haaran nimi. Sitä ei saa vielä olla olemassa.",
   "template.base": "Haara, josta aloitetaan. Tyhjä tarkoittaa työkopioon nyt haettua committia.",
   "template.pickFolder": "Valitse kansio…",
-  "template.worktree.makes": "Avaa tekee Git-worktreen polkuun",
-  "template.worktree.on": "uudelle haaralle",
-  "template.worktree.from": "lähtökohtana",
+  "template.worktree.whole":
+    "Avaa tekee Git-worktreen polkuun {path} uudelle haaralle {branch}, lähtökohtana {base} ({commit}). Tervin ei koskaan poista sitä.",
   "template.worktree.head": "työkopioon nyt haettu commit",
-  "template.worktree.stays": "Tervin ei koskaan poista sitä.",
   "template.worktree.leftUnopened":
     "Worktree polussa {path} tehtiin ja on yhä olemassa. Siinä ei avattu mitään eikä ajettu yhtään komentoa, koska sen katselmointi suljettiin tai projekti vaihtui ensin.",
   "template.worktree.elsewhere":
@@ -5327,8 +5336,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Käyttö",
   "app.diagnostics": "Diagnostiikka",
   "app.settings": "Asetukset",
-  "app.thisShellEnds": "Tämä shell päättyy:",
-  "app.theseShellsEnd": "Nämä shellit päättyvät:",
+  "app.shellsEnd": "{n, plural, one {Tämä shell päättyy:} other {Nämä shellit päättyvät:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Peruuta",
   "app.closePane": "Sulje paneeli",
   "app.replaceTab": "Korvaa välilehti",
@@ -5385,9 +5394,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin ei voi kumota sitä. Vastauksesi menee auditointilokiin, Asetuksissa kohdassa Säännöt.",
   "approvalSheet.workingDirectory": "Työhakemisto",
   "approvalSheet.host": "Isäntä",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Valitsitpa mitä tahansa, se menee auditointilokiin päätöksenäsi, ja Asetukset listaa ne, joita se ei voinut kirjoittaa. Tämän salliminen sallii täsmälleen tämän toiminnon eikä muuta: kyllä komennolle",
-  "approvalSheet.isNeverAYesTo": "ei koskaan ole kyllä komennolle",
+  "approvalSheet.yourDecisionIsLogged":
+    "Valitsitpa mitä tahansa, se menee auditointilokiin päätöksenäsi, ja Asetukset listaa ne, joita se ei voinut kirjoittaa. Tämän salliminen sallii täsmälleen tämän toiminnon eikä muuta: kyllä komennolle {asked} ei koskaan ole kyllä komennolle {other}.",
   "approvalSheet.tervinDidNotWorkThis": "Tervin ei selvittänyt tätä: tämä pyyntö ei ole komentorivi.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin ei voinut päätellä. Rivi koostuu sijoituksista, joten se, minne se osoittaa, ratkeaa vasta ajettaessa.",
@@ -5395,7 +5403,6 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "Polkuja tälle Threadille annetun repositorion kopion ulkopuolella.",
   "approvalSheet.pathsInsideTheCopyOf": "Polkuja tälle Threadille annetun repositorion kopion sisällä.",
   "blocksPanel.running": "Käynnissä",
-  "blocksPanel.commands": "{n} komentoa",
   "blocksPanel.noBlocksMatchThisFilter":
     "Yksikään Block ei vastaa tätä suodatinta. Tyhjennä yllä oleva hakukenttä tai kytke pois sen vieressä olevat valinnat; mikä tahansa niistä voi pitää tämän luettelon tyhjänä.",
   "blocksPanel.noBlocksYet": "Ei vielä Blockeja.",
@@ -5627,7 +5634,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ siirry, ↵ lisää. Sellaisen hyväksyminen kirjoittaa puuttuvat merkit kehotteeseen. Returnia ei lähetetä niiden mukana; shellisi näppäinsidonnat pätevät.",
   "completionMenu.close": "Sulje",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} komentoa",
   "completionMenu.wholeLine": "koko rivi",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules ei voinut lukea tätä riviä: {failed}",
   "completionMenu.aliasExpanded": "Alias laajennettu",
@@ -5691,14 +5697,18 @@ export const LINES: LanguageFile["LINES"] = {
     "alla kirjaa välilehdet ja paneelit, joissa olet, ja se avautuu ensi kerralla samalla tavalla.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Mitään täällä avoinna olevaa ei voi avata uudelleen, joten tallennettavaa ei ole. Agenttia ajava paneeli ei ole uudelleenkäynnistettävä; sen Thread on Historiassa.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} voidaan tallentaa.",
   "connectionsPanel.launch": "Käynnistä",
   "connectionsPanel.save": "Tallenna",
   "connectionsPanel.cancel": "Peruuta",
   "connectionsPanel.commandFor": "Komento, paneeli {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Tässä tallennettu komento kirjoitetaan kyseisen paneelin kehotteeseen, kun järjestely avautuu, ja kohdistin jää sen perään. Tervin ei lähetä sitä.",
-  "connectionsPanel.in": "{p}, kohde {t}",
+  "connectionsPanel.runsCommands": "ajaa {commands}",
+  "connectionsPanel.typesCommands": "kirjoittaa {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# paneeli} other {# paneelia}}, {tabs, plural, one {# välilehti} other {# välilehteä}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "{panes, plural, one {# paneeli} other {# paneelia}}, {tabs, plural, one {# välilehti} other {# välilehteä}}: voidaan tallentaa.",
   "connectionsPanel.runs": "Ajaa: {preview}",
   "connectionsPanel.startsIn": "Alkaa kansiosta",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5744,8 +5754,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin ei voinut selvittää, mitkä päätteet ovat käynnissä, joten mitään ei voi vielä kysyä.",
   "describeCommand.lookAgain": "Katso uudelleen",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Yksikään mallipääte ei vastaa, joten kysyttävää ei ole eikä mitään lähetetä. Käynnistä paikallinen palvelin, kuten LM Studio tai Ollama, tai lisää pääte kohdassa Asetukset, Agentit:",
+  "describeCommand.noEndpointOpenSettings":
+    "Yksikään mallipääte ei vastaa, joten kysyttävää ei ole eikä mitään lähetetä. Käynnistä paikallinen palvelin, kuten LM Studio tai Ollama, tai lisää pääte kohdassa Asetukset, Agentit: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Asetukset komentopaletissa",
   "describeCommand.answeredBy": "Vastaaja",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5864,6 +5874,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Valitse pohjahaara",
   "launchModal.localBranches": "Paikalliset haarat",
   "launchModal.branch": "Haara",
+  "launchModal.branchLine": "Haara: {branch}",
   "launchModal.whereItRuns": "Missä se ajaa",
   "launchModal.thisMachine2": "Tämä kone",
   "launchModal.hostsInYourSshConfig": "SSH-määrityksesi isännät",
@@ -5968,8 +5979,9 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", joka commitoidaan repositorioon ja sisältää proosaa ja komentosoluja, jotka ajetaan yksi kerrallaan.",
   "notebook.commands": "{n, plural, one {# komento} other {# komentoa}}",
-  "notebook.runs": "{n, plural, one {# run} other {# runia}}",
-  "notebook.recorded": "tallennettu",
+  "notebook.runsInList": "{n, plural, one {# run} other {# runia}} tallennettu",
+  "notebook.runsDropped":
+    "{n, plural, one {# vanhempi runin viittaus} other {# vanhempaa runin viittausta}} pudotettiin: muistikirja säilyttää vain muutaman uusimman solua kohden. Itse Blockit ovat edelleen historiassa.",
   "notebook.discoveryStoppedAtItsCap":
     "Haku pysähtyi ylärajaansa, joten tässä on vain osa siitä, mitä siellä on.",
   "notebook.newNotebookName": "Uuden muistikirjan nimi",
@@ -5979,10 +5991,6 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.hasNotFinishedTervinFollows": "”{name}” ei ole päättynyt. Tervin seuraa yhtä sarjaa kerrallaan.",
   "notebook.theFocusedPaneHasNo":
     "Kohdistetussa paneelissa ei ole käynnissä shelliä, joten komentoa ei voi lähettää mihinkään.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# vanhempi runin viittaus} other {# vanhempaa runin viittausta}}",
-  "notebook.droppedANotebookKeepsThe":
-    "pudotettiin: muistikirja säilyttää vain muutaman uusimman solua kohden. Itse Blockit ovat edelleen historiassa.",
   "notebook.line": "Rivi {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Tämä muistikirja on tyhjä.",
   "notebook.edit": "Muokkaa",
@@ -6026,7 +6034,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Prosessi päättyi. {closeChord} sulkee tämän paneelin.",
   "paneTree.processExited": "Prosessi päättyi.",
   "paneTree.resizePanes": "Muuta paneelien kokoa",
-  "partnerSheet.reported": "{command}: ilmoitti {passed}",
+  "partnerSheet.reportedPassed": "{command}: ilmoitettu läpäisseeksi",
+  "partnerSheet.reportedFailed": "{command}: ilmoitettu epäonnistuneeksi",
   "pasteHistory.thereIsNoPaneTo": "Paneelia, johon voisi liittää, ei ole.",
   "pasteHistory.pasteHistory": "Liittämishistoria",
   "pasteHistory.searchWhatYouCopiedOr": "Hae täällä kopioimaasi tai liittämääsi",
@@ -6082,6 +6091,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "lähteestä {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervinillä on jo tämä nimi",
   "projectInstructions.ignoredIsPresent": "ohitettu, {beside} on olemassa",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "luetaan",
+  "projectInstructions.ignored": "ohitettu",
   "projectInstructions.readAfterWorkspaceTrust": "luetaan työtilaan luottamisen jälkeen",
   "projectInstructions.inForce": "voimassa",
   "projectInstructions.afterTrust": "luottamisen jälkeen",
@@ -6120,6 +6132,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.noMatches": "Ei osumia",
   "promptHistory.nothingRecordedYet": "Vielä ei ole tallennettu mitään",
   "promptHistory.results": "{n, plural, one {# tulos} other {# tulosta}}",
+  "promptHistory.you": "sinä",
   "promptHistory.searchWhatYouAskedAnd": "Hae, mitä kysyit ja mitä agentit vastasivat",
   "promptHistory.searchPrompts": "Hae kehotteista",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6155,8 +6168,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Hae tallennetuista komennoista",
   "savedCommands.searchSavedCommands2": "Hae tallennetuista komennoista",
   "savedCommands.nothingSavedMatches": "Mikään tallennettu ei vastaa hakua ”{query}”.",
-  "savedCommands.nothingSavedYet": "Mitään ei ole vielä tallennettu.",
-  "savedCommands.belowWritesOneWithThe": "alla kirjoittaa sellaisen, jossa muuttuvat osat on nimetty:",
+  "savedCommands.nothingYetSaveOne":
+    "Mitään ei ole vielä tallennettu. {control} alla kirjoittaa sellaisen, jossa muuttuvat osat on nimetty: {example}.",
   "savedCommands.toFill": "{n} täytettävää",
   "savedCommands.forgetThisCommand": "Unohda tämä komento",
   "savedCommands.forget": "Unohda",
@@ -6177,9 +6190,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Täytettäviä osia ei ole; se menee suoraan paneeliin.",
   "savedCommands.youWillBeAskedFor": "Sinulta kysytään: {unique}",
   "savedCommands.save": "Tallenna",
-  "savedPrompts.noPromptIsKeptYet": "Yhtään kehotetta ei ole vielä säilytetty.",
+  "savedPrompts.nothingYetKeepOne":
+    "Yhtään kehotetta ei ole vielä säilytetty. {control} alla kirjoittaa sellaisen, jossa muuttuvat osat on nimetty: {example}.",
   "savedPrompts.keepAPrompt": "Säilytä kehote",
-  "savedPrompts.belowWritesOneWithThe": "alla kirjoittaa sellaisen, jossa muuttuvat osat on nimetty:",
   "searchOverlay.n1LongCommand": "1 pitkä komento",
   "searchOverlay.longCommands": "{inPart} pitkää komentoa",
   "searchOverlay.searchedInPart": ", {result} haettu osittain",
@@ -6255,6 +6268,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} on käynnissä tässä paneelissa. Tämä avaa Tervinin tallenteen siitä, ”{title}”.",
   "terminalPane.noBranch": "ei haaraa",
+  "terminalPane.mode": "Tila: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Luetaan syötettä, jota se ei kaiuta: näyttöä ei tallenneta, lähetys kaikille on pidossa, liitettä ei säilytetä",
   "terminalPane.searchScrollback": "Hae vierityshistoriasta",
@@ -6362,8 +6376,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "ansi-musta · {ratio} · täyttöväri eikä tekstiväri, joten se mitataan eikä lasketa yllä",
   "themeEditor.swatch": "{key}, värinäyte",
-  "threadPanel.noThreadOpenDescribeA":
-    "Yhtään Threadia ei ole auki. Kuvaile tehtävä alla olevaan viestikenttään ja lähetä se",
+  "threadPanel.noThreadOpenSendOne":
+    "Yhtään Threadia ei ole auki. Kuvaile tehtävä alla olevaan viestikenttään ja lähetä se: {control}.",
   "threadPanel.theSendButton": "Lähetä-painikkeella",
   "threadPanel.nothingHasHappenedOnThis": "Tässä Threadissa ei ole vielä tapahtunut mitään.",
   "threadPanel.typesThisAtTheFocused":
@@ -6470,7 +6484,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Viime vuorokausi",
   "universalSearch.pastWeek": "Viime viikko",
   "universalSearch.pastMonth": "Viime kuukausi",
-  "universalSearch.and": "{controls} ja {last}",
   "universalSearch.theFiltersCouldNotBe":
     "{n, plural, one {Suodatinta} other {Suodattimia}} {named} ei voitu muodostaa: {reasons} {n, plural, one {Se puuttuu} other {Ne puuttuvat}} tästä, koska lukeminen epäonnistui, ei siksi, ettei valittavaa olisi.",
   "universalSearch.blocks": "Blockit",
@@ -6513,7 +6526,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} tähän mennessä",
   "universalSearch.theMostAskedFor": "{counted} · enimmäismäärä, jota pyydettiin",
   "universalSearch.aPaneThatHasClosed": "suljettu paneeli",
-  "universalSearch.and2": "{set} ja {last}",
   "universalSearch.open": "avaa",
   "webPage.webPage": "verkkosivu: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6725,8 +6737,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Odottaa",
   "graph.noPackagesOnThisMap": "Tällä kartalla ei ole paketteja",
   "graph.noAgentsRunning": "Yhtään agenttia ei ole käynnissä",
-  "graph.threads": "Threadit",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} tallennettua luovutusta",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# paketti} other {# pakettia}}, {dependencies, plural, one {# riippuvuus} other {# riippuvuutta}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} other {# Threadia}}, {handoffs, plural, one {# tallennettu luovutus} other {# tallennettua luovutusta}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# rooli} other {# roolia}}, {handoffs, plural, one {# tallennettu luovutus} other {# tallennettua luovutusta}}",
   "history.history": "Historia",
   "history.aboutTheseResults": "Tietoa näistä tuloksista",
   "history.slowestHere": "Hitaimmat täällä",
@@ -6954,6 +6970,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Poistu ryhmästä",
   "tabMenu.closeTab": "Sulje välilehti",
   "timeline.approvalRequested": "hyväksyntää pyydetty",
+  "timeline.completed": "valmis",
   "timeline.at": "{kind} kohdassa {at}",
   "timeline.playhead": "Toistokohta",
   "timeline.pause": "Keskeytä",
@@ -6986,6 +7003,10 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Tiedosto antaa kohdan {slot} ilman punaista, vihreää ja sinistä komponenttia väliltä 0–1.",
   "themefile.thatIterm2ColourSchemeHas": "iTerm2-värimaailmasta puuttuu {missing}.",
+  "themefile.importedFromIterm2":
+    "Tuotu iTerm2-värimaailmasta, joka on piirretty taustalle {background}.{read}",
+  "themefile.coloursAreGivenIn": "Sen värit on annettu muodossa {spaces} ja luetaan sRGB:nä.",
+  "themefile.carriedTransparency": "Läpinäkyvyyttä, jota paletissa ei ole, sisälsi: {names}.",
   "themes.dark": "Tumma",
   "themes.light": "Vaalea",
   "themes.aStoredTheme": "tallennettu teema",
@@ -7296,7 +7317,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "”{keys}” ei ole kelvollinen yhdistelmä eikä yhdistelmien sarja.",
   "layouts.theTerminalProfileIsNo":
     "Terminaaliprofiilia {profileId} ei enää ole tiedostossa terminals.toml, joten {titles} asettelussa ”{name}” avautuvat ilman sen teemaa ja fonttia. Se, mitä ne ajavat, ei muutu: komento, hakemisto ja ympäristö tallennettiin määrityksen mukana.",
-  "layouts.and": "{quoted} ja {quoted2}",
   "layouts.aControlCharacterWhichA": "ohjausmerkin, jonka rivieditori lukee näppäimenä",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "kaksisuuntaisen muotoilumerkin, joka muuttaa järjestystä, jossa komento piirretään",
@@ -7422,6 +7442,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Vierityshistorian vi-tila",
   "scrollback.lineOf": "rivi {line}/{total}",
   "scrollback.selectingLines": "valitaan rivejä",
+  "scrollback.selecting": "valitaan",
   "scrollback.pending": "{pending} odottaa",
   "session.tabsSplitsEachPanesDirectory":
     "Välilehdet, jaot, kunkin paneelin hakemisto ja sen viimeaikainen tuloste palaavat käynnistyksessä.",
@@ -7434,6 +7455,21 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Torjuttu",
   "severity.error": "Virhe",
   "severity.warning": "Varoitus",
+  "count.errors": "{n, plural, one {# virhe} other {# virhettä}}",
+  "count.warnings": "{n, plural, one {# varoitus} other {# varoitusta}}",
+  "count.info": "{n, plural, one {# info} other {# infoa}}",
+  "count.hints": "{n, plural, one {# vihje} other {# vihjettä}}",
+  "count.panes": "{n, plural, one {# paneeli} other {# paneelia}}",
+  "count.commandLines": "{n, plural, one {# komentorivi} other {# komentoriviä}}",
+  "count.cells": "{n, plural, one {# solu} other {# solua}}",
+  "count.servers": "{n, plural, one {# palvelin} other {# palvelinta}}",
+  "count.messages": "{n, plural, one {# viesti} other {# viestiä}}",
+  "count.characters": "{n, plural, one {# merkki} other {# merkkiä}}",
+  "blockStatus.running": "käynnissä",
+  "blockStatus.succeeded": "onnistui",
+  "blockStatus.failed": "epäonnistui",
+  "blockStatus.interrupted": "keskeytetty",
+  "blockStatus.unknown": "tuntematon",
   "steprunner.tervinDidNotSayWhich":
     "Tervin ei kertonut, mille hakemistolle tämä vaihe ratkaistiin. Aloita se uudelleen.",
   "steprunner.theStepsAfterItWere":
@@ -7460,8 +7496,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "ei lähetetty",
   "steprunner.theSequence": "sarja",
   "steprunner.stepOf": "vaihe {what}/{n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "odottaa lupaa kohteelle",
-  "steprunner.finishedAt": "päättyi kohdassa",
+  "steprunner.underWay.checking": "{name}: tarkistetaan {where}.",
+  "steprunner.underWay.waiting": "{name}: odottaa lupaa, {where}.",
+  "steprunner.underWay.running": "{name}: ajetaan {where}.",
+  "steprunner.underWay.finished": "{name}: päättyi, {where}.",
+  "steprunner.finished": "päättynyt",
   "steprunner.itFailed": "se epäonnistui.",
   "steprunner.itExited": "se päättyi koodilla {exitCode}.",
   "steprunner.itWasInterrupted": "se keskeytettiin.",
@@ -7498,15 +7537,19 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, tarkastin auki",
   "store.debugBench": "Virheenkorjauspenkki",
   "store.diagnosticsInspectorOpen": "Diagnostiikka, tarkastin auki",
-  "store.panesInTabs": "paneelit {tabs} välilehdessä",
-  "store.broadcast": "Lähetys kaikille · {total} {panes}",
+  "store.broadcastToPanes": "Lähetys kaikille · {total, plural, one {# paneeli} other {# paneelia}}",
+  "store.broadcastToTabs":
+    "Lähetys kaikille · {total, plural, one {# paneeli} other {# paneelia}}, {tabs, plural, one {# välilehti} other {# välilehteä}}",
+  "store.broadcastToSome":
+    "Lähetys kaikille · {reachable}/{total, plural, one {# paneeli} other {# paneelia}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Lähetys kaikille · {reachable}/{total, plural, one {# paneeli} other {# paneelia}}, {tabs, plural, one {# välilehti} other {# välilehteä}}; {why}",
   "store.oneShellHasExited": "yksi shell on päättynyt",
   "store.shellsHaveExited": "{exited} shelliä on päättynyt",
   "store.oneHasNoSessionYet": "yhdellä ei ole vielä istuntoa",
   "store.haveNoSessionYet": "{starting} ilman istuntoa vielä",
   "store.oneHasLostItsSupervisor": "yksi on menettänyt valvojansa",
   "store.haveLostTheirSupervisor": "{lost} on menettänyt valvojansa",
-  "store.broadcastOf": "Lähetys kaikille · {reachable}/{total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "Lähetys kaikille on päällä: se, mitä kirjoitat sen kattamaan paneeliin, menee heti jokaiseen sen kattamaan paneeliin. Mikään ei portita sitä, ja kerran vahvistamasi liite lähetetään kaikkiin. Uudet paneelit eivät liity; kytke se pois ja takaisin päälle ottaaksesi ne mukaan.",
   "store.broadcastIsHoldingAPane":
@@ -7710,8 +7753,10 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threadia}}, jotka se aloittaa",
   "triggers.withheldThisProjectsTervinIs":
     "Pidätetty: {held}. Tämän projektin .tervin/ on hyväksytty, ja tämä liipaisin luettiin muista tiedostoista kuin hyväksytyistä, jotka Tervin lataa itsestään muutaman sekunnin kuluessa. Kuvio tarkkailee nyt, mikä ei aja mitään.",
-  "triggers.offUntilThisProjectsTervin":
-    "Pois, kunnes tämän projektin .tervin/ on hyväksytty{again}: {held}. Kuvio tarkkailee nyt, mikä ei aja mitään.",
+  "triggers.offUntilApproved":
+    "Pois, kunnes tämän projektin .tervin/ on hyväksytty: {held}. Kuvio tarkkailee nyt, mikä ei aja mitään.",
+  "triggers.offUntilApprovedAgain":
+    "Pois, kunnes tämän projektin .tervin/ on hyväksytty uudelleen: {held}. Kuvio tarkkailee nyt, mikä ei aja mitään.",
   "viewport.linesBelow": "{n, plural, one {# rivi} other {# riviä}} alempana",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7839,7 +7884,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.clarifying": "Selvennetään",
   "board.ofCriteriaMet": "{met}/{n} kriteeriä täytetty",
   "board.openQuestionsOn": "{n, plural, one {# avoin kysymys} other {# avointa kysymystä}} kohteessa {spec}",
-  "board.onGithub": "#{number} {entry} GitHubissa",
+  "board.issueOpen": "#{number} avoinna GitHubissa",
+  "board.issueClosed": "#{number} suljettu GitHubissa",
   "board.port": "Portti {port}",
   "board.on": "isännällä {alias}",
   "board.noAgentIsOnThis": "Yksikään agentti ei työstä tätä Taskia täällä; napsautus valitsee sen.",
@@ -8011,10 +8057,11 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Sisältää",
   "branchPull.thisCloneHasNotSeen":
     "Tämä klooni ei ole nähnyt haaraa {into} originissa, joten se ei voi sanoa, mitkä commitit.",
-  "branchPull.thatDoesNotHave": "{count}, joita haarassa {into} ei ole",
+  "branchPull.commitsMissingThere":
+    "{n, plural, one {# commit, jota} other {# commitia, joita}} haarassa {into} ei ole",
   "branchPull.olderOnesToo": "Lisäksi {n} vanhempaa.",
-  "branchPull.onHereAreNotOn":
-    "{commits} haarassa {from} täällä {n, plural, one {ei ole} other {eivät ole}} originissa, joten {n, plural, one {se ei ole} other {ne eivät ole}} tässä mukana.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# commit} other {# commitia}} haarassa {from} täällä {n, plural, one {ei ole} other {eivät ole}} originissa, joten {n, plural, one {se ei ole} other {ne eivät ole}} tässä mukana.{push}",
   "branchPull.openingThePullRequest": "Pull requestia avataan",
   "branchPull.createPullRequest": "Luo pull request",
   "branchPull.ghDidNotSayWhich": "gh ei kertonut, minkä pull requestin se avasi.",
@@ -8040,6 +8087,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "mitään ei nimetty",
   "breaker.blames": "syyttää: {blames}",
   "breaker.cites": "viittaa: {cites}",
+  "breaker.undocumented": "dokumentoimaton: {what}",
+  "breaker.acknowledged": "kuitattu",
   "breaker.citesNothing": "ei viittaa mihinkään",
   "breaker.verdict": "tuomio {verdict}",
   "breaker.claimReportedByTheAgent": "agentin ilmoittama väite; circuit-breakerin kirjaama kuittaus",
@@ -8152,12 +8201,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} ja {n} muuta",
   "conflicts.isMarkedResolved": "{path} on merkitty ratkaistuksi.",
   "conflicts.writtenStillHasSomethingTo": "Kirjoitettu. Polussa {path} on vielä ratkaistavaa.",
-  "conflicts.takeAllOf": "Ota kaikki lähteestä {kind}",
-  "conflicts.deleteItAsDid": "Poista se, kuten {kind} teki",
-  "conflicts.takesAllOfFrom": "ottaa koko sisällön {path} lähteestä {kind}",
-  "conflicts.deletes": "poistaa polun {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Tämä {exists}. Toisen puolen muutokset siihen ja kaikki siinä tähän mennessä ratkaistu menetetään.",
+  "conflicts.ours.takeAll": "Ota kaikki meidän puolelta",
+  "conflicts.ours.deleteIt": "Poista se, kuten meidän puolella",
+  "conflicts.ours.takesAll":
+    "Tämä ottaa koko sisällön {path} meidän puolelta. Toisen puolen muutokset siihen ja kaikki siinä tähän mennessä ratkaistu menetetään.",
+  "conflicts.theirs.takeAll": "Ota kaikki heidän puoleltaan",
+  "conflicts.theirs.deleteIt": "Poista se, kuten heidän puolellaan",
+  "conflicts.theirs.takesAll":
+    "Tämä ottaa koko sisällön {path} heidän puoleltaan. Toisen puolen muutokset siihen ja kaikki siinä tähän mennessä ratkaistu menetetään.",
+  "conflicts.deletesFile":
+    "Tämä poistaa polun {path}. Toisen puolen muutokset siihen ja kaikki siinä tähän mennessä ratkaistu menetetään.",
   "conflicts.markResolvedAsItIs": "Merkitse ratkaistuksi sellaisenaan",
   "conflicts.thisTakesAsItIs": "Tämä ottaa polun {path} sellaisena kuin se on nyt levyllä.",
   "conflicts.thisFileIsNotText": "Tämä tiedosto ei ole tekstiä, joten se ratkaistaan kokonaisena.",
@@ -8180,16 +8233,24 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "Rebasessa ”meidän” on se, minkä päälle commitit toistetaan, ja ”heidän” on toistettava commit.",
   "conflicts.oursIsWhatWasHere": "Meidän on se, mikä täällä oli, ja heidän on se, mikä tuli sisään.",
-  "conflicts.continueThe": "Jatka: {word}",
-  "conflicts.gitGoesOnWithThe":
-    "Git jatkaa toimenpidettä {word} ja tekee committina sen, mikä täällä on ratkaistu, valmistelemallaan viestillä.",
   "conflicts.itThenRuns": "Sitten se ajaa: {runs}",
-  "conflicts.theWentOn": "Toimenpide {word} jatkui.",
-  "conflicts.abortThe": "Keskeytä: {word}",
-  "conflicts.thisPutsBackToBefore":
-    "Tämä palauttaa kohteen {checkout} tilaan ennen toimenpidettä {word}. Jokainen ratkaisu menetetään",
   "conflicts.andSoIsAnythingUncommitted": ", ja niin myös kaikki commitoimaton polussa {lost}.",
-  "conflicts.theWasAborted": "Toimenpide {word} keskeytettiin.",
+  "conflicts.rebase.continue": "Jatka: rebase",
+  "conflicts.rebase.goesOn":
+    "Git jatkaa toimenpidettä rebase ja tekee committina sen, mikä täällä on ratkaistu, valmistelemallaan viestillä.",
+  "conflicts.rebase.wentOn": "Toimenpide rebase jatkui.",
+  "conflicts.rebase.abort": "Keskeytä: rebase",
+  "conflicts.rebase.putsBack":
+    "Tämä palauttaa kohteen {checkout} tilaan ennen toimenpidettä rebase. Jokainen ratkaisu menetetään",
+  "conflicts.rebase.aborted": "Toimenpide rebase keskeytettiin.",
+  "conflicts.merge.continue": "Jatka: merge",
+  "conflicts.merge.goesOn":
+    "Git jatkaa toimenpidettä merge ja tekee committina sen, mikä täällä on ratkaistu, valmistelemallaan viestillä.",
+  "conflicts.merge.wentOn": "Toimenpide merge jatkui.",
+  "conflicts.merge.abort": "Keskeytä: merge",
+  "conflicts.merge.putsBack":
+    "Tämä palauttaa kohteen {checkout} tilaan ennen toimenpidettä merge. Jokainen ratkaisu menetetään",
+  "conflicts.merge.aborted": "Toimenpide merge keskeytettiin.",
   "conflicts.whatYouTypedForWhich":
     "Mitä kirjoitit polulle {path}, joka on sittemmin muuttunut. Kopioi se käyttääksesi sitä.",
   "conflicts.conflictsCouldNotBeRead": "Ristiriitoja ei voitu lukea: {problem}",
@@ -8336,6 +8397,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub ei ilmoita katselmusketjuja.",
   "pullRequest.noAuthor": "Ei tekijää",
   "pullRequest.on": "{said}, {t}, {t2}",
+  "pullRequest.thread.resolved": "ratkaistu",
+  "pullRequest.thread.unresolved": "ratkaisematta",
+  "pullRequest.thread.outdated": "{state}, vanhentunut",
   "pullRequest.moreCommentsWereNotRead": "{commentsUnread} muuta kommenttia ei luettu.",
   "pullRequest.sendTheThreadOn": "Lähetä ketju: {t}",
   "pullRequest.sendTickedToTheAgent": "Lähetä rastitetut agentille",
@@ -8346,6 +8410,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "nimeämätön commit",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# riippuvaista symbolia ei ole} other {# riippuvaista symbolia ei ole}} muutettu eikä testattu, kaikkiaan {total} symbolista, jotka {m, plural, one {# muutetulla symbolilla on} other {# muutetulla symbolilla on}}, Proofmeshin mukaan tilannevedoksessa {snapshot} ({commit}).",
+  "reach.unnamed": "nimetön",
   "reach.askingProofmesh": "Kysytään Proofmeshilta…",
   "reach.checkWhatThisChangeReaches": "Tarkista, mihin tämä muutos ulottuu (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh ei voinut vastata: {problem}",
@@ -8448,10 +8513,11 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", testiajoa ei havaittu",
   "verdict.on": "{role}, runtime {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Sen muutosta ei voitu lukea",
-  "verdict.changedSinceTheBase": "{files} muuttunut pohjaan nähden",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} tämän projektin hakemiston ulkopuolella, jonka hyväksyntä myös yhdistää",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} commitoimatta, jota hyväksyntä ei yhdistä",
+  "verdict.filesChanged": "{n, plural, one {# tiedosto} other {# tiedostoa}} muuttunut pohjaan nähden",
+  "verdict.filesOutside":
+    "{n, plural, one {# tiedosto tämän projektin hakemiston ulkopuolella, jonka} other {# tiedostoa tämän projektin hakemiston ulkopuolella, jotka}} hyväksyntä myös yhdistää",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# tiedosto commitoimatta, jota} other {# tiedostoa commitoimatta, joita}} hyväksyntä ei yhdistä",
   "verdict.testsReportedInTheOutput2":
     "Komennon {testsCommand} tulosteessa ilmoitetut testit: {passed} läpäisi, {failed} epäonnistui",
   "verdict.noTestRunObserved2": "Testiajoa ei havaittu",
@@ -8491,6 +8557,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Selvitä keskeneräinen käynnistys ennen toimintoa Hyväksy ja yhdistä; sen haaran tai worktreen merkintä puuttuu.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. Hylkää säilyttää sen arkistointiin asti; Hyväksy ja yhdistä poistaa sen ja sen haaran, kun merge on tehty.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: ei ole.",
   "verdict.noWorktreeToDeleteApprove":
     "Poistettavaa worktreetä ei ole. Hyväksy kirjaa tuomion tekemättä mergeä.",
   "verdict.or": "{approveLabel} tai",
@@ -8592,7 +8660,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Tuettu siellä, missä runtime tukee sitä, eikä vaadittu missään: Tervinin oma lupaportti sekä suunnitelma- ja työkalutapahtumat eivät kulje MCP:n kautta.",
   "agents.channelRelay": "Kanavavälitys {level}: {channelRelay}",
-  "agents.servers": "{n} palvelinta",
   "agents.n1ToolInTheSession": "1 työkalu istunnossa",
   "agents.toolsInTheSession": "{tools} työkalua istunnossa",
   "agents.mcpServersForAcpAgents2": "ACP-agenttien MCP-palvelimet määritetään tiedostossa",
@@ -8609,7 +8676,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Kysytään isäntäprosessilta, onko ulkoinen ohjaus päällä…",
   "agents.noSocketIsBoundSo":
     "Socketia ei ole sidottu, joten tervin ctl ei voi yhdistää mihinkään. Kaksi AppleScript-komentoa vastaavat yhä ohjelmille, jotka alla oleva valinta päästää sisään. Sulje ne kytkemällä tämä pois, tai yritä socketia uudelleen kytkemällä se pois ja takaisin päälle.",
-  "agents.messages": "{n} viestiä",
   "agents.mostRecent": "Viimeisimmät, {row}",
   "agents.hideMessage": "Piilota viesti",
   "agents.showMessage": "Näytä viesti",
@@ -8646,6 +8712,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Koko · {fontSize}px",
   "appearance.lineHeight": "Riviväli · {lineHeight}",
   "appearance.dimInactivePanes": "Himmennä passiiviset paneelit · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Himmennä passiiviset paneelit · pois",
   "appearance.panesWithoutTheKeyboardFade":
     "Paneelit, joilla näppäimistö ei ole, häipyvät kohti terminaalin taustaa ja pysähtyvät kohtaan {round} %, jotta äänimerkin merkki reunassa pysyy näkyvissä.",
   "appearance.scrollbackLines": "Vierityshistoria · {scrollback} riviä",
@@ -8890,6 +8957,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", tietovarasto {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice ei ole tallentanut käytäntöä.",
   "reviewvoice.approvedEarlierNotActive": "hyväksytty aiemmin, ei aktiivinen",
+  "reviewvoice.active": "aktiivinen",
+  "reviewvoice.pending": "odottaa",
   "reviewvoice.anotherRowReadsTheSame":
     "Toinen rivi näyttää samalta, joten hyväksy se komennolla /review-voice:policy sen tunnuksella {policyId}.",
   "reviewvoice.approveV": "Hyväksy {p} v{version}",
@@ -9047,6 +9116,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "lihavoitu teksti",
   "terminallook.letterSpacingScreenPx": "Merkkiväli · {letterSpacing} näytön px",
   "terminallook.smallestContrast": "Pienin kontrasti · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Pienin kontrasti · pois",
   "terminallook.spaceBesideTextPx": "Tila tekstin vierellä · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Tila tekstin ylä- ja alapuolella · {terminalPaddingY} px",
   "terminallook.off": "Pois",
@@ -9072,7 +9142,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (mikä tahansa käyttö)",
   "settings.overTheControlSocket": "{text} (ohjaussocketin kautta)",
   "settings.theSystemSettingHasNot": "Järjestelmän asetusta ei ole vielä luettu.",
-  "settings.theSystemIsCurrently": "Järjestelmä on tällä hetkellä {system}.",
+  "settings.systemIsLight": "Järjestelmä on tällä hetkellä vaalea.",
+  "settings.systemIsUnreadable": "Järjestelmän asetusta ei voi tällä hetkellä lukea.",
+  "settings.systemIsDark": "Järjestelmä on tällä hetkellä tumma.",
   "settings.drawingWith": "Piirretään renderöijällä {renderer}.",
   "settings.panesAreDrawingWithA":
     "Paneelit piirretään renderöijällä {inUse}. Paneeli siirtyy itse DOM-renderöijään, kun sen WebGL-konteksti menetetään.",
@@ -9121,6 +9193,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "docker löytyi: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Tälle projektille ei ole tallennettu mitään: käynnistys käyttää Taskinsa omaa tasoa.",
+  "settings.savedTier": "Tallennettu: {tier}.",
+  "settings.containerProbe": "Kontti: {note}",
   "settings.couldNotBeReadUntil":
     "Tiedostoa {path} ei voitu lukea: {reason}. Kunnes se korjataan tai poistetaan, käynnistys tarvitsee ikkunassaan valitun tason.",
   "settings.noId": "ei tunnusta",
@@ -9158,10 +9232,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Eivät ole labeleita repositoriossa {repo}, joten ne jätetään pois: {labelsLeftOff}.",
   "issuesSheet.cancel": "Peruuta",
   "issuesSheet.sending": "Lähetetään…",
-  "issuesSheet.issues": "{n} tikettiä",
-  "issuesSheet.createOn": "Luo {drafts}, kohde {repo}",
+  "issuesSheet.createIssuesOn": "Luo {n, plural, one {# tiketti} other {# tikettiä}}, kohde {repo}",
+  "issuesSheet.labels": "Labelit: {labels}",
   "specFiles.specFiles": "spec-tiedostot",
-  "specFiles.files": "{n} tiedostoa",
   "specFiles.theSpecFilesCouldNot": "Spec-tiedostoja ei voitu lukea: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Tässä hakemistossa on enemmän spec-tiedostoja kuin Tervin luettelee, joten yllä on vain osa siitä.",
@@ -9186,10 +9259,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Tallenna {unsaved} vastausta tiedostoon spec.md",
   "specFiles.theFileAsItIs": "tiedosto sellaisena kuin se on levyllä",
   "specFiles.checkTheFileAgain": "Tarkista tiedosto uudelleen",
-  "specFiles.tasks": "{lines} taskia",
-  "specFiles.onTheBoard": "{file}, {imported} Boardilla.",
-  "specFiles.lines": "{unreadable} riviä",
-  "specFiles.notImportedItStartsLike": "{file} jäi tuomatta: ne alkavat kuin task, eikä niitä voitu lukea.",
+  "specFiles.tasksOnTheBoard": "{n, plural, one {# task} other {# taskia}}, {imported} Boardilla.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# rivi jäi tuomatta: se alkaa kuin task, eikä sitä} other {# riviä jäi tuomatta: ne alkavat kuin task, eikä niitä}} voitu lukea.",
   "specFiles.filesATaskForEach":
     "Kirjaa Taskin jokaisesta rivistä, jolle Boardilla ei ole sellaista. Rastitettu rivi ei kirjaa mitään, eikä mitään käynnistetä.",
   "specFiles.importTasksMd": "Tuo tasks.md",
@@ -9310,12 +9382,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.ofThemChangedInThe":
     "Niistä {changed} on sittemmin muuttunut tiedostossa ja jätetty tuodussa muodossaan.",
   "specs.alreadyTickedInTheFile": "{doneInFile} oli jo rastitettu tiedostossa.",
-  "specs.lines": "{notImported} riviä",
-  "specs.notImported": "{did} jäi tuomatta.",
-  "specs.lines2": "{ticked} riviä",
-  "specs.tickedInTasksMd": "{ticked} rastitettiin tiedostoon tasks.md.",
-  "specs.answers": "{saved} vastausta",
-  "specs.savedIntoSpecMd": "{saved} tallennettiin tiedostoon spec.md.",
+  "specs.linesNotImported": "{n, plural, one {# rivi} other {# riviä}} jäi tuomatta.",
+  "specs.linesTicked": "{n, plural, one {# rivi} other {# riviä}} rastitettiin tiedostoon tasks.md.",
+  "specs.answersSaved": "{n, plural, one {# vastaus} other {# vastausta}} tallennettiin tiedostoon spec.md.",
   "specs.answeredHereAndOpenUntil":
     "Vastattu täällä, ja avoinna kunnes Tallenna kirjoittaa sen tiedostoon spec.md.",
   "specs.questionResolved": "Kysymys ratkaistu.",
@@ -9357,10 +9426,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "Tämän koneen suorittimista on käytössä {machine}.",
   "readouts.ofThisMachinesMemoryIs":
     "Tämän koneen muistista on käytössä {machine}: aktiivinen, kiinnitetty ja pakattu.",
-  "readouts.ofThatIsTheTervin":
-    "Tuosta määrästä {machine} on {mine} niiden {counted}, jotka Tervin käynnisti: tämän ikkunan paneelit ja se, mitä niissä on käynnissä. Tervinin oma ikkuna ei ole niiden joukossa.",
-  "readouts.ofThatIsTheResident":
-    "Tuosta määrästä {machine} on {mine} niiden {counted} residenttimuistia, jotka Tervin käynnisti. Residenttimuisti laskee sivun jokaisessa prosessissa, johon se on kuvattu, joten prosessien jakama muisti lasketaan useammin kuin kerran.",
+  "readouts.shareOfProcessors":
+    "Tuosta määrästä {machine} on {mine} {n, plural, one {sen # prosessin, jonka} other {niiden # prosessin, jotka}} Tervin käynnisti: tämän ikkunan paneelit ja se, mitä niissä on käynnissä. Tervinin oma ikkuna ei ole niiden joukossa.",
+  "readouts.shareOfMemory":
+    "Tuosta määrästä {machine} on {mine} {n, plural, one {sen # prosessin residenttimuistia, jonka} other {niiden # prosessin residenttimuistia, jotka}} Tervin käynnisti. Residenttimuisti laskee sivun jokaisessa prosessissa, johon se on kuvattu, joten prosessien jakama muisti lasketaan useammin kuin kerran.",
   "readouts.nothingTervinStartedIsRunning":
     "Mitään Tervinin käynnistämää ei ole käynnissä, joten mikään tästä luvusta ei ole Tervinin.",
   "readouts.theContextInspector": "Kontekstitarkastin",

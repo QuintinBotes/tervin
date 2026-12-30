@@ -2046,6 +2046,14 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "léite ó {n} as {reporting} {n, plural, one {ordú} two {ordú} few {ordú} many {ordú} other {ordú}} a thuairiscigh ceann",
   "debug.dock.group.show": "Taispeáin na {what}",
+  "debug.dock.group.errors":
+    "{n, plural, one {hearráidí} two {hearráidí} few {hearráidí} many {hearráidí} other {hearráidí}}",
+  "debug.dock.group.warnings":
+    "{n, plural, one {rabhaidh} two {rabhaidh} few {rabhaidh} many {rabhaidh} other {rabhaidh}}",
+  "debug.dock.group.info":
+    "{n, plural, one {heolais} two {heolais} few {heolais} many {heolais} other {heolais}}",
+  "debug.dock.group.hints":
+    "{n, plural, one {leideanna} two {leideanna} few {leideanna} many {leideanna} other {leideanna}}",
   "debug.dock.group.hide": "Folaigh na {what}",
   "debug.diagnostic.open": "Oscail {path} in Review. Taispeánann Review diff an chomhaid, ní líne {line}.",
   "debug.diagnostic.noRoute":
@@ -2349,6 +2357,13 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# líne} two {# líne} few {# líne} many {# líne} other {# líne}} os cionn 64 KB",
   "search.text.filtered":
     "Níor cuardaíodh: ní deir téacs comhaid rud ar bith faoi cé a scríobh é, cá háit ná cathain. Tá {named} {n, plural, one {socraithe} two {socraithe} few {socraithe} many {socraithe} other {socraithe}}. Glan é chun na comhaid a chuardach arís.",
+  "search.set.project": "tionscadal",
+  "search.set.branch": "brainse",
+  "search.set.host": "óstach",
+  "search.set.date": "dáta",
+  "search.set.status": "stádas",
+  "search.set.tag": "clib",
+  "search.set.errors": "earráidí",
   "search.scrollback.bound":
     "{panes, plural, one {# phána cuardaithe} two {# phána cuardaithe} few {# phána cuardaithe} many {# bpána cuardaithe} other {# pána cuardaithe}}, an líne is nuaí ar dtús, le {rows} líne meaitseála ar a mhéad in aghaidh an phána. Níl teirminéal le cuardach ag cluaisín nár oscail tú. {find}",
   "search.scrollback.secret":
@@ -3608,11 +3623,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Ainm an bhrainse nua. Ní mór gan é a bheith ann fós.",
   "template.base": "An brainse le tosú uaidh. Ciallaíonn folamh an tiomantas atá seiceáilte amach anois.",
   "template.pickFolder": "Roghnaigh fillteán…",
-  "template.worktree.makes": "Déanann Oscail worktree Git ag",
-  "template.worktree.on": "ar an mbrainse nua",
-  "template.worktree.from": "ag tosú ó",
+  "template.worktree.whole":
+    "Déanann Oscail worktree Git ag {path} ar an mbrainse nua {branch}, ag tosú ó {base} ({commit}). Ní bhaineann Tervin é riamh.",
   "template.worktree.head": "an tiomantas atá seiceáilte amach anois",
-  "template.worktree.stays": "Ní bhaineann Tervin é riamh.",
   "template.worktree.leftUnopened":
     "Rinneadh an worktree ag {path} agus tá sé ann fós. Níor osclaíodh rud ar bith ann agus níor ritheadh aon ordú, mar gur dúnadh a athbhreithniú nó gur athraigh an tionscadal ar dtús.",
   "template.worktree.elsewhere":
@@ -5495,8 +5508,9 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Úsáid",
   "app.diagnostics": "Diagnóisic",
   "app.settings": "Socruithe",
-  "app.thisShellEnds": "Cuirtear deireadh leis an mblaosc seo:",
-  "app.theseShellsEnd": "Cuirtear deireadh leis na blaoscanna seo:",
+  "app.shellsEnd":
+    "{n, plural, one {Cuirtear deireadh leis an mblaosc seo:} two {Cuirtear deireadh leis na blaoscanna seo:} few {Cuirtear deireadh leis na blaoscanna seo:} many {Cuirtear deireadh leis na blaoscanna seo:} other {Cuirtear deireadh leis na blaoscanna seo:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Cealaigh",
   "app.closePane": "Dún an pána",
   "app.replaceTab": "Cuir cluaisín ina ionad",
@@ -5554,9 +5568,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Ní féidir le Tervin é a chealú. Téann do fhreagra chuig an loga iniúchta, i Socruithe faoi Rules.",
   "approvalSheet.workingDirectory": "Comhadlann oibre",
   "approvalSheet.host": "Óstach",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Cibé rud a roghnaíonn tú, téann sé chuig an loga iniúchta mar do chinneadh, agus liostaíonn Socruithe aon cheann nárbh fhéidir leis a scríobh. Má cheadaíonn tú é seo, ceadaíonn tú an gníomh beacht seo agus gan aon cheann eile: ní hionann tá a rá le",
-  "approvalSheet.isNeverAYesTo": "agus tá a rá le",
+  "approvalSheet.yourDecisionIsLogged":
+    "Cibé rud a roghnaíonn tú, téann sé chuig an loga iniúchta mar do chinneadh, agus liostaíonn Socruithe aon cheann nárbh fhéidir leis a scríobh. Má cheadaíonn tú é seo, ceadaíonn tú an gníomh beacht seo agus gan aon cheann eile: ní hionann tá a rá le {asked} agus tá a rá le {other}.",
   "approvalSheet.tervinDidNotWorkThis":
     "Níor oibrigh Tervin é seo amach: ní líne ordaithe é an t-iarratas seo.",
   "approvalSheet.tervinCouldNotTellThe":
@@ -5565,7 +5578,6 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "Conairí lasmuigh den chóip den stór a tugadh don Thread seo.",
   "approvalSheet.pathsInsideTheCopyOf": "Conairí laistigh den chóip den stór a tugadh don Thread seo.",
   "blocksPanel.running": "Ag rith",
-  "blocksPanel.commands": "{n} ordú",
   "blocksPanel.noBlocksMatchThisFilter":
     "Ní mheaitseálann aon Block an scagaire seo. Glan an bosca cuardaigh thuas, nó múch na sliseanna taobh leis; d'fhéadfadh ceann ar bith díobh a bheith ag coinneáil an liosta seo folamh.",
   "blocksPanel.noBlocksYet": "Níl Block ar bith ann fós.",
@@ -5798,7 +5810,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ chun bogadh, ↵ chun ionsá. Má ghlacann tú le ceann, clóscríobhtar na carachtair atá ar iarraidh ag an leid. Ní sheoltar aon Return leo; tá feidhm ag ceangail eochracha do bhlaoisce.",
   "completionMenu.close": "Dún",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} ordú",
   "completionMenu.wholeLine": "an líne iomlán",
   "completionMenu.tervinRulesCouldNotRead": "Níorbh fhéidir le Tervin Rules an líne seo a léamh: {failed}",
   "completionMenu.aliasExpanded": "Ailias leathnaithe",
@@ -5862,14 +5873,18 @@ export const LINES: LanguageFile["LINES"] = {
     "thíos, taifeadann sé na cluaisíní agus na pánaí ina bhfuil tú, agus osclaíonn sé ar an gcaoi chéanna an chéad uair eile.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Ní féidir rud ar bith atá oscailte anseo a athoscailt, mar sin níl rud ar bith le sábháil. Ní féidir pána ina bhfuil gníomhaire ag rith a atosú; tá a Thread i Stair.",
-  "connectionsPanel.canBeSaved": "Is féidir {describeArrangement} a shábháil.",
   "connectionsPanel.launch": "Lainseáil",
   "connectionsPanel.save": "Sábháil",
   "connectionsPanel.cancel": "Cealaigh",
   "connectionsPanel.commandFor": "Ordú do {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Clóscríobhtar ordú a shábháiltear anseo ar leid an phána sin nuair a osclaítear an socrú, agus an cúrsóir ina dhiaidh. Ní sheolann Tervin é.",
-  "connectionsPanel.in": "{p} in {t}",
+  "connectionsPanel.runsCommands": "ritheann sé {commands}",
+  "connectionsPanel.typesCommands": "clóscríobhann sé {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# phána} two {# phána} few {# phána} many {# bpána} other {# pána}} i {tabs, plural, one {# chluaisín} two {# chluaisín} few {# chluaisín} many {# gcluaisín} other {# cluaisín}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "Is féidir {panes, plural, one {# phána} two {# phána} few {# phána} many {# bpána} other {# pána}} i {tabs, plural, one {# chluaisín} two {# chluaisín} few {# chluaisín} many {# gcluaisín} other {# cluaisín}} a shábháil.",
   "connectionsPanel.runs": "Ritheann: {preview}",
   "connectionsPanel.startsIn": "Tosaíonn in",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5914,8 +5929,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Níorbh fhéidir le Tervin a fháil amach cé na críochphointí atá ag rith, mar sin ní féidir rud ar bith a fhiafraí fós.",
   "describeCommand.lookAgain": "Féach arís",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Níl aon chríochphointe samhla ag freagairt, mar sin níl rud ar bith le fiafraí agus ní sheoltar rud ar bith. Tosaigh freastalaí áitiúil amhail LM Studio nó Ollama, nó cuir críochphointe leis i Socruithe, Gníomhairí:",
+  "describeCommand.noEndpointOpenSettings":
+    "Níl aon chríochphointe samhla ag freagairt, mar sin níl rud ar bith le fiafraí agus ní sheoltar rud ar bith. Tosaigh freastalaí áitiúil amhail LM Studio nó Ollama, nó cuir críochphointe leis i Socruithe, Gníomhairí: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Socruithe sa phailéad orduithe",
   "describeCommand.answeredBy": "Freagartha ag",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -6036,6 +6051,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Roghnaigh bun-bhrainse",
   "launchModal.localBranches": "Brainsí áitiúla",
   "launchModal.branch": "Brainse",
+  "launchModal.branchLine": "Brainse: {branch}",
   "launchModal.whereItRuns": "Cá ritheann sé",
   "launchModal.thisMachine2": "An meaisín seo",
   "launchModal.hostsInYourSshConfig": "Óstaigh i do chumraíocht ssh",
@@ -6140,8 +6156,10 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", tiomanta chuig an stór, ina bhfuil prós agus cealla ordaithe a ritear ceann ar cheann.",
   "notebook.commands": "{n, plural, one {# ordú} two {# ordú} few {# ordú} many {# n-ordú} other {# ordú}}",
-  "notebook.runs": "{n, plural, one {# rith} two {# rith} few {# rith} many {# rith} other {# rith}}",
-  "notebook.recorded": "taifeadta",
+  "notebook.runsInList":
+    "{n, plural, one {# rith} two {# rith} few {# rith} many {# rith} other {# rith}} taifeadta",
+  "notebook.runsDropped":
+    "Fágadh {n, plural, one {# tagairt rith níos sine} two {# thagairt rith níos sine} few {# thagairt rith níos sine} many {# dtagairt rith níos sine} other {# tagairt rith níos sine}} ar lár: coinníonn leabhar nótaí an cúpla ceann is déanaí in aghaidh na cille. Tá na Blocks féin sa stair fós.",
   "notebook.discoveryStoppedAtItsCap":
     "Stop an fionnachtain ag a theorainn, mar sin is cuid é seo de a bhfuil ann seachas é ar fad.",
   "notebook.newNotebookName": "Ainm an leabhair nótaí nua",
@@ -6152,10 +6170,6 @@ export const LINES: LanguageFile["LINES"] = {
     "Níor chríochnaigh “{name}”. Leanann Tervin seicheamh amháin ag an am.",
   "notebook.theFocusedPaneHasNo":
     "Níl blaosc ag rith sa phána faoi fhócas, mar sin níl rud ar bith ann le hordú a sheoladh chuige.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# tagairt rith níos sine} two {# thagairt rith níos sine} few {# thagairt rith níos sine} many {# dtagairt rith níos sine} other {# tagairt rith níos sine}}",
-  "notebook.droppedANotebookKeepsThe":
-    "fágtha ar lár: coinníonn leabhar nótaí an cúpla ceann is déanaí in aghaidh na cille. Tá na Blocks féin sa stair fós.",
   "notebook.line": "Líne {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Tá an leabhar nótaí seo folamh.",
   "notebook.edit": "Eagar",
@@ -6201,7 +6215,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Tá deireadh leis an bpróiseas. Dúnann {closeChord} an pána seo.",
   "paneTree.processExited": "Tá deireadh leis an bpróiseas.",
   "paneTree.resizePanes": "Athraigh méid na bpánaí",
-  "partnerSheet.reported": "{command}: thuairiscigh sé {passed}",
+  "partnerSheet.reportedPassed": "{command}: tuairiscíodh gur éirigh leis",
+  "partnerSheet.reportedFailed": "{command}: tuairiscíodh gur theip air",
   "pasteHistory.thereIsNoPaneTo": "Níl pána ar bith ann le greamú ann.",
   "pasteHistory.pasteHistory": "Stair ghreamaithe",
   "pasteHistory.searchWhatYouCopiedOr": "Cuardaigh a chóipeáil nó a ghreamaigh tú anseo",
@@ -6257,6 +6272,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "ó {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· tá an t-ainm seo ag Tervin cheana",
   "projectInstructions.ignoredIsPresent": "ligtear thar ceal é, tá {beside} ann",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "léite",
+  "projectInstructions.ignored": "ligtear thar ceal é",
   "projectInstructions.readAfterWorkspaceTrust": "léite tar éis muinín sa spás oibre",
   "projectInstructions.inForce": "i bhfeidhm",
   "projectInstructions.afterTrust": "tar éis muiníne",
@@ -6295,6 +6313,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.nothingRecordedYet": "Níor taifeadadh rud ar bith fós",
   "promptHistory.results":
     "{n, plural, one {# toradh} two {# thoradh} few {# thoradh} many {# dtoradh} other {# toradh}}",
+  "promptHistory.you": "tusa",
   "promptHistory.searchWhatYouAskedAnd": "Cuardaigh a d'fhiafraigh tú, agus a d'fhreagair gníomhairí",
   "promptHistory.searchPrompts": "Cuardaigh leideanna",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6329,8 +6348,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Cuardaigh orduithe sábháilte",
   "savedCommands.searchSavedCommands2": "Cuardaigh orduithe sábháilte",
   "savedCommands.nothingSavedMatches": "Ní mheaitseálann rud ar bith sábháilte “{query}”.",
-  "savedCommands.nothingSavedYet": "Níl rud ar bith sábháilte fós.",
-  "savedCommands.belowWritesOneWithThe": "thíos, scríobhann sé ceann, agus na codanna a athraíonn ainmnithe:",
+  "savedCommands.nothingYetSaveOne":
+    "Níl rud ar bith sábháilte fós. {control} thíos, scríobhann sé ceann, agus na codanna a athraíonn ainmnithe: {example}.",
   "savedCommands.toFill": "{n} le líonadh",
   "savedCommands.forgetThisCommand": "Déan dearmad ar an ordú seo",
   "savedCommands.forget": "Déan dearmad",
@@ -6351,9 +6370,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Níl codanna le líonadh; téann sé díreach isteach sa phána.",
   "savedCommands.youWillBeAskedFor": "Iarrfar ort: {unique}",
   "savedCommands.save": "Sábháil",
-  "savedPrompts.noPromptIsKeptYet": "Níl leid ar bith coinnithe fós.",
+  "savedPrompts.nothingYetKeepOne":
+    "Níl leid ar bith coinnithe fós. {control} thíos, scríobhann sé ceann, agus na codanna a athraíonn ainmnithe: {example}.",
   "savedPrompts.keepAPrompt": "Coinnigh leid",
-  "savedPrompts.belowWritesOneWithThe": "thíos, scríobhann sé ceann, agus na codanna a athraíonn ainmnithe:",
   "searchOverlay.n1LongCommand": "1 ordú fada",
   "searchOverlay.longCommands": "{inPart} ordú fada",
   "searchOverlay.searchedInPart": ", {result} cuardaithe go páirteach",
@@ -6427,6 +6446,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "Tá {runtimeId} ag rith sa phána seo. Osclaíonn sé seo taifead Tervin air, “{title}”.",
   "terminalPane.noBranch": "gan bhrainse",
+  "terminalPane.mode": "Mód: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Ag léamh ionchur nach macallaíonn sé: scáileán gan sábháil, craoladh á choinneáil siar, greamú gan choinneáil",
   "terminalPane.searchScrollback": "Cuardaigh an scrollback",
@@ -6535,8 +6555,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "dubh ansi · {ratio} · líonadh seachas dath téacs, mar sin tomhaistear é agus ní chomhairtear thuas é",
   "themeEditor.swatch": "swatch {key}",
-  "threadPanel.noThreadOpenDescribeA":
-    "Níl Thread oscailte. Déan cur síos ar thasc sa bhosca teachtaireachta thíos agus seol é le",
+  "threadPanel.noThreadOpenSendOne":
+    "Níl Thread oscailte. Déan cur síos ar thasc sa bhosca teachtaireachta thíos agus seol é le {control}.",
   "threadPanel.theSendButton": "an cnaipe Seol",
   "threadPanel.nothingHasHappenedOnThis": "Níor tharla rud ar bith ar an Thread seo fós.",
   "threadPanel.typesThisAtTheFocused":
@@ -6646,7 +6666,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Lá anuas",
   "universalSearch.pastWeek": "Seachtain anuas",
   "universalSearch.pastMonth": "Mí anuas",
-  "universalSearch.and": "{controls} agus {last}",
   "universalSearch.theFiltersCouldNotBe":
     "Níorbh fhéidir {n, plural, one {an scagaire} two {na scagairí} few {na scagairí} many {na scagairí} other {na scagairí}} {named} a thógáil: {reasons} {n, plural, one {Tá sé} two {Tá siad} few {Tá siad} many {Tá siad} other {Tá siad}} ar iarraidh anseo mar gur theip ar léamh, ní mar nach bhfuil rud ar bith ann le roghnú.",
   "universalSearch.blocks": "Blocks",
@@ -6689,7 +6708,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} go dtí seo",
   "universalSearch.theMostAskedFor": "{counted} · an líon is mó a iarradh",
   "universalSearch.aPaneThatHasClosed": "pána atá dúnta",
-  "universalSearch.and2": "{set} agus {last}",
   "universalSearch.open": "oscailte",
   "webPage.webPage": "leathanach gréasáin: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6901,8 +6919,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Ag feitheamh",
   "graph.noPackagesOnThisMap": "Níl pacáistí ar an léarscáil seo",
   "graph.noAgentsRunning": "Níl gníomhairí ag rith",
-  "graph.threads": "Thread",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} aistriú taifeadta",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# phacáiste} two {# phacáiste} few {# phacáiste} many {# bpacáiste} other {# pacáiste}}, {dependencies, plural, one {# spleáchas} two {# spleáchas} few {# spleáchas} many {# spleáchas} other {# spleáchas}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} two {# Thread} few {# Thread} many {# Thread} other {# Thread}}, {handoffs, plural, one {# aistriú taifeadta} two {# aistriú taifeadta} few {# aistriú taifeadta} many {# n-aistriú taifeadta} other {# aistriú taifeadta}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# ról} two {# ról} few {# ról} many {# ról} other {# ról}}, {handoffs, plural, one {# aistriú taifeadta} two {# aistriú taifeadta} few {# aistriú taifeadta} many {# n-aistriú taifeadta} other {# aistriú taifeadta}}",
   "history.history": "Stair",
   "history.aboutTheseResults": "Maidir leis na torthaí seo",
   "history.slowestHere": "An ceann is moille anseo",
@@ -7131,6 +7153,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Fág an grúpa",
   "tabMenu.closeTab": "Dún an cluaisín",
   "timeline.approvalRequested": "iarradh faomhadh",
+  "timeline.completed": "críochnaithe",
   "timeline.at": "{kind} ag {at}",
   "timeline.playhead": "Ceann seinnte",
   "timeline.pause": "Cuir ar sos",
@@ -7163,6 +7186,10 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Tugann an comhad sin {slot} gan comhpháirt dhearg, uaine agus ghorm idir 0 agus 1.",
   "themefile.thatIterm2ColourSchemeHas": "Níl {missing} ag an scéim dathanna iTerm2 sin.",
+  "themefile.importedFromIterm2":
+    "Iompórtáilte ó scéim dathanna iTerm2 a tarraingíodh do {background}.{read}",
+  "themefile.coloursAreGivenIn": "Tugtar a dathanna in {spaces} agus léitear mar sRGB iad.",
+  "themefile.carriedTransparency": "Le trédhearcacht, rud nach bhfuil ag pailéad: {names}.",
   "themes.dark": "Dorcha",
   "themes.light": "Geal",
   "themes.aStoredTheme": "téama stóráilte",
@@ -7476,7 +7503,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "Ní corda ná seicheamh cordaí bailí é “{keys}”.",
   "layouts.theTerminalProfileIsNo":
     "Níl próifíl an teirminéil {profileId} in terminals.toml a thuilleadh, mar sin osclaíonn {titles} in “{name}” gan a téama agus a cló. Ní bhaintear don rud a ritheann siad: sábháladh an t-ordú, an chomhadlann agus an timpeallacht leis an gcumraíocht.",
-  "layouts.and": "{quoted} agus {quoted2}",
   "layouts.aControlCharacterWhichA": "carachtar rialaithe, a léann eagarthóir líne mar eochair",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "carachtar formáidithe déthreoch, a athraíonn an t-ord ina dtarraingítear an t-ordú",
@@ -7607,6 +7633,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Scrollback sa mhód vi",
   "scrollback.lineOf": "líne {line} as {total}",
   "scrollback.selectingLines": "línte á roghnú",
+  "scrollback.selecting": "ag roghnú",
   "scrollback.pending": "{pending} ar feitheamh",
   "session.tabsSplitsEachPanesDirectory":
     "Tagann cluaisíní, scoilteanna, comhadlann gach pána agus a aschur le déanaí ar ais ag an lainseáil.",
@@ -7619,6 +7646,27 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Diúltaithe",
   "severity.error": "Earráid",
   "severity.warning": "Rabhadh",
+  "count.errors":
+    "{n, plural, one {# earráid} two {# earráid} few {# earráid} many {# n-earráid} other {# earráid}}",
+  "count.warnings":
+    "{n, plural, one {# rabhadh} two {# rabhadh} few {# rabhadh} many {# rabhadh} other {# rabhadh}}",
+  "count.info": "{n, plural, one {# eolas} two {# eolas} few {# eolas} many {# n-eolas} other {# eolas}}",
+  "count.hints": "{n, plural, one {# leid} two {# leid} few {# leid} many {# leid} other {# leid}}",
+  "count.panes": "{n, plural, one {# phána} two {# phána} few {# phána} many {# bpána} other {# pána}}",
+  "count.commandLines":
+    "{n, plural, one {# líne ordaithe} two {# líne ordaithe} few {# líne ordaithe} many {# líne ordaithe} other {# líne ordaithe}}",
+  "count.cells": "{n, plural, one {# chill} two {# chill} few {# chill} many {# gcill} other {# cill}}",
+  "count.servers":
+    "{n, plural, one {# fhreastalaí} two {# fhreastalaí} few {# fhreastalaí} many {# bhfreastalaí} other {# freastalaí}}",
+  "count.messages":
+    "{n, plural, one {# teachtaireacht} two {# theachtaireacht} few {# theachtaireacht} many {# dteachtaireacht} other {# teachtaireacht}}",
+  "count.characters":
+    "{n, plural, one {# charachtar} two {# charachtar} few {# charachtar} many {# gcarachtar} other {# carachtar}}",
+  "blockStatus.running": "ag rith",
+  "blockStatus.succeeded": "d'éirigh leis",
+  "blockStatus.failed": "theip air",
+  "blockStatus.interrupted": "idirbhriste",
+  "blockStatus.unknown": "anaithnid",
   "steprunner.tervinDidNotSayWhich":
     "Níor dhúirt Tervin cén chomhadlann ar cinneadh an chéim seo di. Tosaigh arís é.",
   "steprunner.theStepsAfterItWere":
@@ -7645,8 +7693,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "gan seoladh",
   "steprunner.theSequence": "an seicheamh",
   "steprunner.stepOf": "céim {what} as {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "ag feitheamh le cead do",
-  "steprunner.finishedAt": "críochnaithe ag",
+  "steprunner.underWay.checking": "{name}: {where} á sheiceáil.",
+  "steprunner.underWay.waiting": "{name}: ag feitheamh le cead do {where}.",
+  "steprunner.underWay.running": "{name}: {where} á rith.",
+  "steprunner.underWay.finished": "{name}: críochnaithe ag {where}.",
+  "steprunner.finished": "críochnaithe",
   "steprunner.itFailed": "theip air.",
   "steprunner.itExited": "scoir sé {exitCode}.",
   "steprunner.itWasInterrupted": "idirbhriseadh é.",
@@ -7683,15 +7734,20 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, iniúchóir oscailte",
   "store.debugBench": "Binse dífhabhtaithe",
   "store.diagnosticsInspectorOpen": "Diagnóisic, iniúchóir oscailte",
-  "store.panesInTabs": "pánaí i {tabs} cluaisín",
-  "store.broadcast": "Craoladh · {total} {panes}",
+  "store.broadcastToPanes":
+    "Craoladh · {total, plural, one {# phána} two {# phána} few {# phána} many {# bpána} other {# pána}}",
+  "store.broadcastToTabs":
+    "Craoladh · {total, plural, one {# phána} two {# phána} few {# phána} many {# bpána} other {# pána}} i {tabs, plural, one {# chluaisín} two {# chluaisín} few {# chluaisín} many {# gcluaisín} other {# cluaisín}}",
+  "store.broadcastToSome":
+    "Craoladh · {reachable} as {total, plural, one {# phána} two {# phána} few {# phána} many {# bpána} other {# pána}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Craoladh · {reachable} as {total, plural, one {# phána} two {# phána} few {# phána} many {# bpána} other {# pána}} i {tabs, plural, one {# chluaisín} two {# chluaisín} few {# chluaisín} many {# gcluaisín} other {# cluaisín}}; {why}",
   "store.oneShellHasExited": "tá deireadh le blaosc amháin",
   "store.shellsHaveExited": "tá deireadh le {exited} blaosc",
   "store.oneHasNoSessionYet": "níl seisiún fós ag ceann amháin",
   "store.haveNoSessionYet": "níl seisiún fós ag {starting}",
   "store.oneHasLostItsSupervisor": "chaill ceann amháin a mhaoirseoir",
   "store.haveLostTheirSupervisor": "chaill {lost} a maoirseoir",
-  "store.broadcastOf": "Craoladh · {reachable} as {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "Tá craoladh ar siúl: téann a gclóscríobhann tú i bpána a chlúdaíonn sé chuig gach pána a chlúdaíonn sé ag an am céanna. Ní chuireann rud ar bith geata air, agus seoltar greamú a dheimhníonn tú uair amháin chuig gach ceann acu. Ní cheanglaíonn pánaí nua; múch é agus cuir ar siúl arís é chun iad a chur san áireamh.",
   "store.broadcastIsHoldingAPane":
@@ -7901,8 +7957,10 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# Thread} two {# Thread} few {# Thread} many {# Thread} other {# Thread}} a thosaíonn sé",
   "triggers.withheldThisProjectsTervinIs":
     "Coinnithe siar: {held}. Tá .tervin/ an tionscadail seo faofa, agus léadh an truicear seo ó chomhaid eile seachas na cinn fhaofa, a lódálann Tervin leis féin laistigh de chúpla soicind. Tá an patrún ag meaitseáil anois, rud nach ritheann rud ar bith.",
-  "triggers.offUntilThisProjectsTervin":
-    "Múchta go bhfaomhtar .tervin/ an tionscadail seo{again}: {held}. Tá an patrún ag meaitseáil anois, rud nach ritheann rud ar bith.",
+  "triggers.offUntilApproved":
+    "Múchta go bhfaomhtar .tervin/ an tionscadail seo: {held}. Tá an patrún ag meaitseáil anois, rud nach ritheann rud ar bith.",
+  "triggers.offUntilApprovedAgain":
+    "Múchta go bhfaomhtar .tervin/ an tionscadail seo arís: {held}. Tá an patrún ag meaitseáil anois, rud nach ritheann rud ar bith.",
   "viewport.linesBelow":
     "{n, plural, one {# líne} two {# líne} few {# líne} many {# líne} other {# líne}} thíos",
   "dictationMark.esc": "esc",
@@ -8035,7 +8093,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.ofCriteriaMet": "{met} as {n} critéar comhlíonta",
   "board.openQuestionsOn":
     "{n, plural, one {# cheist oscailte} two {# cheist oscailte} few {# cheist oscailte} many {# gceist oscailte} other {# ceist oscailte}} ar {spec}",
-  "board.onGithub": "#{number} {entry} ar GitHub",
+  "board.issueOpen": "#{number} oscailte ar GitHub",
+  "board.issueClosed": "#{number} dúnta ar GitHub",
   "board.port": "Port {port}",
   "board.on": "ar {alias}",
   "board.noAgentIsOnThis": "Níl gníomhaire ar bith ar an Task seo anseo; roghnaíonn cliceáil é.",
@@ -8210,10 +8269,11 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Coinníonn",
   "branchPull.thisCloneHasNotSeen":
     "Ní fhaca an clón seo {into} ar origin, mar sin ní féidir leis a rá cé na tiomantais.",
-  "branchPull.thatDoesNotHave": "{count} nach bhfuil ag {into}",
+  "branchPull.commitsMissingThere":
+    "{n, plural, one {# tiomantas} two {# thiomantas} few {# thiomantas} many {# dtiomantas} other {# tiomantas}} nach bhfuil ag {into}",
   "branchPull.olderOnesToo": "{n} cinn níos sine freisin.",
-  "branchPull.onHereAreNotOn":
-    "{commits} ar {from} anseo nach {n, plural, one {bhfuil} two {bhfuil} few {bhfuil} many {bhfuil} other {bhfuil}} ar origin, mar sin níl {n, plural, one {sé} two {siad} few {siad} many {siad} other {siad}} ann.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "Níl {n, plural, one {# tiomantas} two {# thiomantas} few {# thiomantas} many {# dtiomantas} other {# tiomantas}} ar {from} anseo ar origin, mar sin níl {n, plural, one {sé} two {siad} few {siad} many {siad} other {siad}} anseo.{push}",
   "branchPull.openingThePullRequest": "Ag oscailt an pull request",
   "branchPull.createPullRequest": "Cruthaigh pull request",
   "branchPull.ghDidNotSayWhich": "Níor dhúirt gh cén pull request a d'oscail sé.",
@@ -8239,6 +8299,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "níor ainmníodh rud ar bith",
   "breaker.blames": "cuireann sé an locht ar {blames}",
   "breaker.cites": "luann sé {cites}",
+  "breaker.undocumented": "gan doiciméadú: {what}",
+  "breaker.acknowledged": "admhaithe",
   "breaker.citesNothing": "ní luann sé rud ar bith",
   "breaker.verdict": "breithiúnas {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -8355,12 +8417,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} agus {n} eile",
   "conflicts.isMarkedResolved": "Tá {path} marcáilte mar réitithe.",
   "conflicts.writtenStillHasSomethingTo": "Scríofa. Tá rud éigin fós le socrú ag {path}.",
-  "conflicts.takeAllOf": "Tóg gach cuid ó {kind}",
-  "conflicts.deleteItAsDid": "Scrios é, mar a rinne {kind}",
-  "conflicts.takesAllOfFrom": "tógann sé {path} ar fad ó {kind}",
-  "conflicts.deletes": "scriosann sé {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Déanann sé seo: {exists}. Cailltear athruithe an taoibh eile air, agus aon rud a réitíodh ann go dtí seo.",
+  "conflicts.ours.takeAll": "Tóg gach cuid dár gceann",
+  "conflicts.ours.deleteIt": "Scrios é, mar a rinne ár gceann",
+  "conflicts.ours.takesAll":
+    "Déanann sé seo: tógann sé {path} ar fad ó ár gceann. Cailltear athruithe an taoibh eile air, agus aon rud a réitíodh ann go dtí seo.",
+  "conflicts.theirs.takeAll": "Tóg gach cuid dá gceann",
+  "conflicts.theirs.deleteIt": "Scrios é, mar a rinne a gceann",
+  "conflicts.theirs.takesAll":
+    "Déanann sé seo: tógann sé {path} ar fad ó a gceann. Cailltear athruithe an taoibh eile air, agus aon rud a réitíodh ann go dtí seo.",
+  "conflicts.deletesFile":
+    "Déanann sé seo: scriosann sé {path}. Cailltear athruithe an taoibh eile air, agus aon rud a réitíodh ann go dtí seo.",
   "conflicts.markResolvedAsItIs": "Marcáil mar réitithe mar atá sé",
   "conflicts.thisTakesAsItIs": "Tógann sé seo {path} mar atá sé ar an diosca anois.",
   "conflicts.thisFileIsNotText": "Ní téacs é an comhad seo, mar sin socraítear ina iomláine é.",
@@ -8383,16 +8449,24 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "In rebase, is é ár gceann an rud a n-athimrítear na tiomantais air agus is é a gceann an tiomantas atá á athimirt.",
   "conflicts.oursIsWhatWasHere": "Is é ár gceann a raibh anseo, agus is é a gceann a tháinig isteach.",
-  "conflicts.continueThe": "Lean leis an {word}",
-  "conflicts.gitGoesOnWithThe":
-    "Leanann Git leis an {word} agus tiomnaíonn sé a bhfuil réitithe anseo, leis an teachtaireacht a d'ullmhaigh sé.",
   "conflicts.itThenRuns": "Ansin ritheann sé: {runs}",
-  "conflicts.theWentOn": "Lean an {word} ar aghaidh.",
-  "conflicts.abortThe": "Cealaigh an {word}",
-  "conflicts.thisPutsBackToBefore":
-    "Cuireann sé seo {checkout} ar ais mar a bhí roimh an {word}. Cailltear gach réiteach",
   "conflicts.andSoIsAnythingUncommitted": ", agus cailltear aon rud gan tiomnú in {lost} freisin.",
-  "conflicts.theWasAborted": "Cealaíodh an {word}.",
+  "conflicts.rebase.continue": "Lean leis an rebase",
+  "conflicts.rebase.goesOn":
+    "Leanann Git leis an rebase agus tiomnaíonn sé a bhfuil réitithe anseo, leis an teachtaireacht a d'ullmhaigh sé.",
+  "conflicts.rebase.wentOn": "Lean an rebase ar aghaidh.",
+  "conflicts.rebase.abort": "Cealaigh an rebase",
+  "conflicts.rebase.putsBack":
+    "Cuireann sé seo {checkout} ar ais mar a bhí roimh an rebase. Cailltear gach réiteach",
+  "conflicts.rebase.aborted": "Cealaíodh an rebase.",
+  "conflicts.merge.continue": "Lean leis an merge",
+  "conflicts.merge.goesOn":
+    "Leanann Git leis an merge agus tiomnaíonn sé a bhfuil réitithe anseo, leis an teachtaireacht a d'ullmhaigh sé.",
+  "conflicts.merge.wentOn": "Lean an merge ar aghaidh.",
+  "conflicts.merge.abort": "Cealaigh an merge",
+  "conflicts.merge.putsBack":
+    "Cuireann sé seo {checkout} ar ais mar a bhí roimh an merge. Cailltear gach réiteach",
+  "conflicts.merge.aborted": "Cealaíodh an merge.",
   "conflicts.whatYouTypedForWhich":
     "A chlóscríobh tú do {path}, a athraíodh ó shin. Cóipeáil é chun é a úsáid.",
   "conflicts.conflictsCouldNotBeRead": "Níorbh fhéidir na coinbhleachtaí a léamh: {problem}",
@@ -8546,6 +8620,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "Ní thuairiscíonn GitHub aon snáithe athbhreithnithe.",
   "pullRequest.noAuthor": "Gan údar",
   "pullRequest.on": "{said} ar {t}, {t2}",
+  "pullRequest.thread.resolved": "réitithe",
+  "pullRequest.thread.unresolved": "gan réiteach",
+  "pullRequest.thread.outdated": "{state}, as dáta",
   "pullRequest.moreCommentsWereNotRead": "Níor léadh {commentsUnread} trácht eile.",
   "pullRequest.sendTheThreadOn": "Seol an snáithe ar {t}",
   "pullRequest.sendTickedToTheAgent": "Seol na cinn a bhfuil tic leo chuig an ngníomhaire",
@@ -8556,6 +8633,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "tiomantas gan ainm",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {Níl # spleáchán athraithe ná tástáilte,} two {Níl # spleáchán athraithe ná tástáilte,} few {Níl # spleáchán athraithe ná tástáilte,} many {Níl # spleáchán athraithe ná tástáilte,} other {Níl # spleáchán athraithe ná tástáilte,}} as {total} atá ag {m, plural, one {an # siombail athraithe} two {an # siombail athraithe} few {na # siombailí athraithe} many {na # siombailí athraithe} other {na # siombailí athraithe}}, de réir Proofmesh ag snapshot {snapshot} ({commit}).",
+  "reach.unnamed": "gan ainm",
   "reach.askingProofmesh": "Ag fiafraí de Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Seiceáil cad a shroicheann an t-athrú seo (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Níorbh fhéidir le Proofmesh freagra a thabhairt: {problem}",
@@ -8662,10 +8740,12 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", níor breathnaíodh rith tástála",
   "verdict.on": "{role} ar {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Níorbh fhéidir a athrú a léamh",
-  "verdict.changedSinceTheBase": "{files} athraithe ón mbun",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} lasmuigh de chomhadlann an tionscadail seo, a chumascann faomhadh freisin",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} gan tiomnú, nach gcumascann faomhadh",
+  "verdict.filesChanged":
+    "{n, plural, one {# chomhad} two {# chomhad} few {# chomhad} many {# gcomhad} other {# comhad}} athraithe ón mbun",
+  "verdict.filesOutside":
+    "{n, plural, one {# chomhad} two {# chomhad} few {# chomhad} many {# gcomhad} other {# comhad}} lasmuigh de chomhadlann an tionscadail seo, a chumascann faomhadh freisin",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# chomhad} two {# chomhad} few {# chomhad} many {# gcomhad} other {# comhad}} gan tiomnú, nach gcumascann faomhadh",
   "verdict.testsReportedInTheOutput2":
     "Tástálacha a tuairiscíodh in aschur {testsCommand}: {passed} rite, {failed} theip",
   "verdict.noTestRunObserved2": "Níor breathnaíodh rith tástála",
@@ -8705,6 +8785,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Réitigh an lainseáil neamhiomlán roimh Faomh agus cumaisc; tá a taifead brainse nó worktree ar iarraidh.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. Coinníonn Diúltaigh é go gcartlannaítear é; scriosann Faomh agus cumaisc é féin agus a bhrainse tar éis don chumasc tuirlingt.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: ceann ar bith.",
   "verdict.noWorktreeToDeleteApprove":
     "Níl worktree le scriosadh. Taifeadann Faomh an breithiúnas gan cumasc a dhéanamh.",
   "verdict.or": "{approveLabel} nó",
@@ -8805,7 +8887,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Tacaítear leis san áit a dtacaíonn runtime leis, agus ní theastaíonn sé áit ar bith: ní thaistealaíonn geata cead, imeachtaí plean agus uirlisí Tervin féin thar MCP.",
   "agents.channelRelay": "Athsheachadadh cainéil {level}: {channelRelay}",
-  "agents.servers": "{n} freastalaí",
   "agents.n1ToolInTheSession": "1 uirlis sa seisiún",
   "agents.toolsInTheSession": "{tools} uirlis sa seisiún",
   "agents.mcpServersForAcpAgents2": "Cumraítear freastalaithe MCP do ghníomhairí ACP i",
@@ -8822,7 +8903,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Ag fiafraí den óstach an bhfuil rialú seachtrach ar siúl…",
   "agents.noSocketIsBoundSo":
     "Níl soicéad ceangailte, mar sin níl rud ar bith ag tervin ctl le ceangal leis. Freagraíonn an dá bhriathar AppleScript fós na cláir a ligeann an rogha thíos isteach. Múch é seo chun iad a dhúnadh, nó múch agus cuir ar siúl arís chun an soicéad a thriail arís.",
-  "agents.messages": "{n} teachtaireacht",
   "agents.mostRecent": "Is déanaí, {row}",
   "agents.hideMessage": "Folaigh an teachtaireacht",
   "agents.showMessage": "Taispeáin an teachtaireacht",
@@ -8859,6 +8939,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Méid · {fontSize}px",
   "appearance.lineHeight": "Airde líne · {lineHeight}",
   "appearance.dimInactivePanes": "Maolaigh pánaí neamhghníomhacha · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Maolaigh pánaí neamhghníomhacha · múchta",
   "appearance.panesWithoutTheKeyboardFade":
     "Céimníonn pánaí gan an méarchlár i dtreo chúlra an teirminéil, ag stopadh ag {round}% ionas go bhfanann marc cloigín ar an imlíne le feiceáil.",
   "appearance.scrollbackLines": "Scrollback · {scrollback} líne",
@@ -9106,6 +9187,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", stór {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "Níor stóráil review-voice polasaí ar bith.",
   "reviewvoice.approvedEarlierNotActive": "faofa roimhe seo, gan a bheith gníomhach",
+  "reviewvoice.active": "gníomhach",
+  "reviewvoice.pending": "ar feitheamh",
   "reviewvoice.anotherRowReadsTheSame":
     "Léann ró eile mar an gcéanna, mar sin faomh é le /review-voice:policy, de réir a id {policyId}.",
   "reviewvoice.approveV": "Faomh {p} v{version}",
@@ -9266,6 +9349,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "téacs trom",
   "terminallook.letterSpacingScreenPx": "Spásáil litreacha · {letterSpacing} px scáileáin",
   "terminallook.smallestContrast": "Codarsnacht is lú · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Codarsnacht is lú · múchta",
   "terminallook.spaceBesideTextPx": "Spás taobh leis an téacs · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Spás os cionn agus faoi bhun an téacs · {terminalPaddingY} px",
   "terminallook.off": "Múchta",
@@ -9291,7 +9375,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (úsáid ar bith)",
   "settings.overTheControlSocket": "{text} (thar an soicéad rialaithe)",
   "settings.theSystemSettingHasNot": "Níor léadh socrú an chórais fós.",
-  "settings.theSystemIsCurrently": "Is é {system} an córas faoi láthair.",
+  "settings.systemIsLight": "Tá an córas geal faoi láthair.",
+  "settings.systemIsUnreadable": "Ní féidir téama an chórais a léamh faoi láthair.",
+  "settings.systemIsDark": "Tá an córas dorcha faoi láthair.",
   "settings.drawingWith": "Ag tarraingt le {renderer}.",
   "settings.panesAreDrawingWithA":
     "Tá pánaí ag tarraingt le {inUse}. Titeann pána go dtí an rindreálaí DOM leis féin nuair a chailltear a chomhthéacs WebGL.",
@@ -9340,6 +9426,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "fuarthas docker: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Níl rud ar bith sábháilte don tionscadal seo: glacann lainseáil sraith a Task féin.",
+  "settings.savedTier": "Sábháilte: {tier}.",
+  "settings.containerProbe": "Coimeádán: {note}",
   "settings.couldNotBeReadUntil":
     "Níorbh fhéidir {path} a léamh: {reason}. Go ndeisítear nó go mbaintear é, teastaíonn sraith atá roghnaithe sa mhódúlach ó lainseáil.",
   "settings.noId": "gan id",
@@ -9376,10 +9464,10 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Ní lipéid iad ar {repo}, mar sin fágtha ar lár: {labelsLeftOff}.",
   "issuesSheet.cancel": "Cealaigh",
   "issuesSheet.sending": "Á sheoladh…",
-  "issuesSheet.issues": "{n} ceist",
-  "issuesSheet.createOn": "Cruthaigh {drafts} ar {repo}",
+  "issuesSheet.createIssuesOn":
+    "Cruthaigh {n, plural, one {# cheist} two {# cheist} few {# cheist} many {# gceist} other {# ceist}} ar {repo}",
+  "issuesSheet.labels": "Lipéid: {labels}",
   "specFiles.specFiles": "comhaid spec",
-  "specFiles.files": "{n} comhad",
   "specFiles.theSpecFilesCouldNot": "Níorbh fhéidir na comhaid spec a léamh: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Tá níos mó comhad spec sa chomhadlann seo ná mar a liostaíonn Tervin, mar sin is cuid de atá thuas.",
@@ -9404,11 +9492,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Sábháil {unsaved} freagra i spec.md",
   "specFiles.theFileAsItIs": "an comhad mar atá sé ar an diosca",
   "specFiles.checkTheFileAgain": "Seiceáil an comhad arís",
-  "specFiles.tasks": "{lines} task",
-  "specFiles.onTheBoard": "{file}, {imported} ar an Board.",
-  "specFiles.lines": "{unreadable} líne",
-  "specFiles.notImportedItStartsLike":
-    "Níor iompórtáladh {file}: tosaíonn sé cosúil le task agus níorbh fhéidir é a léamh.",
+  "specFiles.tasksOnTheBoard":
+    "{n, plural, one {# task} two {# task} few {# task} many {# task} other {# task}}, {imported} ar an Board.",
+  "specFiles.linesNotImported":
+    "Níor iompórtáladh {n, plural, one {# líne: tosaíonn sí cosúil le task agus níorbh fhéidir í} two {# líne: tosaíonn siad cosúil le task agus níorbh fhéidir iad} few {# líne: tosaíonn siad cosúil le task agus níorbh fhéidir iad} many {# líne: tosaíonn siad cosúil le task agus níorbh fhéidir iad} other {# líne: tosaíonn siad cosúil le task agus níorbh fhéidir iad}} a léamh.",
   "specFiles.filesATaskForEach":
     "Cláraíonn sé Task do gach líne nach bhfuil ceann ag an Board di. Ní chláraíonn líne a bhfuil tic uirthi rud ar bith, agus ní thosaítear rud ar bith.",
   "specFiles.importTasksMd": "Iompórtáil tasks.md",
@@ -9531,12 +9618,12 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.ofThemChangedInThe":
     "D'athraigh {changed} díobh sa chomhad ó shin, agus fágadh mar a iompórtáladh iad.",
   "specs.alreadyTickedInTheFile": "{doneInFile} le tic cheana sa chomhad.",
-  "specs.lines": "{notImported} líne",
-  "specs.notImported": "Níor iompórtáladh {did}.",
-  "specs.lines2": "{ticked} líne",
-  "specs.tickedInTasksMd": "Cuireadh tic le {ticked} in tasks.md.",
-  "specs.answers": "{saved} freagra",
-  "specs.savedIntoSpecMd": "Sábháladh {saved} isteach in spec.md.",
+  "specs.linesNotImported":
+    "Níor iompórtáladh {n, plural, one {# líne} two {# líne} few {# líne} many {# líne} other {# líne}}.",
+  "specs.linesTicked":
+    "Cuireadh tic le {n, plural, one {# líne} two {# líne} few {# líne} many {# líne} other {# líne}} in tasks.md.",
+  "specs.answersSaved":
+    "Sábháladh {n, plural, one {# fhreagra} two {# fhreagra} few {# fhreagra} many {# bhfreagra} other {# freagra}} isteach in spec.md.",
   "specs.answeredHereAndOpenUntil": "Freagartha anseo, agus oscailte go scríobhann Sábháil i spec.md é.",
   "specs.questionResolved": "Ceist réitithe.",
   "specs.noReasonWasGiven": "níor tugadh cúis",
@@ -9578,10 +9665,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "Tá {machine} de phróiseálaithe an mheaisín seo in úsáid.",
   "readouts.ofThisMachinesMemoryIs":
     "Tá {machine} de chuimhne an mheaisín seo in úsáid: gníomhach, sreangaithe agus comhbhrúite.",
-  "readouts.ofThatIsTheTervin":
-    "Is é {mine} den {machine} sin na {counted} a thosaigh Tervin: pánaí na fuinneoige seo agus cibé rud atá ag rith iontu. Níl fuinneog Tervin féin ina measc.",
-  "readouts.ofThatIsTheResident":
-    "Is é {mine} den {machine} sin cuimhne chónaithe na {counted} a thosaigh Tervin. Comhaireann cuimhne chónaithe leathanach i ngach próiseas a bhfuil sé mapáilte aige, mar sin comhairtear níos mó ná uair amháin a roinneann na próisis sin.",
+  "readouts.shareOfProcessors":
+    "Is é {mine} den {machine} sin {n, plural, one {an # phróiseas} two {an # phróiseas} few {na # phróiseas} many {na # bpróiseas} other {na # próiseas}} a thosaigh Tervin: pánaí na fuinneoige seo agus cibé rud atá ag rith iontu. Níl fuinneog Tervin féin ina measc.",
+  "readouts.shareOfMemory":
+    "Is é {mine} den {machine} sin an chuimhne chónaithe atá ag {n, plural, one {an # phróiseas} two {an # phróiseas} few {na # phróiseas} many {na # bpróiseas} other {na # próiseas}} a thosaigh Tervin. Comhaireann cuimhne chónaithe leathanach i ngach próiseas a bhfuil sé mapáilte aige, mar sin comhairtear níos mó ná uair amháin a roinneann na próisis sin.",
   "readouts.nothingTervinStartedIsRunning":
     "Níl rud ar bith a thosaigh Tervin ag rith, mar sin ní le Tervin aon chuid den fhigiúr seo.",
   "readouts.theContextInspector": "An t-iniúchóir comhthéacs",

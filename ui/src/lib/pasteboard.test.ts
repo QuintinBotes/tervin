@@ -79,7 +79,8 @@ describe("what a row says about an entry", () => {
   it("counts_a_single_line_paste_in_characters_alone", () => {
     expect(summarise("git status")).toEqual({
       preview: "git status",
-      detail: "10 characters",
+      lines: 1,
+      characters: 10,
     });
   });
 
@@ -89,7 +90,7 @@ describe("what a row says about an entry", () => {
     // paste looks, and counting it as a third line would make one of the two wrong.
     const summary = summarise("echo one\necho two\n");
 
-    expect(summary.detail).toBe("2 lines · 18 characters");
+    expect(summary).toMatchObject({ lines: 2, characters: 18 });
     expect(summary.preview).toBe("echo one");
   });
 
@@ -101,7 +102,7 @@ describe("what a row says about an entry", () => {
 
   it("has_no_preview_to_show_for_text_that_is_only_newlines", () => {
     // Nothing to draw, and the size is what the row shows instead — never a blank row.
-    expect(summarise("\n\n\n")).toEqual({ preview: "", detail: "3 lines · 3 characters" });
+    expect(summarise("\n\n\n")).toEqual({ preview: "", lines: 3, characters: 3 });
   });
 });
 

@@ -35,6 +35,18 @@ export type BlockStatus =
   | "interrupted"
   | "unknown";
 
+/** A status in the interface's language. A notebook's comes out of a file, so another word is shown as written. */
+export function blockStatusWord(status: string): string {
+  switch (status) {
+    case "running": return t("blockStatus.running");
+    case "succeeded": return t("blockStatus.succeeded");
+    case "failed": return t("blockStatus.failed");
+    case "interrupted": return t("blockStatus.interrupted");
+    case "unknown": return t("blockStatus.unknown");
+    default: return status;
+  }
+}
+
 export type Severity = "error" | "warning" | "info" | "hint";
 
 export interface TestSummary {

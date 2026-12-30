@@ -60,7 +60,6 @@ const subscribe = (tell: () => void) => {
 };
 
 const short = (sha: string) => sha.slice(0, 8);
-const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 
 export function useReviewVoice(root: string | null) {
   const key = useWorkspace((s) => `${s.environment?.project_root ?? ""}\u0000${root ?? ""}`);
@@ -150,7 +149,7 @@ export function useReviewVoice(root: string | null) {
     problem: state.problem,
     sheet: sheet && {
       title: t("reviewVoice.reviewAgainstWithReviewVoice", { head: short(sheet.head), base: sheet.base, version: sheet.version }),
-      sentence: t("reviewVoice.sendsTheDiffOfThe", { mergeBase: short(sheet.mergeBase), head: short(sheet.head), length: files(sheet.reviewed.length), claude: sheet.claude, sheet: sheet.claudeConfigDir ? ` ${t("reviewVoice.withTheConfigurationIn", { claudeConfigDir: sheet.claudeConfigDir })}` : "" }),
+      sentence: t("reviewVoice.sendsTheDiffOfThe", { mergeBase: short(sheet.mergeBase), head: short(sheet.head), length: t("store.files", { n: sheet.reviewed.length }), claude: sheet.claude, sheet: sheet.claudeConfigDir ? ` ${t("reviewVoice.withTheConfigurationIn", { claudeConfigDir: sheet.claudeConfigDir })}` : "" }),
       more: [
         t("reviewVoice.itsAgentsMayReadAny"),
         t("reviewVoice.excerptsOfPastReviewsFrom", { store: sheet.store, repository: sheet.repository }),

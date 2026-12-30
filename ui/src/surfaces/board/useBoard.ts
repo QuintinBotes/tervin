@@ -1168,7 +1168,7 @@ export function useBoard(scf = false): BoardView {
           ? null
           : t("board.openQuestionsOn", { n: asking, spec: entry.spec_slug ?? t("board.itsSpec") }),
       issue: entry.issue
-        ? t("board.onGithub", { number: entry.issue.number, entry: entry.issue.closed ? "closed" : "open" })
+        ? t(entry.issue.closed ? "board.issueClosed" : "board.issueOpen", { number: entry.issue.number })
         : null,
       port: task.port === null ? null : t("board.port", { port: task.port }),
       remote: entry.remote ? {

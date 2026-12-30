@@ -627,10 +627,10 @@ function ListView({
               </span>
               {/* Said as what it is. A cell is a command line, and "3 cells" reads as
                   three commands rather than three paragraphs. */}
-              <Badge variant="outline">{t("notebook.commands", { n: notebook.cells })}{notebook.cells === 1 ? "" : "s"}
+              <Badge variant="outline">{t("notebook.commands", { n: notebook.cells })}
               </Badge>
               {notebook.runs > 0 && (
-                <Badge variant="outline">{t("notebook.runs", { n: notebook.runs })}{notebook.runs === 1 ? "" : "s"}{" "}{t("notebook.recorded")}</Badge>
+                <Badge variant="outline">{t("notebook.runsInList", { n: notebook.runs })}</Badge>
               )}
             </div>
           </div>
@@ -751,7 +751,7 @@ function ReadView({
         data-testid="notebook-document"
       >
         {open.file?.runs_dropped ? (
-          <div className="text-xs text-muted-foreground" data-testid="notebook-runs-dropped">{t("notebook.olderRunReferencesWere", { n: open.file.runs_dropped })}{open.file.runs_dropped === 1 ? " was" : "s were"}{" "}{t("notebook.droppedANotebookKeepsThe")}</div>
+          <div className="text-xs text-muted-foreground" data-testid="notebook-runs-dropped">{t("notebook.runsDropped", { n: open.file.runs_dropped })}</div>
         ) : null}
 
         {open.file?.problems.map((problem) => (
@@ -920,7 +920,7 @@ function CellView({
           key={`u${i}-${reference.block_id}`}
           className="text-xs text-muted-foreground text-pretty"
           data-testid="notebook-unsaved-run"
-        >{t("notebook.ranJustNow", { status: reference.status ?? "" })}{reference.exit_code === null ? "" : ` ${t("notebook.exit", { exitCode: reference.exit_code })}`}{t("notebook.notInTheFileUntil")}</div>
+        >{t("notebook.ranJustNow", { status: reference.status ? api.blockStatusWord(reference.status) : "" })}{reference.exit_code === null ? "" : ` ${t("notebook.exit", { exitCode: reference.exit_code })}`}{t("notebook.notInTheFileUntil")}</div>
       ))}
     </div>
   );
@@ -949,7 +949,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
         className="flex min-w-0 flex-col gap-0.5 text-pretty"
         data-testid="notebook-run-unresolved"
       >
-        <span className="text-xs text-muted-foreground">{t("notebook.recordedHere")}{" "}{evidence.status ?? "ran"}
+        <span className="text-xs text-muted-foreground">{t("notebook.recordedHere")}{" "}{evidence.status ? api.blockStatusWord(evidence.status) : t("fleet.ran")}
           {evidence.exit_code === null ? "" : ` ${t("notebook.exit", { exitCode: evidence.exit_code })}`}
           {evidence.at ? ` · ${stamp(evidence.at)}` : ""}
         </span>

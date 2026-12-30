@@ -1997,6 +1997,12 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "perskaityta iš {n} iš {reporting} {n, plural, one {komandos} few {komandų} many {komandos} other {komandų}}, pranešusių apie prievadus",
   "debug.dock.group.show": "Rodyti: {what}",
+  "debug.dock.group.errors": "{n, plural, one {klaidas} few {klaidas} many {klaidas} other {klaidas}}",
+  "debug.dock.group.warnings":
+    "{n, plural, one {įspėjimus} few {įspėjimus} many {įspėjimus} other {įspėjimus}}",
+  "debug.dock.group.info":
+    "{n, plural, one {informacinius} few {informacinius} many {informacinius} other {informacinius}}",
+  "debug.dock.group.hints": "{n, plural, one {užuominas} few {užuominas} many {užuominas} other {užuominas}}",
   "debug.dock.group.hide": "Slėpti: {what}",
   "debug.diagnostic.open": "Atidaryti {path} Review peržiūroje. Review rodo failo diff, o ne {line} eilutę.",
   "debug.diagnostic.noRoute": "{where}. Tervin nematė šio kelio diske, todėl nėra kur eiti.",
@@ -2288,6 +2294,13 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# eilutė, ilgesnė nei 64 KB} few {# eilutės, ilgesnės nei 64 KB} many {# eilutės, ilgesnės nei 64 KB} other {# eilučių, ilgesnių nei 64 KB}}",
   "search.text.filtered":
     "Neieškota: failo tekstas nieko nesako apie tai, kas, kur ar kada jį parašė. {named} {n, plural, one {nustatytas} few {nustatyti} many {nustatytas} other {nustatyti}}. Išvalykite, kad vėl ieškotumėte failuose.",
+  "search.set.project": "projektas",
+  "search.set.branch": "šaka",
+  "search.set.host": "pagrindinis kompiuteris",
+  "search.set.date": "data",
+  "search.set.status": "būsena",
+  "search.set.tag": "žyma",
+  "search.set.errors": "klaidos",
   "search.scrollback.bound":
     "{panes, plural, one {Peržiūrėtas # skydelis} few {Peržiūrėti # skydeliai} many {Peržiūrėta # skydelio} other {Peržiūrėta # skydelių}}, pradedant naujausia eilute, daugiausiai {rows} atitinkančių eilučių skydelyje. Neatvertoje kortelėje nėra terminalo, kuriame būtų galima ieškoti. {find}",
   "search.scrollback.secret":
@@ -3505,11 +3518,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Naujos šakos pavadinimas. Jos dar neturi būti.",
   "template.base": "Šaka, nuo kurios pradėti. Tuščia – dabar išrinktas commit.",
   "template.pickFolder": "Pasirinkti aplanką…",
-  "template.worktree.makes": "„Atidaryti“ sukuria Git worktree vietoje",
-  "template.worktree.on": "naujoje šakoje",
-  "template.worktree.from": "pradedant nuo",
+  "template.worktree.whole":
+    "„Atidaryti“ sukuria Git worktree vietoje {path} naujoje šakoje {branch}, pradedant nuo {base} ({commit}). Tervin niekada jo nepašalina.",
   "template.worktree.head": "dabar išrinkto commit",
-  "template.worktree.stays": "Tervin niekada jo nepašalina.",
   "template.worktree.leftUnopened":
     "Worktree vietoje {path} sukurtas ir tebėra. Jame niekas neatverta ir jokia komanda neįvykdyta, nes jo peržiūra buvo uždaryta arba pirma pasikeitė projektas.",
   "template.worktree.elsewhere":
@@ -5354,8 +5365,9 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Naudojimas",
   "app.diagnostics": "Diagnostika",
   "app.settings": "Nustatymai",
-  "app.thisShellEnds": "Šis shell baigsis:",
-  "app.theseShellsEnd": "Šie shell baigsis:",
+  "app.shellsEnd":
+    "{n, plural, one {Šis shell baigsis:} few {Šie shell baigsis:} many {Šie shell baigsis:} other {Šie shell baigsis:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Atšaukti",
   "app.closePane": "Uždaryti skydelį",
   "app.replaceTab": "Pakeisti kortelę",
@@ -5413,9 +5425,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin negali to anuliuoti. Jūsų atsakymas patenka į audito žurnalą, Nustatymuose, „Taisyklės“.",
   "approvalSheet.workingDirectory": "Darbinis katalogas",
   "approvalSheet.host": "Serveris",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Kad ir ką pasirinktumėte, tai patenka į audito žurnalą kaip jūsų sprendimas, o Nustatymai išvardija tai, ko įrašyti nepavyko. Leisdami leidžiate būtent šį veiksmą ir jokį kitą: „taip“ veiksmui",
-  "approvalSheet.isNeverAYesTo": "niekada nėra „taip“ veiksmui",
+  "approvalSheet.yourDecisionIsLogged":
+    "Kad ir ką pasirinktumėte, tai patenka į audito žurnalą kaip jūsų sprendimas, o Nustatymai išvardija tai, ko įrašyti nepavyko. Leisdami leidžiate būtent šį veiksmą ir jokį kitą: „taip“ veiksmui {asked} niekada nėra „taip“ veiksmui {other}.",
   "approvalSheet.tervinDidNotWorkThis": "Tervin to neapskaičiavo: šis prašymas nėra komandų eilutė.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin negalėjo nustatyti. Eilutė sudaryta iš keitinių, todėl kur ji nukreipta, nusprendžiama ją vykdant.",
@@ -5423,7 +5434,6 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "Keliai už repozitorijos kopijos, duotos šiai Thread gijai, ribų.",
   "approvalSheet.pathsInsideTheCopyOf": "Keliai repozitorijos kopijoje, duotoje šiai Thread gijai.",
   "blocksPanel.running": "Vykdoma",
-  "blocksPanel.commands": "komandų: {n}",
   "blocksPanel.noBlocksMatchThisFilter":
     "Joks Block blokas neatitinka šio filtro. Išvalykite viršuje esantį paieškos laukelį arba išjunkite šalia esančius žymeklius; bet kuris iš jų gali laikyti šį sąrašą tuščią.",
   "blocksPanel.noBlocksYet": "Block blokų dar nėra.",
@@ -5651,7 +5661,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ judėti, ↵ įterpti. Priėmus trūkstami simboliai įvedami raginime. Return kartu nesiunčiamas; galioja jūsų shell klavišų priskyrimai.",
   "completionMenu.close": "Uždaryti",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "komandų: {n}",
   "completionMenu.wholeLine": "visa eilutė",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules negalėjo perskaityti šios eilutės: {failed}",
   "completionMenu.aliasExpanded": "Aliasas išskleistas",
@@ -5713,14 +5722,18 @@ export const LINES: LanguageFile["LINES"] = {
     "žemiau įrašo korteles ir skydelius, kuriuose esate, ir kitą kartą atsiveria taip pat.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Niekas čia atverta negali būti atverta iš naujo, todėl nėra ko įrašyti. Agentą vykdantis skydelis negali būti paleistas iš naujo; jo Thread gija yra Istorijoje.",
-  "connectionsPanel.canBeSaved": "Galima įrašyti: {describeArrangement}.",
   "connectionsPanel.launch": "Paleisti",
   "connectionsPanel.save": "Įrašyti",
   "connectionsPanel.cancel": "Atšaukti",
   "connectionsPanel.commandFor": "Komanda, skirta {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Čia įrašyta komanda atveriant išdėstymą įvedama to skydelio raginime, žymekliui po jos. Tervin jos nesiunčia.",
-  "connectionsPanel.in": "{p} {t}",
+  "connectionsPanel.runsCommands": "vykdo {commands}",
+  "connectionsPanel.typesCommands": "įveda {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# skydelis} few {# skydeliai} many {# skydelio} other {# skydelių}}, {tabs, plural, one {# kortelė} few {# kortelės} many {# kortelės} other {# kortelių}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "Galima įrašyti: {panes, plural, one {# skydelis} few {# skydeliai} many {# skydelio} other {# skydelių}}, {tabs, plural, one {# kortelė} few {# kortelės} many {# kortelės} other {# kortelių}}.",
   "connectionsPanel.runs": "Vykdo: {preview}",
   "connectionsPanel.startsIn": "Pradeda",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5765,8 +5778,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin nepavyko sužinoti, kurie endpoint veikia, todėl kol kas nieko paklausti negalima.",
   "describeCommand.lookAgain": "Ieškoti dar kartą",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Neatsiliepia nė vienas modelio endpoint, todėl nėra ko paklausti ir niekas nesiunčiama. Paleiskite vietinį serverį, pavyzdžiui, LM Studio arba Ollama, arba pridėkite endpoint per „Nustatymai“, „Agentai“:",
+  "describeCommand.noEndpointOpenSettings":
+    "Neatsiliepia nė vienas modelio endpoint, todėl nėra ko paklausti ir niekas nesiunčiama. Paleiskite vietinį serverį, pavyzdžiui, LM Studio arba Ollama, arba pridėkite endpoint per „Nustatymai“, „Agentai“: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Nustatymus komandų paletėje",
   "describeCommand.answeredBy": "Atsako",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5884,6 +5897,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Pasirinkite bazinę šaką",
   "launchModal.localBranches": "Vietinės šakos",
   "launchModal.branch": "Šaka",
+  "launchModal.branchLine": "Šaka: {branch}",
   "launchModal.whereItRuns": "Kur vykdoma",
   "launchModal.thisMachine2": "Šis kompiuteris",
   "launchModal.hostsInYourSshConfig": "Serveriai jūsų ssh konfigūracijoje",
@@ -5986,9 +6000,10 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", įtrauktą į repozitorijos commit, su tekstu ir komandų langeliais, kurie vykdomi po vieną.",
   "notebook.commands": "{n, plural, one {# komanda} few {# komandos} many {# komandos} other {# komandų}}",
-  "notebook.runs":
-    "{n, plural, one {# paleidimas} few {# paleidimai} many {# paleidimo} other {# paleidimų}}",
-  "notebook.recorded": "įrašyta",
+  "notebook.runsInList":
+    "{n, plural, one {įrašytas # paleidimas} few {įrašyti # paleidimai} many {įrašyta # paleidimo} other {įrašyta # paleidimų}}",
+  "notebook.runsDropped":
+    "{n, plural, one {# senesnė nuoroda į paleidimą atmesta} few {# senesnės nuorodos į paleidimus atmestos} many {# senesnės nuorodos į paleidimus atmesta} other {# senesnių nuorodų į paleidimus atmesta}}: notebook kiekvienam langeliui palieka tik kelias naujausias. Patys Block blokai tebėra istorijoje.",
   "notebook.discoveryStoppedAtItsCap":
     "Paieška sustojo ties savo riba, todėl čia tik dalis to, kas ten yra, o ne viskas.",
   "notebook.newNotebookName": "Naujo notebook vardas",
@@ -5998,10 +6013,6 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.hasNotFinishedTervinFollows": "„{name}“ dar nebaigta. Tervin vienu metu seka vieną seką.",
   "notebook.theFocusedPaneHasNo":
     "Skydelyje, į kurį sutelktas dėmesys, neveikia joks shell, todėl nėra kam pateikti komandos.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# senesnė nuoroda į paleidimą buvo} few {# senesnės nuorodos į paleidimus buvo} many {# senesnės nuorodos į paleidimus buvo} other {# senesnių nuorodų į paleidimus buvo}}",
-  "notebook.droppedANotebookKeepsThe":
-    "atmesta: notebook kiekvienam langeliui palieka tik kelias naujausias. Patys Block blokai tebėra istorijoje.",
   "notebook.line": "{line} eilutė: {detail}",
   "notebook.thisNotebookIsEmpty": "Šis notebook tuščias.",
   "notebook.edit": "Redaguoti",
@@ -6046,7 +6057,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Procesas baigėsi. {closeChord} užveria šį skydelį.",
   "paneTree.processExited": "Procesas baigėsi.",
   "paneTree.resizePanes": "Keisti skydelių dydį",
-  "partnerSheet.reported": "{command}: pranešta {passed}",
+  "partnerSheet.reportedPassed": "{command}: pranešta, kad pavyko",
+  "partnerSheet.reportedFailed": "{command}: pranešta, kad nepavyko",
   "pasteHistory.thereIsNoPaneTo": "Nėra skydelio, į kurį būtų galima įklijuoti.",
   "pasteHistory.pasteHistory": "Įklijavimų istorija",
   "pasteHistory.searchWhatYouCopiedOr": "Ieškokite to, ką čia nukopijavote ar įklijavote",
@@ -6101,6 +6113,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "iš {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin jau turi šį vardą",
   "projectInstructions.ignoredIsPresent": "ignoruojamas, nes yra {beside}",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "skaitomas",
+  "projectInstructions.ignored": "ignoruojamas",
   "projectInstructions.readAfterWorkspaceTrust": "skaitomas po darbo srities patvirtinimo",
   "projectInstructions.inForce": "galioja",
   "projectInstructions.afterTrust": "po patvirtinimo",
@@ -6138,6 +6153,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.nothingRecordedYet": "Kol kas nieko neįrašyta",
   "promptHistory.results":
     "{n, plural, one {# rezultatas} few {# rezultatai} many {# rezultato} other {# rezultatų}}",
+  "promptHistory.you": "jūs",
   "promptHistory.searchWhatYouAskedAnd": "Ieškokite, ko klausėte ir ką atsakė agentai",
   "promptHistory.searchPrompts": "Ieškoti užklausų",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6172,8 +6188,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Ieškoti įrašytų komandų",
   "savedCommands.searchSavedCommands2": "Ieškokite įrašytų komandų",
   "savedCommands.nothingSavedMatches": "Niekas iš įrašytų neatitinka „{query}“.",
-  "savedCommands.nothingSavedYet": "Kol kas nieko neįrašyta.",
-  "savedCommands.belowWritesOneWithThe": "apačioje tokią sukuria, įvardijant kintančias dalis:",
+  "savedCommands.nothingYetSaveOne":
+    "Kol kas nieko neįrašyta. {control} apačioje tokią sukuria, įvardijant kintančias dalis: {example}.",
   "savedCommands.toFill": "liko užpildyti: {n}",
   "savedCommands.forgetThisCommand": "Pamiršti šią komandą",
   "savedCommands.forget": "Pamiršti",
@@ -6193,9 +6209,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Nėra dalių, kurias reikėtų užpildyti; ji eina tiesiai į skydelį.",
   "savedCommands.youWillBeAskedFor": "Jūsų bus paklausta: {unique}",
   "savedCommands.save": "Įrašyti",
-  "savedPrompts.noPromptIsKeptYet": "Kol kas neišsaugota jokia užklausa.",
+  "savedPrompts.nothingYetKeepOne":
+    "Kol kas neišsaugota jokia užklausa. {control} apačioje tokią sukuria, įvardijant kintančias dalis: {example}.",
   "savedPrompts.keepAPrompt": "Išsaugoti užklausą",
-  "savedPrompts.belowWritesOneWithThe": "apačioje tokią sukuria, įvardijant kintančias dalis:",
   "searchOverlay.n1LongCommand": "1 ilga komanda",
   "searchOverlay.longCommands": "ilgų komandų: {inPart}",
   "searchOverlay.searchedInPart": ", ieškota iš dalies: {result}",
@@ -6267,6 +6283,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} veikia šiame skydelyje. Tai atveria Tervin įrašą apie jį, „{title}“.",
   "terminalPane.noBranch": "nėra šakos",
+  "terminalPane.mode": "Režimas: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Skaitoma įvestis, kurios programa nerodo: ekranas neįrašomas, transliavimas sulaikytas, įklijavimas nesaugomas",
   "terminalPane.searchScrollback": "Ieškoti slinkties istorijoje",
@@ -6373,8 +6390,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "ansi juoda · {ratio} · tai užpildas, o ne teksto spalva, todėl ji išmatuota, bet viršuje neskaičiuojama",
   "themeEditor.swatch": "{key} pavyzdys",
-  "threadPanel.noThreadOpenDescribeA":
-    "Neatverta jokia Thread gija. Žemiau esančiame rašymo langelyje aprašykite užduotį ir nusiųskite ją",
+  "threadPanel.noThreadOpenSendOne":
+    "Neatverta jokia Thread gija. Žemiau esančiame rašymo langelyje aprašykite užduotį ir nusiųskite ją: {control}.",
   "threadPanel.theSendButton": "siuntimo mygtuku",
   "threadPanel.nothingHasHappenedOnThis": "Šioje Thread gijoje dar nieko neįvyko.",
   "threadPanel.typesThisAtTheFocused":
@@ -6483,7 +6500,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Pastaroji para",
   "universalSearch.pastWeek": "Pastaroji savaitė",
   "universalSearch.pastMonth": "Pastarasis mėnuo",
-  "universalSearch.and": "{controls} ir {last}",
   "universalSearch.theFiltersCouldNotBe":
     "Nepavyko sudaryti {n, plural, one {filtro} few {filtrų} many {filtro} other {filtrų}} {named}: {reasons} {n, plural, one {Jo} few {Jų} many {Jų} other {Jų}} čia nėra, nes nepavyko skaityti, o ne todėl, kad nėra iš ko rinktis.",
   "universalSearch.blocks": "Block blokai",
@@ -6527,7 +6543,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "kol kas {counted}",
   "universalSearch.theMostAskedFor": "{counted} · dažniausiai prašytas",
   "universalSearch.aPaneThatHasClosed": "užvertas skydelis",
-  "universalSearch.and2": "{set} ir {last}",
   "universalSearch.open": "atverta",
   "webPage.webPage": "tinklalapis: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6736,8 +6751,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Laukia",
   "graph.noPackagesOnThisMap": "Šiame žemėlapyje nėra paketų",
   "graph.noAgentsRunning": "Nėra veikiančių agentų",
-  "graph.threads": "Thread gijos",
-  "graph.recordedHandoffs": "{laid} {view}, įrašytų perdavimų: {laid2}",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# paketas} few {# paketai} many {# paketo} other {# paketų}}, {dependencies, plural, one {# priklausomybė} few {# priklausomybės} many {# priklausomybės} other {# priklausomybių}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread gija} few {# Thread gijos} many {# Thread gijos} other {# Thread gijų}}, {handoffs, plural, one {# įrašytas perdavimas} few {# įrašyti perdavimai} many {# įrašyto perdavimo} other {# įrašytų perdavimų}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# vaidmuo} few {# vaidmenys} many {# vaidmens} other {# vaidmenų}}, {handoffs, plural, one {# įrašytas perdavimas} few {# įrašyti perdavimai} many {# įrašyto perdavimo} other {# įrašytų perdavimų}}",
   "history.history": "Istorija",
   "history.aboutTheseResults": "Apie šiuos rezultatus",
   "history.slowestHere": "Lėčiausi čia",
@@ -6964,6 +6983,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Palikti grupę",
   "tabMenu.closeTab": "Užverti kortelę",
   "timeline.approvalRequested": "paprašyta patvirtinimo",
+  "timeline.completed": "užbaigta",
   "timeline.at": "{kind}, {at}",
   "timeline.playhead": "Atkūrimo žymeklis",
   "timeline.pause": "Pristabdyti",
@@ -6996,6 +7016,9 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Tas failas pateikia {slot} be raudonos, žalios ir mėlynos dedamosios tarp 0 ir 1.",
   "themefile.thatIterm2ColourSchemeHas": "Toje iTerm2 spalvų schemoje nėra {missing}.",
+  "themefile.importedFromIterm2": "Importuota iš iTerm2 spalvų schemos, nupieštos fonui {background}.{read}",
+  "themefile.coloursAreGivenIn": "Jos spalvos nurodytos {spaces} erdvėje ir skaitomos kaip sRGB.",
+  "themefile.carriedTransparency": "Su skaidrumu, kurio paletė neturi: {names}.",
   "themes.dark": "Tamsi",
   "themes.light": "Šviesi",
   "themes.aStoredTheme": "išsaugota tema",
@@ -7304,7 +7327,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "„{keys}“ nėra tinkamas derinys ar derinių seka.",
   "layouts.theTerminalProfileIsNo":
     "Terminalo profilio {profileId} faile terminals.toml nebėra, todėl {titles} konfigūracijoje „{name}“ atsiveria be jo temos ir šrifto. Tam, ką jie vykdo, tai neturi įtakos: komanda, katalogas ir aplinka buvo įrašyti su konfigūracija.",
-  "layouts.and": "{quoted} ir {quoted2}",
   "layouts.aControlCharacterWhichA": "valdymo simbolį, kurį eilutės rengyklė skaito kaip klavišą",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "dvikrypčio formatavimo simbolį, keičiantį tvarką, kuria nupiešiama komanda",
@@ -7429,6 +7451,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Slinkties istorijos vi režimas",
   "scrollback.lineOf": "{line} eilutė iš {total}",
   "scrollback.selectingLines": "žymimos eilutės",
+  "scrollback.selecting": "žymima",
   "scrollback.pending": "laukia: {pending}",
   "session.tabsSplitsEachPanesDirectory":
     "Paleidus programą grįžta kortelės, padalijimai, kiekvieno skydelio katalogas ir naujausia išvestis.",
@@ -7441,6 +7464,24 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Atsisakyta",
   "severity.error": "Klaida",
   "severity.warning": "Įspėjimas",
+  "count.errors": "{n, plural, one {# klaida} few {# klaidos} many {# klaidos} other {# klaidų}}",
+  "count.warnings": "{n, plural, one {# įspėjimas} few {# įspėjimai} many {# įspėjimo} other {# įspėjimų}}",
+  "count.info":
+    "{n, plural, one {# informacinis} few {# informaciniai} many {# informacinio} other {# informacinių}}",
+  "count.hints": "{n, plural, one {# užuomina} few {# užuominos} many {# užuominos} other {# užuominų}}",
+  "count.panes": "{n, plural, one {# skydelis} few {# skydeliai} many {# skydelio} other {# skydelių}}",
+  "count.commandLines":
+    "{n, plural, one {# komandų eilutė} few {# komandų eilutės} many {# komandų eilutės} other {# komandų eilučių}}",
+  "count.cells": "{n, plural, one {# langelis} few {# langeliai} many {# langelio} other {# langelių}}",
+  "count.servers": "{n, plural, one {# serveris} few {# serveriai} many {# serverio} other {# serverių}}",
+  "count.messages":
+    "{n, plural, one {# pranešimas} few {# pranešimai} many {# pranešimo} other {# pranešimų}}",
+  "count.characters": "{n, plural, one {# simbolis} few {# simboliai} many {# simbolio} other {# simbolių}}",
+  "blockStatus.running": "vykdoma",
+  "blockStatus.succeeded": "pavyko",
+  "blockStatus.failed": "nepavyko",
+  "blockStatus.interrupted": "nutraukta",
+  "blockStatus.unknown": "nežinoma",
   "steprunner.tervinDidNotSayWhich":
     "Tervin nepasakė, kuriam katalogui buvo nuspręsta dėl šio žingsnio. Pradėkite iš naujo.",
   "steprunner.theStepsAfterItWere":
@@ -7467,8 +7508,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "nepateikta",
   "steprunner.theSequence": "seka",
   "steprunner.stepOf": "{what} žingsnis iš {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "laukiama leidimo",
-  "steprunner.finishedAt": "baigta",
+  "steprunner.underWay.checking": "{name}: tikrinama, {where}.",
+  "steprunner.underWay.waiting": "{name}: laukiama leidimo, {where}.",
+  "steprunner.underWay.running": "{name}: vykdoma, {where}.",
+  "steprunner.underWay.finished": "{name}: baigta, {where}.",
+  "steprunner.finished": "baigta",
   "steprunner.itFailed": "jis nepavyko.",
   "steprunner.itExited": "jis baigėsi su kodu {exitCode}.",
   "steprunner.itWasInterrupted": "jis buvo nutrauktas.",
@@ -7503,15 +7547,20 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, inspektorius atvertas",
   "store.debugBench": "Derinimo stalas",
   "store.diagnosticsInspectorOpen": "Diagnostika, inspektorius atvertas",
-  "store.panesInTabs": "skydelių {tabs} kortelėse",
-  "store.broadcast": "Transliavimas · {total} {panes}",
+  "store.broadcastToPanes":
+    "Transliavimas · {total, plural, one {# skydelis} few {# skydeliai} many {# skydelio} other {# skydelių}}",
+  "store.broadcastToTabs":
+    "Transliavimas · {total, plural, one {# skydelis} few {# skydeliai} many {# skydelio} other {# skydelių}}, {tabs, plural, one {# kortelė} few {# kortelės} many {# kortelės} other {# kortelių}}",
+  "store.broadcastToSome":
+    "Transliavimas · {reachable} iš {total, plural, one {# skydelio} few {# skydelių} many {# skydelio} other {# skydelių}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Transliavimas · {reachable} iš {total, plural, one {# skydelio} few {# skydelių} many {# skydelio} other {# skydelių}}, {tabs, plural, one {# kortelė} few {# kortelės} many {# kortelės} other {# kortelių}}; {why}",
   "store.oneShellHasExited": "vienas shell baigėsi",
   "store.shellsHaveExited": "baigėsi shell: {exited}",
   "store.oneHasNoSessionYet": "vienas dar neturi seanso",
   "store.haveNoSessionYet": "dar neturi seanso: {starting}",
   "store.oneHasLostItsSupervisor": "vienas neteko prižiūrėtojo",
   "store.haveLostTheirSupervisor": "neteko prižiūrėtojo: {lost}",
-  "store.broadcastOf": "Transliavimas · {reachable} iš {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "Transliavimas įjungtas: tai, ką rašote bet kuriame jo apimamame skydelyje, iš karto patenka į visus jo apimamus skydelius. Niekas to netikrina, o kartą patvirtintas įklijavimas nusiunčiamas į visus. Nauji skydeliai neprisijungia; išjunkite ir vėl įjunkite, kad juos įtrauktumėte.",
   "store.broadcastIsHoldingAPane":
@@ -7714,8 +7763,10 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# Thread giją} few {# Thread gijas} many {# Thread gijos} other {# Thread gijų}} jis pradeda",
   "triggers.withheldThisProjectsTervinIs":
     "Sulaikyta: {held}. Šio projekto .tervin/ patvirtintas, o šis trigger perskaitytas iš kitų failų nei patvirtinti, kuriuos Tervin pats įkelia per kelias sekundes. Šablonas jau tikrinamas, o tai nieko nevykdo.",
-  "triggers.offUntilThisProjectsTervin":
-    "Išjungta, kol šio projekto .tervin/ nebus patvirtintas{again}: {held}. Šablonas jau tikrinamas, o tai nieko nevykdo.",
+  "triggers.offUntilApproved":
+    "Išjungta, kol šio projekto .tervin/ nebus patvirtintas: {held}. Šablonas jau tikrinamas, o tai nieko nevykdo.",
+  "triggers.offUntilApprovedAgain":
+    "Išjungta, kol šio projekto .tervin/ nebus vėl patvirtintas: {held}. Šablonas jau tikrinamas, o tai nieko nevykdo.",
   "viewport.linesBelow":
     "{n, plural, one {# eilutė} few {# eilutės} many {# eilutės} other {# eilučių}} žemiau",
   "dictationMark.esc": "esc",
@@ -7846,7 +7897,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.ofCriteriaMet": "įvykdyta kriterijų: {met} iš {n}",
   "board.openQuestionsOn":
     "{n, plural, one {# atviras klausimas} few {# atviri klausimai} many {# atviro klausimo} other {# atvirų klausimų}} apraše {spec}",
-  "board.onGithub": "#{number} {entry} GitHub",
+  "board.issueOpen": "#{number} atidaryta GitHub",
+  "board.issueClosed": "#{number} uždaryta GitHub",
   "board.port": "Prievadas {port}",
   "board.on": "serveryje {alias}",
   "board.noAgentIsOnThis": "Šios Task užduoties čia nevykdo joks agentas; spustelėjus ji pažymima.",
@@ -8019,10 +8071,11 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Talpina",
   "branchPull.thisCloneHasNotSeen":
     "Šis klonas nematė {into} origin saugykloje, todėl negali pasakyti, kurie commit.",
-  "branchPull.thatDoesNotHave": "{count}, kurių {into} neturi",
+  "branchPull.commitsMissingThere":
+    "{n, plural, one {# commit įrašas, kurio} few {# commit įrašai, kurių} many {# commit įrašo, kurių} other {# commit įrašų, kurių}} {into} neturi",
   "branchPull.olderOnesToo": "dar senesnių: {n}.",
-  "branchPull.onHereAreNotOn":
-    "{commits} šakoje {from} čia {n, plural, one {nėra} few {nėra} many {nėra} other {nėra}} origin saugykloje, todėl {n, plural, one {jo} few {jų} many {jų} other {jų}} čia nėra.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# commit įrašo} few {# commit įrašų} many {# commit įrašo} other {# commit įrašų}} iš šakos {from} čia nėra origin saugykloje, todėl {n, plural, one {jo} few {jų} many {jų} other {jų}} čia nėra.{push}",
   "branchPull.openingThePullRequest": "Atveriamas pull request",
   "branchPull.createPullRequest": "Sukurti pull request",
   "branchPull.ghDidNotSayWhich": "gh nepasakė, kurį pull request atvėrė.",
@@ -8048,6 +8101,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "nieko neįvardyta",
   "breaker.blames": "kaltina {blames}",
   "breaker.cites": "remiasi {cites}",
+  "breaker.undocumented": "nedokumentuota: {what}",
+  "breaker.acknowledged": "patvirtinta, kad matyta",
   "breaker.citesNothing": "niekuo nesiremia",
   "breaker.verdict": "sprendimas {verdict}",
   "breaker.claimReportedByTheAgent": "teiginį pranešė agentas; patvirtinimą įrašė circuit-breaker",
@@ -8160,12 +8215,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} ir dar {n}",
   "conflicts.isMarkedResolved": "{path} pažymėtas kaip išspręstas.",
   "conflicts.writtenStillHasSomethingTo": "Įrašyta. {path} dar turi ką spręsti.",
-  "conflicts.takeAllOf": "Paimti visą {kind} versiją",
-  "conflicts.deleteItAsDid": "Ištrinti, kaip padarė {kind}",
-  "conflicts.takesAllOfFrom": "paima visą {path} iš {kind}",
-  "conflicts.deletes": "ištrina {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Tai {exists}. Kitos pusės pakeitimai jam ir viskas, kas iki šiol jame išspręsta, prarandami.",
+  "conflicts.ours.takeAll": "Paimti visą mūsų versiją",
+  "conflicts.ours.deleteIt": "Ištrinti, kaip padaryta mūsų versijoje",
+  "conflicts.ours.takesAll":
+    "Tai paima visą {path} iš mūsų versijos. Kitos pusės pakeitimai jam ir viskas, kas iki šiol jame išspręsta, prarandami.",
+  "conflicts.theirs.takeAll": "Paimti visą jų versiją",
+  "conflicts.theirs.deleteIt": "Ištrinti, kaip padaryta jų versijoje",
+  "conflicts.theirs.takesAll":
+    "Tai paima visą {path} iš jų versijos. Kitos pusės pakeitimai jam ir viskas, kas iki šiol jame išspręsta, prarandami.",
+  "conflicts.deletesFile":
+    "Tai ištrina {path}. Kitos pusės pakeitimai jam ir viskas, kas iki šiol jame išspręsta, prarandami.",
   "conflicts.markResolvedAsItIs": "Pažymėti kaip išspręstą, koks yra",
   "conflicts.thisTakesAsItIs": "Tai paima {path} tokį, koks dabar yra diske.",
   "conflicts.thisFileIsNotText": "Šis failas nėra tekstinis, todėl sprendžiamas visas iš karto.",
@@ -8187,16 +8246,22 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "Rebase metu „mūsų“ yra tai, ant ko perkeliami commit, o „jų“ – perkeliamas commit.",
   "conflicts.oursIsWhatWasHere": "„Mūsų“ yra tai, kas buvo čia, o „jų“ – tai, kas atėjo.",
-  "conflicts.continueThe": "Tęsti {word}",
-  "conflicts.gitGoesOnWithThe":
-    "Git tęsia {word} ir įtraukia į commit tai, kas čia išspręsta, su paruoštu pranešimu.",
   "conflicts.itThenRuns": "Tada vykdo: {runs}",
-  "conflicts.theWentOn": "{word} tęsėsi.",
-  "conflicts.abortThe": "Nutraukti {word}",
-  "conflicts.thisPutsBackToBefore":
-    "Tai grąžina {checkout} į būseną prieš {word}. Visi sprendimai prarandami",
   "conflicts.andSoIsAnythingUncommitted": ", taip pat ir visa, kas neįtraukta į commit, {lost}.",
-  "conflicts.theWasAborted": "{word} nutraukta.",
+  "conflicts.rebase.continue": "Tęsti rebase",
+  "conflicts.rebase.goesOn":
+    "Git tęsia rebase ir įtraukia į commit tai, kas čia išspręsta, su paruoštu pranešimu.",
+  "conflicts.rebase.wentOn": "Rebase tęsėsi.",
+  "conflicts.rebase.abort": "Nutraukti rebase",
+  "conflicts.rebase.putsBack": "Tai grąžina {checkout} į būseną prieš rebase. Visi sprendimai prarandami",
+  "conflicts.rebase.aborted": "Rebase nutrauktas.",
+  "conflicts.merge.continue": "Tęsti merge",
+  "conflicts.merge.goesOn":
+    "Git tęsia merge ir įtraukia į commit tai, kas čia išspręsta, su paruoštu pranešimu.",
+  "conflicts.merge.wentOn": "Merge tęsėsi.",
+  "conflicts.merge.abort": "Nutraukti merge",
+  "conflicts.merge.putsBack": "Tai grąžina {checkout} į būseną prieš merge. Visi sprendimai prarandami",
+  "conflicts.merge.aborted": "Merge nutrauktas.",
   "conflicts.whatYouTypedForWhich":
     "Ką įvedėte failui {path}, kuris nuo tada pasikeitė. Nukopijuokite, kad panaudotumėte.",
   "conflicts.conflictsCouldNotBeRead": "Nepavyko perskaityti konfliktų: {problem}",
@@ -8342,6 +8407,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub nepraneša jokių peržiūros gijų.",
   "pullRequest.noAuthor": "Autoriaus nėra",
   "pullRequest.on": "{said}, {t}, {t2}",
+  "pullRequest.thread.resolved": "išspręsta",
+  "pullRequest.thread.unresolved": "neišspręsta",
+  "pullRequest.thread.outdated": "{state}, pasenusi",
   "pullRequest.moreCommentsWereNotRead": "neperskaityta dar komentarų: {commentsUnread}.",
   "pullRequest.sendTheThreadOn": "Siųsti giją, esančią {t}",
   "pullRequest.sendTickedToTheAgent": "Siųsti pažymėtus agentui",
@@ -8353,6 +8421,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "neįvardytas commit",
   "reach.dependentsAreNeitherChangedNor":
     "Nei pakeista, nei patikrinta {n, plural, one {# priklausantis elementas} few {# priklausantys elementai} many {# priklausančio elemento} other {# priklausančių elementų}} iš {total}, kuriuos turi {m, plural, one {# pakeistas simbolis} few {# pakeisti simboliai} many {# pakeisto simbolio} other {# pakeistų simbolių}}, pagal Proofmesh momentinį vaizdą {snapshot} ({commit}).",
+  "reach.unnamed": "be pavadinimo",
   "reach.askingProofmesh": "Klausiama Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Patikrinti, ką pasiekia šis pakeitimas (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh negalėjo atsakyti: {problem}",
@@ -8455,10 +8524,12 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", testų vykdymo nepastebėta",
   "verdict.on": "{role}, {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Jos pakeitimo nepavyko perskaityti",
-  "verdict.changedSinceTheBase": "{files} pakeista nuo bazės",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} už šio projekto katalogo ribų, kuriuos patvirtinimas taip pat sujungia",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} neįtraukta į commit, kurių patvirtinimas nesujungia",
+  "verdict.filesChanged":
+    "{n, plural, one {# failas pakeistas} few {# failai pakeisti} many {# failo pakeista} other {# failų pakeista}} nuo bazės",
+  "verdict.filesOutside":
+    "{n, plural, one {# failas už šio projekto katalogo ribų, kurį} few {# failai už šio projekto katalogo ribų, kuriuos} many {# failo už šio projekto katalogo ribų, kuriuos} other {# failų už šio projekto katalogo ribų, kuriuos}} patvirtinimas taip pat sujungia",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# failas neįtrauktas į commit, jo} few {# failai neįtraukti į commit, jų} many {# failo neįtraukta į commit, jų} other {# failų neįtraukta į commit, jų}} patvirtinimas nesujungia",
   "verdict.testsReportedInTheOutput2":
     "Testų rezultatai iš {testsCommand} išvesties: sėkmingų {passed}, nepavykusių {failed}",
   "verdict.noTestRunObserved2": "Testų vykdymo nepastebėta",
@@ -8498,6 +8569,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Prieš „Patvirtinti ir sulieti“ sutaikykite nebaigtą paleidimą; trūksta jo šakos ar worktree įrašo.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. „Atmesti“ jį palieka, kol bus suarchyvuota; „Patvirtinti ir sulieti“ po merge ištrina jį ir jo šaką.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: nėra.",
   "verdict.noWorktreeToDeleteApprove":
     "Nėra worktree, kurį būtų galima ištrinti. „Patvirtinti“ įrašo sprendimą neatlikdamas merge.",
   "verdict.or": "{approveLabel} arba",
@@ -8598,7 +8671,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Palaikoma ten, kur runtime tai palaiko, ir niekur nereikalaujama: Tervin leidimų gate, plano ir įrankių įvykiai per MCP nekeliauja.",
   "agents.channelRelay": "Kanalo perdavimas {level}: {channelRelay}",
-  "agents.servers": "serverių: {n}",
   "agents.n1ToolInTheSession": "seanse 1 įrankis",
   "agents.toolsInTheSession": "seanse įrankių: {tools}",
   "agents.mcpServersForAcpAgents2": "ACP agentų MCP serveriai konfigūruojami faile",
@@ -8615,7 +8687,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Klausiama pagrindinės programos, ar įjungtas išorinis valdymas…",
   "agents.noSocketIsBoundSo":
     "Joks socket nesusietas, todėl tervin ctl neturi prie ko jungtis. Du AppleScript veiksmažodžiai vis dar atsako programoms, kurias įleidžia žemiau esantis pasirinkimas. Išjunkite, kad juos užvertumėte, arba išjunkite ir vėl įjunkite, kad dar kartą bandytumėte socket.",
-  "agents.messages": "pranešimų: {n}",
   "agents.mostRecent": "Naujausias, {row}",
   "agents.hideMessage": "Slėpti pranešimą",
   "agents.showMessage": "Rodyti pranešimą",
@@ -8652,6 +8723,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Dydis · {fontSize}px",
   "appearance.lineHeight": "Eilutės aukštis · {lineHeight}",
   "appearance.dimInactivePanes": "Pritemdyti neaktyvius skydelius · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Pritemdyti neaktyvius skydelius · išjungta",
   "appearance.panesWithoutTheKeyboardFade":
     "Klaviatūros neturintys skydeliai blunka į terminalo foną ir sustoja ties {round}%, kad varpelio žymė rėmelyje liktų matoma.",
   "appearance.scrollbackLines": "Slinkties istorija · eilučių: {scrollback}",
@@ -8899,6 +8971,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", saugykla {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice neišsaugojo jokios politikos.",
   "reviewvoice.approvedEarlierNotActive": "patvirtinta anksčiau, neaktyvi",
+  "reviewvoice.active": "aktyvi",
+  "reviewvoice.pending": "laukiama",
   "reviewvoice.anotherRowReadsTheSame":
     "Kita eilutė skaitoma taip pat, todėl patvirtinkite ją su /review-voice:policy pagal jos id {policyId}.",
   "reviewvoice.approveV": "Patvirtinti {p} v{version}",
@@ -9058,6 +9132,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "paryškintas tekstas",
   "terminallook.letterSpacingScreenPx": "Tarpas tarp raidžių · {letterSpacing} ekrano px",
   "terminallook.smallestContrast": "Mažiausias kontrastas · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Mažiausias kontrastas · išjungta",
   "terminallook.spaceBesideTextPx": "Tarpas šalia teksto · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Tarpas virš ir žemiau teksto · {terminalPaddingY} px",
   "terminallook.off": "Išjungta",
@@ -9083,7 +9158,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (bet koks naudojimas)",
   "settings.overTheControlSocket": "{text} (per valdymo socket)",
   "settings.theSystemSettingHasNot": "Sistemos nustatymas dar neperskaitytas.",
-  "settings.theSystemIsCurrently": "Sistema šiuo metu yra {system}.",
+  "settings.systemIsLight": "Sistema šiuo metu yra šviesi.",
+  "settings.systemIsUnreadable": "Sistemos temos šiuo metu perskaityti negalima.",
+  "settings.systemIsDark": "Sistema šiuo metu yra tamsi.",
   "settings.drawingWith": "Piešiama su {renderer}.",
   "settings.panesAreDrawingWithA":
     "Skydeliai piešiami su {inUse}. Skydelis pats pereina į DOM atvaizdavimo variklį, kai prarandamas jo WebGL kontekstas.",
@@ -9132,6 +9209,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.through": ", per {socket}",
   "settings.dockerFound": "docker rasta: {value}{probe}.",
   "settings.nothingSavedForThisProject": "Šiam projektui niekas neįrašyta: paleidimas ima paties Task lygį.",
+  "settings.savedTier": "Įrašyta: {tier}.",
+  "settings.containerProbe": "Konteineris: {note}",
   "settings.couldNotBeReadUntil":
     "Nepavyko perskaityti {path}: {reason}. Kol jis nebus sutaisytas ar pašalintas, paleidimui reikia lygio, pasirinkto jo lange.",
   "settings.noId": "nėra id",
@@ -9169,10 +9248,10 @@ export const LINES: LanguageFile["LINES"] = {
     "{repo} saugykloje tokių etikečių nėra, todėl praleistos: {labelsLeftOff}.",
   "issuesSheet.cancel": "Atšaukti",
   "issuesSheet.sending": "Siunčiama…",
-  "issuesSheet.issues": "problemų: {n}",
-  "issuesSheet.createOn": "Sukurti {drafts} saugykloje {repo}",
+  "issuesSheet.createIssuesOn":
+    "Sukurti {n, plural, one {# problemą} few {# problemas} many {# problemos} other {# problemų}} saugykloje {repo}",
+  "issuesSheet.labels": "Etiketės: {labels}",
   "specFiles.specFiles": "spec failai",
-  "specFiles.files": "failų: {n}",
   "specFiles.theSpecFilesCouldNot": "Nepavyko perskaityti Spec failų: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Šiame kataloge yra daugiau Spec failų, nei Tervin išvardija, todėl viršuje tik jų dalis.",
@@ -9197,11 +9276,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Įrašyti atsakymus ({unsaved}) į spec.md",
   "specFiles.theFileAsItIs": "failas, koks jis yra diske",
   "specFiles.checkTheFileAgain": "Patikrinti failą dar kartą",
-  "specFiles.tasks": "užduočių: {lines}",
-  "specFiles.onTheBoard": "{file}, Board jau yra: {imported}.",
-  "specFiles.lines": "eilučių: {unreadable}",
-  "specFiles.notImportedItStartsLike":
-    "{file} neimportuota: prasideda kaip užduotis ir jos nepavyko perskaityti.",
+  "specFiles.tasksOnTheBoard":
+    "{n, plural, one {# užduotis} few {# užduotys} many {# užduoties} other {# užduočių}}, Board jau yra: {imported}.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# eilutė neimportuota: prasideda kaip užduotis ir jos} few {# eilutės neimportuotos: prasideda kaip užduotis ir jų} many {# eilutės neimportuota: prasideda kaip užduotis ir jų} other {# eilučių neimportuota: prasideda kaip užduotis ir jų}} nepavyko perskaityti.",
   "specFiles.filesATaskForEach":
     "Įrašo Task kiekvienai eilutei, kuriai Board dar neturi. Pažymėta eilutė nieko neįrašo, ir niekas nepradedama.",
   "specFiles.importTasksMd": "Importuoti tasks.md",
@@ -9322,12 +9400,12 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.alreadyOnTheBoard": "Board jau yra: {already}.",
   "specs.ofThemChangedInThe": "Iš jų faile nuo tada pakeista: {changed}, ir paliktos, kaip importuotos.",
   "specs.alreadyTickedInTheFile": "Faile jau pažymėta: {doneInFile}.",
-  "specs.lines": "eilučių: {notImported}",
-  "specs.notImported": "Neimportuota: {did}.",
-  "specs.lines2": "eilučių: {ticked}",
-  "specs.tickedInTasksMd": "tasks.md pažymėta: {ticked}.",
-  "specs.answers": "atsakymų: {saved}",
-  "specs.savedIntoSpecMd": "Įrašyta į spec.md: {saved}.",
+  "specs.linesNotImported":
+    "{n, plural, one {Neimportuota # eilutė} few {Neimportuotos # eilutės} many {Neimportuota # eilutės} other {Neimportuota # eilučių}}.",
+  "specs.linesTicked":
+    "tasks.md {n, plural, one {pažymėta # eilutė} few {pažymėtos # eilutės} many {pažymėta # eilutės} other {pažymėta # eilučių}}.",
+  "specs.answersSaved":
+    "Į spec.md {n, plural, one {įrašytas # atsakymas} few {įrašyti # atsakymai} many {įrašyta # atsakymo} other {įrašyta # atsakymų}}.",
   "specs.answeredHereAndOpenUntil": "Atsakyta čia ir lieka atvira, kol „Įrašyti“ neįrašys į spec.md.",
   "specs.questionResolved": "Klausimas išspręstas.",
   "specs.noReasonWasGiven": "priežastis nenurodyta",
@@ -9367,10 +9445,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "Naudojama šio kompiuterio procesorių: {machine}.",
   "readouts.ofThisMachinesMemoryIs":
     "Naudojama šio kompiuterio atminties: {machine}: aktyvi, fiksuota ir suglaudinta.",
-  "readouts.ofThatIsTheTervin":
-    "Iš tų {machine} Tervin paleistiems priklauso {mine}: tai {counted}, šio lango skydeliai ir tai, kas juose veikia. Paties Tervin lango tarp jų nėra.",
-  "readouts.ofThatIsTheResident":
-    "Iš tų {machine} Tervin paleistų ({counted}) rezidentinė atmintis yra {mine}. Rezidentinė atmintis skaičiuoja puslapį kiekviename procese, kuris jį turi susietą, todėl tai, kuo šie procesai dalijasi, skaičiuojama ne kartą.",
+  "readouts.shareOfProcessors":
+    "Iš tų {machine} Tervin paleistiems priklauso {mine}: tai {n, plural, one {# procesas} few {# procesai} many {# proceso} other {# procesų}}, šio lango skydeliai ir tai, kas juose veikia. Paties Tervin lango tarp jų nėra.",
+  "readouts.shareOfMemory":
+    "Iš tų {machine} rezidentinė atmintis, kurią naudoja {n, plural, one {# Tervin paleistas procesas} few {# Tervin paleisti procesai} many {# Tervin paleisto proceso} other {# Tervin paleistų procesų}}, yra {mine}. Rezidentinė atmintis skaičiuoja puslapį kiekviename procese, kuris jį turi susietą, todėl tai, kuo šie procesai dalijasi, skaičiuojama ne kartą.",
   "readouts.nothingTervinStartedIsRunning":
     "Niekas, ką paleido Tervin, neveikia, todėl nė dalis šio skaičiaus nėra Tervin.",
   "readouts.theContextInspector": "Konteksto inspektorius",

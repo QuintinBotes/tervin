@@ -53,8 +53,10 @@ export function useConflicts(onWritten: () => void) {
     const side = (kind: "ours" | "theirs") => {
       const exists = kind === "ours" ? file.ours_exists : file.theirs_exists;
       return asks(`${key}\u0000${kind}`,
-        exists ? t("conflicts.takeAllOf", { kind }) : t("conflicts.deleteItAsDid", { kind }),
-        t("conflicts.thisTheOtherSidesChanges", { exists: exists ? t("conflicts.takesAllOfFrom", { path: file.path, kind }) : t("conflicts.deletes", { path: file.path }) }),
+        exists ? t(kind === "ours" ? "conflicts.ours.takeAll" : "conflicts.theirs.takeAll")
+          : t(kind === "ours" ? "conflicts.ours.deleteIt" : "conflicts.theirs.deleteIt"),
+        exists ? t(kind === "ours" ? "conflicts.ours.takesAll" : "conflicts.theirs.takesAll", { path: file.path })
+          : t("conflicts.deletesFile", { path: file.path }),
         settle({ kind }));
     };
     const whole: Press[] = file.whole ? [side("ours"), side("theirs")] : [];
@@ -102,7 +104,7 @@ export function useConflicts(onWritten: () => void) {
 
   function row({ checkout, conflicts }: api.ConflictReport["checkouts"][number]) {
     const { operation, files, changed } = conflicts;
-    const word = operation?.label.startsWith("Rebase") ? "rebase" : "merge";
+    const rebase = operation?.label.startsWith("Rebase") ?? false;
     const token = operation?.token ?? null;
     const runs = operation?.runs ?? [];
     const key = checkout.root ?? "";
@@ -114,19 +116,19 @@ export function useConflicts(onWritten: () => void) {
         ...(!operation ? [t("conflicts.noMergeOrRebaseIs")]
           : token === null ? [t("conflicts.tervinDoesNotFinishThis")] : []),
         ...(files.length === 0 ? [t("conflicts.nothingIsLeftToResolve")]
-          : word === "rebase" ? [t("conflicts.inARebaseOursIs")]
+          : rebase ? [t("conflicts.inARebaseOursIs")]
           : [t("conflicts.oursIsWhatWasHere")]),
       ],
       files: files.map((file) => fileRow(checkout, file)),
       presses: token === null ? [] : [
-        asks(`${key}\u0000${token}\u0000continue`, t("conflicts.continueThe", { word }),
-          t("conflicts.gitGoesOnWithThe", { word })
+        asks(`${key}\u0000${token}\u0000continue`, t(rebase ? "conflicts.rebase.continue" : "conflicts.merge.continue"),
+          t(rebase ? "conflicts.rebase.goesOn" : "conflicts.merge.goesOn")
             + (runs.length > 0 ? ` ${t("conflicts.itThenRuns", { runs: runs.join("; ") })}` : ""),
-          async () => { await api.gitOperationContinue(checkout.root, token); return t("conflicts.theWentOn", { word }); }),
-        asks(`${key}\u0000${token}\u0000abort`, t("conflicts.abortThe", { word }),
-          t("conflicts.thisPutsBackToBefore", { checkout: placeOf(checkout), word })
+          async () => { await api.gitOperationContinue(checkout.root, token); return t(rebase ? "conflicts.rebase.wentOn" : "conflicts.merge.wentOn"); }),
+        asks(`${key}\u0000${token}\u0000abort`, t(rebase ? "conflicts.rebase.abort" : "conflicts.merge.abort"),
+          t(rebase ? "conflicts.rebase.putsBack" : "conflicts.merge.putsBack", { checkout: placeOf(checkout) })
             + (lost.length > 0 ? t("conflicts.andSoIsAnythingUncommitted", { lost: named(lost) }) : "."),
-          async () => { await api.gitOperationAbort(checkout.root, token); return t("conflicts.theWasAborted", { word }); }),
+          async () => { await api.gitOperationAbort(checkout.root, token); return t(rebase ? "conflicts.rebase.aborted" : "conflicts.merge.aborted"); }),
       ],
     };
   }

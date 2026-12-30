@@ -109,7 +109,7 @@ import { cn } from "@/lib/utils";
 import * as api from "../lib/api";
 import { listPanes } from "../lib/panes";
 import { useMasked } from "../lib/cover";
-import { t } from "../lib/strings";
+import { listed, t } from "../lib/strings";
 import { describeError, tabDisplayTitle, useKeymap, useWorkspace } from "../lib/store";
 import { commitHint } from "./CommandPalette";
 import { quoteForShell } from "./FileExplorer";
@@ -284,9 +284,7 @@ const NO_VOCABULARY: Vocabularies = {
  */
 function vocabularyUnread(failed: { control: string; reason: string }[]): string | null {
   if (failed.length === 0) return null;
-  const controls = failed.map((f) => f.control);
-  const last = controls.pop();
-  const named = controls.length > 0 ? t("universalSearch.and", { controls: controls.join(", "), last: last ?? "" }) : last;
+  const named = listed(failed.map((f) => f.control));
   // Punctuated here because the reason is the store's own text and arrives either way —
   // `CommandError`'s messages end in a stop, a thrown `TypeError`'s does not, and the
   // sentence after this one runs straight into it.
@@ -294,7 +292,7 @@ function vocabularyUnread(failed: { control: string; reason: string }[]): string
     /[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`;
   const reasons = [...new Set(failed.map((f) => stopped(f.reason)))].join(" ");
   return (
-    t("universalSearch.theFiltersCouldNotBe", { n: failed.length, named: named ?? "", reasons })
+    t("universalSearch.theFiltersCouldNotBe", { n: failed.length, named, reasons })
   );
 }
 
@@ -1565,19 +1563,15 @@ function whereIs(paneId: string, s: ReturnType<typeof useWorkspace.getState>): s
  */
 function cannotAnswer(sentence: "search.scrollback.filtered" | "search.text.filtered", f: FilterState): string {
   const set: string[] = [];
-  if (f.thisProject) set.push("project");
-  if (f.branch !== null) set.push("branch");
-  if (f.host !== null) set.push("host");
-  if (f.agent !== null) set.push("agent");
-  if (f.within !== "any") set.push("date");
-  if (f.failed) set.push("status");
-  if (f.tag !== null) set.push("tag");
-  if (f.errors) set.push("errors");
-  const last = set.pop();
-  const named = set.length > 0 ? t("universalSearch.and2", { set: set.join(", "), last: last ?? "" }) : last;
-  // The plural counts the filters actually named: `set` has had the last one popped
-  // off for the "a, b and c" join, so one filter is an empty `set` and `n` of 1.
-  return t(sentence, { named: named ?? "", n: set.length + 1 });
+  if (f.thisProject) set.push(t("search.set.project"));
+  if (f.branch !== null) set.push(t("search.set.branch"));
+  if (f.host !== null) set.push(t("search.set.host"));
+  if (f.agent !== null) set.push(t("blocksPanel.agent"));
+  if (f.within !== "any") set.push(t("search.set.date"));
+  if (f.failed) set.push(t("search.set.status"));
+  if (f.tag !== null) set.push(t("search.set.tag"));
+  if (f.errors) set.push(t("search.set.errors"));
+  return t(sentence, { named: listed(set), n: set.length });
 }
 
 const findSentence = (findChord: string | null): string =>
@@ -1659,7 +1653,7 @@ function rowFor(
         // Who said it first, because that is what tells a question from an answer at a
         // glance, then the runtime it was said to.
         hint: [
-          prompt.kind === "user.prompted" ? "you" : "agent",
+          prompt.kind === "user.prompted" ? t("promptHistory.you") : t("blocksPanel.agent"),
           prompt.runtime_id,
         ].join(" · "),
         activate: () => {

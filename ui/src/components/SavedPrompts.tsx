@@ -14,6 +14,7 @@ import { Runs } from "@/design/tervin/Literal";
 import * as api from "../lib/api";
 import { NEW_THREAD_DRAFT, describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { withNodes } from "../lib/withnodes";
 import { ArgumentField } from "./ArgumentField";
 
 const QUIET = "text-xs text-muted-foreground";
@@ -94,7 +95,10 @@ export function SavedPrompts() {
         <>
           <div className="min-h-0 flex-1 overflow-auto p-1.5">
             {prompts?.length === 0 && !problem ? (
-              <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">{t("savedPrompts.noPromptIsKeptYet")}{" "}<strong>{t("savedPrompts.keepAPrompt")}</strong>{" "}{t("savedPrompts.belowWritesOneWithThe")}{" "}<code className="font-mono">{"Review {{area}}"}</code>.
+              <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">{withNodes(t("savedPrompts.nothingYetKeepOne"), {
+                "{control}": <strong>{t("savedPrompts.keepAPrompt")}</strong>,
+                "{example}": <code className="font-mono">{"Review {{area}}"}</code>,
+              })}
               </div>
             ) : (
               prompts?.map((prompt) => (

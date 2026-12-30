@@ -45,6 +45,7 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | profile | profiel | |
 | project | project | |
 | provider | aanbieder | |
+| Readouts | Gegevens | the settings page |
 | refuse, refused | weigeren, geweigerd | |
 | reported | gemeld | what a program says of itself |
 | restart | herstarten | |

@@ -1954,6 +1954,10 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "lest fra {n} av {reporting} {n, plural, one {kommando} other {kommandoer}} som rapporterte en",
   "debug.dock.group.show": "Vis {what}",
+  "debug.dock.group.errors": "{n, plural, one {feil} other {feil}}",
+  "debug.dock.group.warnings": "{n, plural, one {advarsel} other {advarsler}}",
+  "debug.dock.group.info": "{n, plural, one {info} other {info}}",
+  "debug.dock.group.hints": "{n, plural, one {hint} other {hint}}",
   "debug.dock.group.hide": "Skjul {what}",
   "debug.diagnostic.open": "Åpne {path} i Review. Review viser filens diff, ikke linje {line}.",
   "debug.diagnostic.noRoute":
@@ -2237,6 +2241,13 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.left.lines": "{n, plural, one {# linje} other {# linjer}} over 64 KB",
   "search.text.filtered":
     "Ikke søkt: teksten i en fil sier ingenting om hvem som skrev den, hvor eller når. {named} {n, plural, one {er} other {er}} satt. Fjern det for å søke i filene igjen.",
+  "search.set.project": "prosjekt",
+  "search.set.branch": "branch",
+  "search.set.host": "host",
+  "search.set.date": "dato",
+  "search.set.status": "status",
+  "search.set.tag": "tag",
+  "search.set.errors": "feil",
   "search.scrollback.bound":
     "{panes, plural, one {# panel søkt} other {# paneler søkt}}, nyeste linje først, med høyst {rows} treff per panel. En fane du ikke har åpnet, har ingen terminal å søke i. {find}",
   "search.scrollback.secret":
@@ -3445,11 +3456,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Navnet på den nye branchen. Den må ikke finnes ennå.",
   "template.base": "Branchen det skal startes fra. Tomt betyr commiten som er sjekket ut nå.",
   "template.pickFolder": "Velg en mappe…",
-  "template.worktree.makes": "Åpne lager et git-worktree i",
-  "template.worktree.on": "på den nye branchen",
-  "template.worktree.from": "med start fra",
+  "template.worktree.whole":
+    "Åpne lager et git-worktree i {path} på den nye branchen {branch}, med start fra {base} ({commit}). Tervin fjerner det aldri.",
   "template.worktree.head": "commiten som er sjekket ut nå",
-  "template.worktree.stays": "Tervin fjerner det aldri.",
   "template.worktree.leftUnopened":
     "Worktreet i {path} ble laget og er der fortsatt. Ingenting ble åpnet i det og ingen kommando ble kjørt, fordi gjennomgangen ble lukket eller prosjektet endret seg først.",
   "template.worktree.elsewhere":
@@ -5263,8 +5272,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Bruk",
   "app.diagnostics": "Diagnostikk",
   "app.settings": "Innstillinger",
-  "app.thisShellEnds": "Dette shellet avsluttes:",
-  "app.theseShellsEnd": "Disse shellene avsluttes:",
+  "app.shellsEnd": "{n, plural, one {Dette shellet avsluttes:} other {Disse shellene avsluttes:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Avbryt",
   "app.closePane": "Lukk panelet",
   "app.replaceTab": "Erstatt fanen",
@@ -5321,9 +5330,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin kan ikke angre det. Svaret ditt går til revisjonsloggen, i Innstillinger under Regler.",
   "approvalSheet.workingDirectory": "Arbeidsmappe",
   "approvalSheet.host": "Vert",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Uansett hva du velger, går det til revisjonsloggen som avgjørelsen din, og Innstillinger lister det den ikke kunne skrive. Å tillate dette tillater nøyaktig denne handlingen og ingen annen: et ja til",
-  "approvalSheet.isNeverAYesTo": "er aldri et ja til",
+  "approvalSheet.yourDecisionIsLogged":
+    "Uansett hva du velger, går det til revisjonsloggen som avgjørelsen din, og Innstillinger lister det den ikke kunne skrive. Å tillate dette tillater nøyaktig denne handlingen og ingen annen: et ja til {asked} er aldri et ja til {other}.",
   "approvalSheet.tervinDidNotWorkThis":
     "Tervin har ikke regnet ut dette: denne forespørselen er ikke en kommandolinje.",
   "approvalSheet.tervinCouldNotTellThe":
@@ -5332,7 +5340,6 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "Stier utenfor kopien av repoet denne Threaden fikk.",
   "approvalSheet.pathsInsideTheCopyOf": "Stier inne i kopien av repoet denne Threaden fikk.",
   "blocksPanel.running": "Kjører",
-  "blocksPanel.commands": "{n} kommandoer",
   "blocksPanel.noBlocksMatchThisFilter":
     "Ingen Blocks treffer dette filteret. Tøm søkeboksen ovenfor, eller slå av brikkene ved siden av den; hvilken som helst av dem kan holde denne listen tom.",
   "blocksPanel.noBlocksYet": "Ingen Blocks ennå.",
@@ -5559,7 +5566,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ for å flytte, ↵ for å sette inn. Å godta en skriver de manglende tegnene ved prompten. Ingen Return sendes med; tastebindingene i shellet ditt gjelder.",
   "completionMenu.close": "Lukk",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} kommandoer",
   "completionMenu.wholeLine": "hele linjen",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules kunne ikke lese denne linjen: {failed}",
   "completionMenu.aliasExpanded": "Alias utvidet",
@@ -5623,14 +5629,18 @@ export const LINES: LanguageFile["LINES"] = {
     "nedenfor registrerer fanene og panelene du er i, og den åpnes på samme måte neste gang.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Ingenting åpent her kan åpnes igjen, så det er ingenting å lagre. Et panel som kjører en agent, kan ikke startes på nytt; Threaden ligger i Historikk.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} kan lagres.",
   "connectionsPanel.launch": "Start",
   "connectionsPanel.save": "Lagre",
   "connectionsPanel.cancel": "Avbryt",
   "connectionsPanel.commandFor": "Kommando for {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "En kommando lagret her skrives ved prompten til det panelet når oppstillingen åpnes, med markøren etter den. Tervin sender den ikke.",
-  "connectionsPanel.in": "{p} i {t}",
+  "connectionsPanel.runsCommands": "kjører {commands}",
+  "connectionsPanel.typesCommands": "skriver {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# panel} other {# paneler}} i {tabs, plural, one {# fane} other {# faner}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "{panes, plural, one {# panel} other {# paneler}} i {tabs, plural, one {# fane} other {# faner}} kan lagres.",
   "connectionsPanel.runs": "Kjører: {preview}",
   "connectionsPanel.startsIn": "Starter i",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5675,8 +5685,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin kunne ikke finne ut hvilke endepunkter som kjører, så det kan ikke spørres om noe ennå.",
   "describeCommand.lookAgain": "Se på nytt",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Ingen modellendepunkter svarer, så det er ingenting å spørre, og ingenting sendes. Start en lokal server som LM Studio eller Ollama, eller legg til et endepunkt i Innstillinger, Agenter:",
+  "describeCommand.noEndpointOpenSettings":
+    "Ingen modellendepunkter svarer, så det er ingenting å spørre, og ingenting sendes. Start en lokal server som LM Studio eller Ollama, eller legg til et endepunkt i Innstillinger, Agenter: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Innstillinger i kommandopaletten",
   "describeCommand.answeredBy": "Besvart av",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5792,6 +5802,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Velg en basebranch",
   "launchModal.localBranches": "Lokale brancher",
   "launchModal.branch": "Branch",
+  "launchModal.branchLine": "Branch: {branch}",
   "launchModal.whereItRuns": "Hvor den kjører",
   "launchModal.thisMachine2": "Denne maskinen",
   "launchModal.hostsInYourSshConfig": "Verter i ssh-konfigurasjonen din",
@@ -5893,8 +5904,9 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", committet til repoet, med prosa og kommandoceller som kjøres én om gangen.",
   "notebook.commands": "{n, plural, one {# kommando} other {# kommandoer}}",
-  "notebook.runs": "{n, plural, one {# kjøring} other {# kjøringer}}",
-  "notebook.recorded": "registrert",
+  "notebook.runsInList": "{n, plural, one {# kjøring} other {# kjøringer}} registrert",
+  "notebook.runsDropped":
+    "{n, plural, one {# eldre kjøringsreferanse ble} other {# eldre kjøringsreferanser ble}} forkastet: en notatbok beholder de få nyeste per celle. Selve Blocks ligger fortsatt i historikken.",
   "notebook.discoveryStoppedAtItsCap":
     "Gjennomsøkingen stoppet ved grensen sin, så dette er en del av det som ligger der, ikke alt.",
   "notebook.newNotebookName": "Navn på ny notatbok",
@@ -5904,10 +5916,6 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.hasNotFinishedTervinFollows": "«{name}» er ikke ferdig. Tervin følger én sekvens om gangen.",
   "notebook.theFocusedPaneHasNo":
     "Panelet med fokus har ikke noe shell som kjører, så det er ingenting å sende en kommando til.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# eldre kjøringsreferanse ble} other {# eldre kjøringsreferanser ble}}",
-  "notebook.droppedANotebookKeepsThe":
-    "forkastet: en notatbok beholder de få nyeste per celle. Selve Blocks ligger fortsatt i historikken.",
   "notebook.line": "Linje {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Denne notatboken er tom.",
   "notebook.edit": "Rediger",
@@ -5951,7 +5959,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Prosessen er avsluttet. {closeChord} lukker dette panelet.",
   "paneTree.processExited": "Prosessen er avsluttet.",
   "paneTree.resizePanes": "Endre størrelsen på panelene",
-  "partnerSheet.reported": "{command}: rapportert {passed}",
+  "partnerSheet.reportedPassed": "{command}: rapportert bestått",
+  "partnerSheet.reportedFailed": "{command}: rapportert mislykket",
   "pasteHistory.thereIsNoPaneTo": "Det er ikke noe panel å lime inn i.",
   "pasteHistory.pasteHistory": "Innlimingshistorikk",
   "pasteHistory.searchWhatYouCopiedOr": "Søk i det du har kopiert eller limt inn her",
@@ -6006,6 +6015,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "fra {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin har allerede dette navnet",
   "projectInstructions.ignoredIsPresent": "ignorert, {beside} finnes",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "lest",
+  "projectInstructions.ignored": "ignorert",
   "projectInstructions.readAfterWorkspaceTrust": "lest etter at arbeidsområdet er klarert",
   "projectInstructions.inForce": "gjelder",
   "projectInstructions.afterTrust": "etter klarering",
@@ -6042,6 +6054,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.noMatches": "Ingen treff",
   "promptHistory.nothingRecordedYet": "Ingenting registrert ennå",
   "promptHistory.results": "{n, plural, one {# resultat} other {# resultater}}",
+  "promptHistory.you": "du",
   "promptHistory.searchWhatYouAskedAnd": "Søk i det du spurte om, og det agentene svarte",
   "promptHistory.searchPrompts": "Søk i prompter",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6076,8 +6089,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Søk i lagrede kommandoer",
   "savedCommands.searchSavedCommands2": "Søk i lagrede kommandoer",
   "savedCommands.nothingSavedMatches": "Ingenting lagret treffer «{query}».",
-  "savedCommands.nothingSavedYet": "Ingenting lagret ennå.",
-  "savedCommands.belowWritesOneWithThe": "nedenfor skriver en, med delene som endrer seg navngitt:",
+  "savedCommands.nothingYetSaveOne":
+    "Ingenting lagret ennå. {control} nedenfor skriver en, med delene som endrer seg navngitt: {example}.",
   "savedCommands.toFill": "{n} å fylle ut",
   "savedCommands.forgetThisCommand": "Glem denne kommandoen",
   "savedCommands.forget": "Glem",
@@ -6098,9 +6111,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Ingen deler å fylle ut; den går rett inn i panelet.",
   "savedCommands.youWillBeAskedFor": "Du blir spurt om: {unique}",
   "savedCommands.save": "Lagre",
-  "savedPrompts.noPromptIsKeptYet": "Ingen prompt er beholdt ennå.",
+  "savedPrompts.nothingYetKeepOne":
+    "Ingen prompt er beholdt ennå. {control} nedenfor skriver en, med delene som endrer seg navngitt: {example}.",
   "savedPrompts.keepAPrompt": "Behold en prompt",
-  "savedPrompts.belowWritesOneWithThe": "nedenfor skriver en, med delene som endrer seg navngitt:",
   "searchOverlay.n1LongCommand": "1 lang kommando",
   "searchOverlay.longCommands": "{inPart} lange kommandoer",
   "searchOverlay.searchedInPart": ", {result} søkt delvis",
@@ -6174,6 +6187,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} kjører i dette panelet. Dette åpner Tervins registrering av den, «{title}».",
   "terminalPane.noBranch": "ingen branch",
+  "terminalPane.mode": "Modus: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Leser inndata det ikke viser: skjermen lagres ikke, kringkasting holdes tilbake, innliming beholdes ikke",
   "terminalPane.searchScrollback": "Søk i scrollback",
@@ -6280,8 +6294,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "ansi black · {ratio} · en fyllfarge og ikke en tekstfarge, så den måles og telles ikke ovenfor",
   "themeEditor.swatch": "{key}-fargeprøve",
-  "threadPanel.noThreadOpenDescribeA":
-    "Ingen Thread er åpen. Beskriv en oppgave i meldingsfeltet nedenfor og send den med",
+  "threadPanel.noThreadOpenSendOne":
+    "Ingen Thread er åpen. Beskriv en oppgave i meldingsfeltet nedenfor og send den med {control}.",
   "threadPanel.theSendButton": "Send-knappen",
   "threadPanel.nothingHasHappenedOnThis": "Ingenting har skjedd på denne Threaden ennå.",
   "threadPanel.typesThisAtTheFocused":
@@ -6387,7 +6401,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Siste døgn",
   "universalSearch.pastWeek": "Siste uke",
   "universalSearch.pastMonth": "Siste måned",
-  "universalSearch.and": "{controls} og {last}",
   "universalSearch.theFiltersCouldNotBe":
     "{n, plural, one {Filteret} other {Filtrene}} {named} kunne ikke bygges: {reasons} {n, plural, one {Det mangler} other {De mangler}} her fordi en lesing feilet, ikke fordi det ikke er noe å velge mellom.",
   "universalSearch.blocks": "Blocks",
@@ -6429,7 +6442,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} så langt",
   "universalSearch.theMostAskedFor": "{counted} · de mest etterspurte",
   "universalSearch.aPaneThatHasClosed": "et panel som er lukket",
-  "universalSearch.and2": "{set} og {last}",
   "universalSearch.open": "åpne",
   "webPage.webPage": "nettside: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6636,8 +6648,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Venter",
   "graph.noPackagesOnThisMap": "Ingen pakker på dette kartet",
   "graph.noAgentsRunning": "Ingen agenter kjører",
-  "graph.threads": "Threads",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} registrerte overleveringer",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# pakke} other {# pakker}}, {dependencies, plural, one {# avhengighet} other {# avhengigheter}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} other {# Threads}}, {handoffs, plural, one {# registrert overlevering} other {# registrerte overleveringer}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# rolle} other {# roller}}, {handoffs, plural, one {# registrert overlevering} other {# registrerte overleveringer}}",
   "history.history": "Historikk",
   "history.aboutTheseResults": "Om disse resultatene",
   "history.slowestHere": "Tregest her",
@@ -6866,6 +6882,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Forlat gruppen",
   "tabMenu.closeTab": "Lukk fanen",
   "timeline.approvalRequested": "godkjenning forespurt",
+  "timeline.completed": "fullført",
   "timeline.at": "{kind} ved {at}",
   "timeline.playhead": "Avspillingshode",
   "timeline.pause": "Pause",
@@ -6897,6 +6914,9 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Den filen gir {slot} uten en rød, grønn og blå komponent mellom 0 og 1.",
   "themefile.thatIterm2ColourSchemeHas": "Det iTerm2-fargeoppsettet har ingen {missing}.",
+  "themefile.importedFromIterm2": "Importert fra et iTerm2-fargeoppsett laget for {background}.{read}",
+  "themefile.coloursAreGivenIn": "Fargene er oppgitt i {spaces} og leses som sRGB.",
+  "themefile.carriedTransparency": "{names} hadde gjennomsiktighet, som en palett ikke har.",
   "themes.dark": "Mørk",
   "themes.light": "Lys",
   "themes.aStoredTheme": "et lagret tema",
@@ -7207,7 +7227,6 @@ export const LINES: LanguageFile["LINES"] = {
     "«{keys}» er ikke en gyldig tastekombinasjon eller sekvens av tastekombinasjoner.",
   "layouts.theTerminalProfileIsNo":
     "Terminalprofilen {profileId} finnes ikke lenger i terminals.toml, så {titles} i «{name}» åpnes uten temaet og skriften dens. Det de kjører, påvirkes ikke: kommandoen, mappen og miljøet ble lagret sammen med konfigurasjonen.",
-  "layouts.and": "{quoted} og {quoted2}",
   "layouts.aControlCharacterWhichA": "et kontrolltegn, som en linjeredigerer leser som en tast",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "et toveis formateringstegn, som endrer rekkefølgen kommandoen tegnes i",
@@ -7328,6 +7347,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Vi-modus for scrollback",
   "scrollback.lineOf": "linje {line} av {total}",
   "scrollback.selectingLines": "markerer linjer",
+  "scrollback.selecting": "markerer",
   "scrollback.pending": "venter: {pending}",
   "session.tabsSplitsEachPanesDirectory":
     "Faner, delinger, mappen til hvert panel og de nyeste utdataene kommer tilbake ved oppstart.",
@@ -7340,6 +7360,21 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Avvist",
   "severity.error": "Feil",
   "severity.warning": "Advarsel",
+  "count.errors": "{n, plural, one {# feil} other {# feil}}",
+  "count.warnings": "{n, plural, one {# advarsel} other {# advarsler}}",
+  "count.info": "{n, plural, one {# info} other {# info}}",
+  "count.hints": "{n, plural, one {# hint} other {# hint}}",
+  "count.panes": "{n, plural, one {# panel} other {# paneler}}",
+  "count.commandLines": "{n, plural, one {# kommandolinje} other {# kommandolinjer}}",
+  "count.cells": "{n, plural, one {# celle} other {# celler}}",
+  "count.servers": "{n, plural, one {# server} other {# servere}}",
+  "count.messages": "{n, plural, one {# melding} other {# meldinger}}",
+  "count.characters": "{n, plural, one {# tegn} other {# tegn}}",
+  "blockStatus.running": "kjører",
+  "blockStatus.succeeded": "lyktes",
+  "blockStatus.failed": "mislyktes",
+  "blockStatus.interrupted": "avbrutt",
+  "blockStatus.unknown": "ukjent",
   "steprunner.tervinDidNotSayWhich":
     "Tervin sa ikke hvilken mappe dette steget ble avgjort for. Start den på nytt.",
   "steprunner.theStepsAfterItWere":
@@ -7366,8 +7401,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "ikke sendt inn",
   "steprunner.theSequence": "sekvensen",
   "steprunner.stepOf": "steg {what} av {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "venter på tillatelse for",
-  "steprunner.finishedAt": "ferdig ved",
+  "steprunner.underWay.checking": "{name}: kontrollerer {where}.",
+  "steprunner.underWay.waiting": "{name}: venter på tillatelse for {where}.",
+  "steprunner.underWay.running": "{name}: kjører {where}.",
+  "steprunner.underWay.finished": "{name}: ferdig ved {where}.",
+  "steprunner.finished": "ferdig",
   "steprunner.itFailed": "det mislyktes.",
   "steprunner.itExited": "det avsluttet med {exitCode}.",
   "steprunner.itWasInterrupted": "det ble avbrutt.",
@@ -7404,15 +7442,19 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, inspektøren åpen",
   "store.debugBench": "Feilsøkingsbenken",
   "store.diagnosticsInspectorOpen": "Diagnostikk, inspektøren åpen",
-  "store.panesInTabs": "paneler i {tabs} faner",
-  "store.broadcast": "Kringkasting · {total} {panes}",
+  "store.broadcastToPanes": "Kringkasting · {total, plural, one {# panel} other {# paneler}}",
+  "store.broadcastToTabs":
+    "Kringkasting · {total, plural, one {# panel} other {# paneler}} i {tabs, plural, one {# fane} other {# faner}}",
+  "store.broadcastToSome":
+    "Kringkasting · {reachable} av {total, plural, one {# panel} other {# paneler}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Kringkasting · {reachable} av {total, plural, one {# panel} other {# paneler}} i {tabs, plural, one {# fane} other {# faner}}; {why}",
   "store.oneShellHasExited": "ett shell er avsluttet",
   "store.shellsHaveExited": "{exited} shell er avsluttet",
   "store.oneHasNoSessionYet": "ett har ingen økt ennå",
   "store.haveNoSessionYet": "{starting} har ingen økt ennå",
   "store.oneHasLostItsSupervisor": "ett har mistet tilsynet sitt",
   "store.haveLostTheirSupervisor": "{lost} har mistet tilsynet sitt",
-  "store.broadcastOf": "Kringkasting · {reachable} av {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "Kringkasting er på: det du skriver i et panel den dekker, går til alle panelene den dekker på én gang. Ingenting stopper det, og en innliming du bekrefter én gang, sendes til alle. Nye paneler blir ikke med; slå det av og på igjen for å ta dem med.",
   "store.broadcastIsHoldingAPane":
@@ -7609,8 +7651,10 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} den starter",
   "triggers.withheldThisProjectsTervinIs":
     "Holdt tilbake: {held}. .tervin/-mappen i dette prosjektet er godkjent, og denne triggeren ble lest fra andre filer enn de godkjente, som Tervin laster av seg selv innen noen sekunder. Mønsteret matcher nå, noe som ikke kjører noe.",
-  "triggers.offUntilThisProjectsTervin":
-    "Av til dette prosjektets .tervin/ er godkjent{again}: {held}. Mønsteret matcher nå, noe som ikke kjører noe.",
+  "triggers.offUntilApproved":
+    "Av til dette prosjektets .tervin/ er godkjent: {held}. Mønsteret matcher nå, noe som ikke kjører noe.",
+  "triggers.offUntilApprovedAgain":
+    "Av til dette prosjektets .tervin/ er godkjent igjen: {held}. Mønsteret matcher nå, noe som ikke kjører noe.",
   "viewport.linesBelow": "{n, plural, one {# linje} other {# linjer}} nedenfor",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7740,7 +7784,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.clarifying": "Avklares",
   "board.ofCriteriaMet": "{met} av {n} kriterier oppfylt",
   "board.openQuestionsOn": "{n, plural, one {# åpent spørsmål} other {# åpne spørsmål}} om {spec}",
-  "board.onGithub": "#{number} {entry} på GitHub",
+  "board.issueOpen": "#{number} åpen på GitHub",
+  "board.issueClosed": "#{number} lukket på GitHub",
   "board.port": "Port {port}",
   "board.on": "på {alias}",
   "board.noAgentIsOnThis": "Ingen agent jobber med denne Tasken her; et klikk velger den.",
@@ -7910,10 +7955,10 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Inneholder",
   "branchPull.thisCloneHasNotSeen":
     "Denne klonen har ikke sett {into} på origin, så den kan ikke si hvilke commits.",
-  "branchPull.thatDoesNotHave": "{count} som {into} ikke har",
+  "branchPull.commitsMissingThere": "{n, plural, one {# commit} other {# commits}} som {into} ikke har",
   "branchPull.olderOnesToo": "{n} eldre også.",
-  "branchPull.onHereAreNotOn":
-    "{commits} på {from} her {n, plural, one {er} other {er}} ikke på origin, så {n, plural, one {den er} other {de er}} ikke med her.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# commit} other {# commits}} på {from} her {n, plural, one {er} other {er}} ikke på origin, så {n, plural, one {den er} other {de er}} ikke med her.{push}",
   "branchPull.openingThePullRequest": "Åpner pull requesten",
   "branchPull.createPullRequest": "Opprett pull request",
   "branchPull.ghDidNotSayWhich": "gh sa ikke hvilken pull request den åpnet.",
@@ -7937,6 +7982,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "ingenting navngitt",
   "breaker.blames": "legger skylden på {blames}",
   "breaker.cites": "siterer {cites}",
+  "breaker.undocumented": "udokumentert: {what}",
+  "breaker.acknowledged": "kvittert",
   "breaker.citesNothing": "siterer ingenting",
   "breaker.verdict": "vurdering {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -8048,12 +8095,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} og {n} til",
   "conflicts.isMarkedResolved": "{path} er markert som løst.",
   "conflicts.writtenStillHasSomethingTo": "Skrevet. {path} har fortsatt noe å avklare.",
-  "conflicts.takeAllOf": "Ta alt fra {kind}",
-  "conflicts.deleteItAsDid": "Slett den, slik {kind} gjorde",
-  "conflicts.takesAllOfFrom": "tar hele {path} fra {kind}",
-  "conflicts.deletes": "sletter {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Dette {exists}. Den andre sidens endringer i den, og alt som er løst i den så langt, går tapt.",
+  "conflicts.ours.takeAll": "Ta alt fra vår",
+  "conflicts.ours.deleteIt": "Slett den, slik vår gjorde",
+  "conflicts.ours.takesAll":
+    "Dette tar hele {path} fra vår. Den andre sidens endringer i den, og alt som er løst i den så langt, går tapt.",
+  "conflicts.theirs.takeAll": "Ta alt fra deres",
+  "conflicts.theirs.deleteIt": "Slett den, slik deres gjorde",
+  "conflicts.theirs.takesAll":
+    "Dette tar hele {path} fra deres. Den andre sidens endringer i den, og alt som er løst i den så langt, går tapt.",
+  "conflicts.deletesFile":
+    "Dette sletter {path}. Den andre sidens endringer i den, og alt som er løst i den så langt, går tapt.",
   "conflicts.markResolvedAsItIs": "Merk som løst slik den er",
   "conflicts.thisTakesAsItIs": "Dette tar {path} slik den ligger på disken nå.",
   "conflicts.thisFileIsNotText": "Denne filen er ikke tekst, så den avgjøres som en helhet.",
@@ -8076,16 +8127,22 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "I en rebase er vår det commitene spilles av oppå, og deres er commiten som spilles av.",
   "conflicts.oursIsWhatWasHere": "Vår er det som var her, og deres er det som kom inn.",
-  "conflicts.continueThe": "Fortsett {word}-en",
-  "conflicts.gitGoesOnWithThe":
-    "Git går videre med {word}-en og committer det som er løst her, med meldingen den har klargjort.",
   "conflicts.itThenRuns": "Den kjører så: {runs}",
-  "conflicts.theWentOn": "{word}-en gikk videre.",
-  "conflicts.abortThe": "Avbryt {word}-en",
-  "conflicts.thisPutsBackToBefore":
-    "Dette setter {checkout} tilbake til før {word}-en. Alle løsninger går tapt",
   "conflicts.andSoIsAnythingUncommitted": ", og det samme gjelder alt ucommittet i {lost}.",
-  "conflicts.theWasAborted": "{word}-en ble avbrutt.",
+  "conflicts.rebase.continue": "Fortsett rebasen",
+  "conflicts.rebase.goesOn":
+    "Git går videre med rebasen og committer det som er løst her, med meldingen den har klargjort.",
+  "conflicts.rebase.wentOn": "Rebasen gikk videre.",
+  "conflicts.rebase.abort": "Avbryt rebasen",
+  "conflicts.rebase.putsBack": "Dette setter {checkout} tilbake til før rebasen. Alle løsninger går tapt",
+  "conflicts.rebase.aborted": "Rebasen ble avbrutt.",
+  "conflicts.merge.continue": "Fortsett mergen",
+  "conflicts.merge.goesOn":
+    "Git går videre med mergen og committer det som er løst her, med meldingen den har klargjort.",
+  "conflicts.merge.wentOn": "Mergen gikk videre.",
+  "conflicts.merge.abort": "Avbryt mergen",
+  "conflicts.merge.putsBack": "Dette setter {checkout} tilbake til før mergen. Alle løsninger går tapt",
+  "conflicts.merge.aborted": "Mergen ble avbrutt.",
   "conflicts.whatYouTypedForWhich":
     "Det du skrev for {path}, som er endret siden. Kopier det for å bruke det.",
   "conflicts.conflictsCouldNotBeRead": "Konflikter kunne ikke leses: {problem}",
@@ -8229,6 +8286,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub rapporterer ingen review-tråder.",
   "pullRequest.noAuthor": "Ingen forfatter",
   "pullRequest.on": "{said} den {t}, {t2}",
+  "pullRequest.thread.resolved": "løst",
+  "pullRequest.thread.unresolved": "uløst",
+  "pullRequest.thread.outdated": "{state}, utdatert",
   "pullRequest.moreCommentsWereNotRead": "{commentsUnread} kommentarer til ble ikke lest.",
   "pullRequest.sendTheThreadOn": "Send tråden om {t}",
   "pullRequest.sendTickedToTheAgent": "Send de avhukede til agenten",
@@ -8240,6 +8300,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "en commit uten navn",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# avhengig er} other {# avhengige er}} verken endret eller testet, av {total} som {m, plural, one {det # endrede symbolet har} other {de # endrede symbolene har}}, ifølge Proofmesh ved snapshot {snapshot} ({commit}).",
+  "reach.unnamed": "uten navn",
   "reach.askingProofmesh": "Spør Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Kontroller hva denne endringen når (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh kunne ikke svare: {problem}",
@@ -8342,10 +8403,11 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", ingen testkjøring observert",
   "verdict.on": "{role} på {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Endringen kunne ikke leses",
-  "verdict.changedSinceTheBase": "{files} endret siden basen",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} utenfor dette prosjektets mappe, som en godkjenning også merger",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} ikke committet, som en godkjenning ikke merger",
+  "verdict.filesChanged": "{n, plural, one {# fil} other {# filer}} endret siden basen",
+  "verdict.filesOutside":
+    "{n, plural, one {# fil} other {# filer}} utenfor dette prosjektets mappe, som en godkjenning også merger",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# fil} other {# filer}} ikke committet, som en godkjenning ikke merger",
   "verdict.testsReportedInTheOutput2":
     "Tester rapportert i utdataene fra {testsCommand}: {passed} bestått, {failed} feilet",
   "verdict.noTestRunObserved2": "Ingen testkjøring observert",
@@ -8382,6 +8444,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Avstem den ufullstendige oppstarten før Godkjenn og merge; oppføringen for branchen eller worktreet mangler.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. Avvis beholder det til arkivering; Godkjenn og merge sletter det og branchen etter at mergen har landet.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: ingen.",
   "verdict.noWorktreeToDeleteApprove":
     "Ikke noe worktree å slette. Godkjenn registrerer vurderingen uten å utføre en merge.",
   "verdict.or": "{approveLabel} eller",
@@ -8483,7 +8547,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Støttet der en runtime støtter det, og påkrevd ingen steder: Tervins egen tillatelsesgate, planen og verktøyhendelsene går ikke over MCP.",
   "agents.channelRelay": "Kanalrelé {level}: {channelRelay}",
-  "agents.servers": "{n} servere",
   "agents.n1ToolInTheSession": "1 verktøy i økten",
   "agents.toolsInTheSession": "{tools} verktøy i økten",
   "agents.mcpServersForAcpAgents2": "MCP-servere for ACP-agenter konfigureres i",
@@ -8499,7 +8562,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Spør verten om ekstern styring er på…",
   "agents.noSocketIsBoundSo":
     "Ingen socket er bundet, så tervin ctl har ingenting å koble til. De to AppleScript-verbene svarer fortsatt programmene valget nedenfor slipper inn. Slå dette av for å stenge dem, eller av og på igjen for å prøve socketen på nytt.",
-  "agents.messages": "{n} meldinger",
   "agents.mostRecent": "Nyeste, {row}",
   "agents.hideMessage": "Skjul meldingen",
   "agents.showMessage": "Vis meldingen",
@@ -8536,6 +8598,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Størrelse · {fontSize}px",
   "appearance.lineHeight": "Linjehøyde · {lineHeight}",
   "appearance.dimInactivePanes": "Demp inaktive paneler · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Demp inaktive paneler · av",
   "appearance.panesWithoutTheKeyboardFade":
     "Paneler uten tastaturet toner mot terminalbakgrunnen og stopper ved {round} %, så en bjelles merke på kanten forblir synlig.",
   "appearance.scrollbackLines": "Scrollback · {scrollback} linjer",
@@ -8779,6 +8842,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", lager {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice har ikke lagret noen policy.",
   "reviewvoice.approvedEarlierNotActive": "godkjent tidligere, ikke aktiv",
+  "reviewvoice.active": "aktiv",
+  "reviewvoice.pending": "venter",
   "reviewvoice.anotherRowReadsTheSame":
     "En annen rad leses likt, så godkjenn den med /review-voice:policy, etter id-en {policyId}.",
   "reviewvoice.approveV": "Godkjenn {p} v{version}",
@@ -8936,6 +9001,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "fet tekst",
   "terminallook.letterSpacingScreenPx": "Bokstavavstand · {letterSpacing} skjermpiksler",
   "terminallook.smallestContrast": "Minste kontrast · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Minste kontrast · av",
   "terminallook.spaceBesideTextPx": "Mellomrom ved siden av teksten · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Mellomrom over og under teksten · {terminalPaddingY} px",
   "terminallook.off": "Av",
@@ -8961,7 +9027,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (all bruk)",
   "settings.overTheControlSocket": "{text} (over kontrollsocketen)",
   "settings.theSystemSettingHasNot": "Systeminnstillingen er ikke lest ennå.",
-  "settings.theSystemIsCurrently": "Systemet er nå {system}.",
+  "settings.systemIsLight": "Systemet er nå lyst.",
+  "settings.systemIsUnreadable": "Systemets utseende kan ikke leses nå.",
+  "settings.systemIsDark": "Systemet er nå mørkt.",
   "settings.drawingWith": "Tegner med {renderer}.",
   "settings.panesAreDrawingWithA":
     "Panelene tegnes med {inUse}. Et panel går over til DOM-rendereren av seg selv når WebGL-konteksten går tapt.",
@@ -9010,6 +9078,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "docker funnet: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Ingenting lagret for dette prosjektet: en oppstart bruker Taskens eget nivå.",
+  "settings.savedTier": "Lagret: {tier}.",
+  "settings.containerProbe": "Container: {note}",
   "settings.couldNotBeReadUntil":
     "{path} kunne ikke leses: {reason}. Til den er rettet eller fjernet, trenger en oppstart et nivå valgt i dialogen sin.",
   "settings.noId": "ingen id",
@@ -9046,10 +9116,9 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Ikke etiketter på {repo}, så utelatt: {labelsLeftOff}.",
   "issuesSheet.cancel": "Avbryt",
   "issuesSheet.sending": "Sender…",
-  "issuesSheet.issues": "{n} issues",
-  "issuesSheet.createOn": "Opprett {drafts} på {repo}",
+  "issuesSheet.createIssuesOn": "Opprett {n, plural, one {# issue} other {# issues}} på {repo}",
+  "issuesSheet.labels": "Etiketter: {labels}",
   "specFiles.specFiles": "spec-filer",
-  "specFiles.files": "{n} filer",
   "specFiles.theSpecFilesCouldNot": "Spec-filene kunne ikke leses: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Denne mappen har flere spec-filer enn Tervin lister, så det ovenfor er en del av den.",
@@ -9074,11 +9143,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Lagre {unsaved} svar til spec.md",
   "specFiles.theFileAsItIs": "filen slik den ligger på disk",
   "specFiles.checkTheFileAgain": "Kontroller filen på nytt",
-  "specFiles.tasks": "{lines} oppgaver",
-  "specFiles.onTheBoard": "{file}, {imported} på Board.",
-  "specFiles.lines": "{unreadable} linjer",
-  "specFiles.notImportedItStartsLike":
-    "{file} ikke importert: den begynner som en oppgave og kunne ikke leses.",
+  "specFiles.tasksOnTheBoard": "{n, plural, one {# oppgave} other {# oppgaver}}, {imported} på Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# linje ikke importert: den begynner} other {# linjer ikke importert: de begynner}} som en oppgave og kunne ikke leses.",
   "specFiles.filesATaskForEach":
     "Oppretter en Task for hver linje Board ikke har en for. En avhuket linje oppretter ingenting, og ingenting startes.",
   "specFiles.importTasksMd": "Importer tasks.md",
@@ -9198,12 +9265,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.alreadyOnTheBoard": "{already} allerede på Board.",
   "specs.ofThemChangedInThe": "{changed} av dem er endret i filen siden, og beholdt slik de ble importert.",
   "specs.alreadyTickedInTheFile": "{doneInFile} allerede avhuket i filen.",
-  "specs.lines": "{notImported} linjer",
-  "specs.notImported": "{did} ikke importert.",
-  "specs.lines2": "{ticked} linjer",
-  "specs.tickedInTasksMd": "Huket av {ticked} i tasks.md.",
-  "specs.answers": "{saved} svar",
-  "specs.savedIntoSpecMd": "Lagret {saved} inn i spec.md.",
+  "specs.linesNotImported": "{n, plural, one {# linje} other {# linjer}} ikke importert.",
+  "specs.linesTicked": "Huket av {n, plural, one {# linje} other {# linjer}} i tasks.md.",
+  "specs.answersSaved": "Lagret {n, plural, one {# svar} other {# svar}} inn i spec.md.",
   "specs.answeredHereAndOpenUntil": "Besvart her, og åpent til Lagre skriver det inn i spec.md.",
   "specs.questionResolved": "Spørsmålet er avklart.",
   "specs.noReasonWasGiven": "ingen grunn ble oppgitt",
@@ -9244,10 +9308,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "{machine} av prosessorene i denne maskinen er i bruk.",
   "readouts.ofThisMachinesMemoryIs":
     "{machine} av minnet i denne maskinen er i bruk: aktivt, wired og komprimert.",
-  "readouts.ofThatIsTheTervin":
-    "{mine} av de {machine} er {counted} Tervin har startet: panelene i dette vinduet og det som kjører i dem. Tervins eget vindu er ikke blant dem.",
-  "readouts.ofThatIsTheResident":
-    "{mine} av de {machine} er det residente minnet til {counted} Tervin har startet. Resident minne teller en side i hver prosess som har den mappet, så det disse prosessene deler, telles mer enn én gang.",
+  "readouts.shareOfProcessors":
+    "{mine} av de {machine} er {n, plural, one {den # prosessen} other {de # prosessene}} Tervin har startet: panelene i dette vinduet og det som kjører i dem. Tervins eget vindu er ikke blant dem.",
+  "readouts.shareOfMemory":
+    "{mine} av de {machine} er det residente minnet til {n, plural, one {den # prosessen} other {de # prosessene}} Tervin har startet. Resident minne teller en side i hver prosess som har den mappet, så det disse prosessene deler, telles mer enn én gang.",
   "readouts.nothingTervinStartedIsRunning":
     "Ingenting Tervin har startet, kjører, så ingenting av dette tallet er Tervins.",
   "readouts.theContextInspector": "Kontekstinspektøren",

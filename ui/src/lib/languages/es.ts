@@ -1992,6 +1992,10 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "leído de {n} de {reporting} {n, plural, one {comando} other {comandos}} que informaron alguno",
   "debug.dock.group.show": "Mostrar: {what}",
+  "debug.dock.group.errors": "{n, plural, one {error} other {errores}}",
+  "debug.dock.group.warnings": "{n, plural, one {advertencia} other {advertencias}}",
+  "debug.dock.group.info": "{n, plural, one {información} other {informaciones}}",
+  "debug.dock.group.hints": "{n, plural, one {sugerencia} other {sugerencias}}",
   "debug.dock.group.hide": "Ocultar: {what}",
   "debug.diagnostic.open": "Abrir {path} en Review. Review muestra el diff del archivo, no la línea {line}.",
   "debug.diagnostic.noRoute": "{where}. Tervin no ha visto esta ruta en disco, así que no hay adónde ir.",
@@ -2282,6 +2286,13 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.left.lines": "{n, plural, one {# línea} other {# líneas}} de más de 64 KB",
   "search.text.filtered":
     "No se buscó: el texto de un archivo no dice nada sobre quién lo escribió, dónde ni cuándo. {named} {n, plural, one {está activo} other {están activos}}. Quítalo para volver a buscar en los archivos.",
+  "search.set.project": "proyecto",
+  "search.set.branch": "rama",
+  "search.set.host": "host",
+  "search.set.date": "fecha",
+  "search.set.status": "estado",
+  "search.set.tag": "etiqueta",
+  "search.set.errors": "errores",
   "search.scrollback.bound":
     "{panes, plural, one {Se buscó en # panel} other {Se buscó en # paneles}}, primero la línea más nueva, con un máximo de {rows} líneas coincidentes por panel. Una pestaña que no has abierto no tiene terminal en la que buscar. {find}",
   "search.scrollback.secret":
@@ -3507,11 +3518,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "El nombre de la rama nueva. No debe existir todavía.",
   "template.base": "La rama de la que partir. Vacío significa el commit activo ahora.",
   "template.pickFolder": "Elegir una carpeta…",
-  "template.worktree.makes": "Abrir crea un worktree de git en",
-  "template.worktree.on": "en la rama nueva",
-  "template.worktree.from": "a partir de",
+  "template.worktree.whole":
+    "Abrir crea un worktree de git en {path} en la rama nueva {branch}, a partir de {base} ({commit}). Tervin nunca lo elimina.",
   "template.worktree.head": "el commit activo ahora",
-  "template.worktree.stays": "Tervin nunca lo elimina.",
   "template.worktree.leftUnopened":
     "El worktree en {path} se creó y sigue ahí. No se abrió nada en él ni se ejecutó ningún comando, porque antes se cerró su revisión o cambió el proyecto.",
   "template.worktree.elsewhere":
@@ -5358,8 +5367,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Uso",
   "app.diagnostics": "Diagnóstico",
   "app.settings": "Ajustes",
-  "app.thisShellEnds": "Esta shell termina:",
-  "app.theseShellsEnd": "Estas shells terminan:",
+  "app.shellsEnd": "{n, plural, one {Esta shell termina:} other {Estas shells terminan:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Cancelar",
   "app.closePane": "Cerrar panel",
   "app.replaceTab": "Sustituir pestaña",
@@ -5417,9 +5426,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin no puede deshacerlo. Tu respuesta va al registro de auditoría, en Ajustes, en Reglas.",
   "approvalSheet.workingDirectory": "Directorio de trabajo",
   "approvalSheet.host": "Host",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Elijas lo que elijas, va al registro de auditoría como tu decisión, y Ajustes lista las que no pudiera escribir. Permitir esto permite esta acción exacta y ninguna otra: un sí a",
-  "approvalSheet.isNeverAYesTo": "nunca es un sí a",
+  "approvalSheet.yourDecisionIsLogged":
+    "Elijas lo que elijas, va al registro de auditoría como tu decisión, y Ajustes lista las que no pudiera escribir. Permitir esto permite esta acción exacta y ninguna otra: un sí a {asked} nunca es un sí a {other}.",
   "approvalSheet.tervinDidNotWorkThis": "Tervin no calculó esto: esta solicitud no es una línea de comandos.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin no pudo saberlo. La línea está hecha de sustituciones, así que adónde apunta se decide cuando se ejecuta.",
@@ -5429,7 +5437,6 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsInsideTheCopyOf":
     "Rutas dentro de la copia del repositorio que se le dio a este Thread.",
   "blocksPanel.running": "En ejecución",
-  "blocksPanel.commands": "{n} comandos",
   "blocksPanel.noBlocksMatchThisFilter":
     "Ningún Block coincide con este filtro. Borra el cuadro de búsqueda de arriba o desactiva los filtros de al lado; cualquiera de ellos puede estar dejando vacía esta lista.",
   "blocksPanel.noBlocksYet": "Todavía no hay Blocks.",
@@ -5655,7 +5662,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ para moverte, ↵ para insertar. Al aceptar una se escriben en el prompt los caracteres que faltan. No se envía ningún Return con ellos; se aplican las asignaciones de teclas de tu shell.",
   "completionMenu.close": "Cerrar",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} comandos",
   "completionMenu.wholeLine": "línea entera",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules no pudo leer esta línea: {failed}",
   "completionMenu.aliasExpanded": "Alias expandido",
@@ -5719,14 +5725,18 @@ export const LINES: LanguageFile["LINES"] = {
     "de abajo registra las pestañas y los paneles en los que estás, y la próxima vez se abre igual.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Nada de lo abierto aquí se puede volver a abrir, así que no hay nada que guardar. Un panel que ejecuta un agente no se puede reiniciar; su Thread está en Historial.",
-  "connectionsPanel.canBeSaved": "Se puede guardar {describeArrangement}.",
   "connectionsPanel.launch": "Lanzar",
   "connectionsPanel.save": "Guardar",
   "connectionsPanel.cancel": "Cancelar",
   "connectionsPanel.commandFor": "Comando para {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Un comando guardado aquí se escribe en el prompt de ese panel cuando se abre la disposición, con el cursor detrás. Tervin no lo envía.",
-  "connectionsPanel.in": "{p} en {t}",
+  "connectionsPanel.runsCommands": "ejecuta {commands}",
+  "connectionsPanel.typesCommands": "escribe {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# panel} other {# paneles}} en {tabs, plural, one {# pestaña} other {# pestañas}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "Se {panes, plural, one {puede guardar # panel} other {pueden guardar # paneles}} en {tabs, plural, one {# pestaña} other {# pestañas}}.",
   "connectionsPanel.runs": "Ejecuta: {preview}",
   "connectionsPanel.startsIn": "Empieza en",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5771,8 +5781,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin no pudo averiguar qué endpoints están en ejecución, así que todavía no se puede preguntar nada.",
   "describeCommand.lookAgain": "Volver a mirar",
-  "describeCommand.noModelEndpointIsAnswering":
-    "No responde ningún endpoint de modelo, así que no hay a quién preguntar y no se envía nada. Inicia un servidor local como LM Studio u Ollama, o añade un endpoint en Ajustes, Agentes:",
+  "describeCommand.noEndpointOpenSettings":
+    "No responde ningún endpoint de modelo, así que no hay a quién preguntar y no se envía nada. Inicia un servidor local como LM Studio u Ollama, o añade un endpoint en Ajustes, Agentes: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Ajustes en la paleta de comandos",
   "describeCommand.answeredBy": "Respondido por",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5890,6 +5900,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Selecciona una rama base",
   "launchModal.localBranches": "Ramas locales",
   "launchModal.branch": "Rama",
+  "launchModal.branchLine": "Rama: {branch}",
   "launchModal.whereItRuns": "Dónde se ejecuta",
   "launchModal.thisMachine2": "Esta máquina",
   "launchModal.hostsInYourSshConfig": "Hosts de tu configuración de ssh",
@@ -5992,8 +6003,9 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", con commit en el repositorio, que contiene prosa y celdas de comandos que se ejecutan de una en una.",
   "notebook.commands": "{n, plural, one {# comando} other {# comandos}}",
-  "notebook.runs": "{n, plural, one {# ejecución} other {# ejecuciones}}",
-  "notebook.recorded": "registradas",
+  "notebook.runsInList": "{n, plural, one {# ejecución registrada} other {# ejecuciones registradas}}",
+  "notebook.runsDropped":
+    "{n, plural, one {Se descartó # referencia de ejecución anterior:} other {Se descartaron # referencias de ejecuciones anteriores:}} un notebook conserva solo las más recientes de cada celda. Los Blocks siguen en el historial.",
   "notebook.discoveryStoppedAtItsCap":
     "La búsqueda se detuvo al llegar a su límite, así que esto es una parte de lo que hay y no todo.",
   "notebook.newNotebookName": "Nombre del notebook nuevo",
@@ -6003,10 +6015,6 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.hasNotFinishedTervinFollows": "“{name}” no ha terminado. Tervin sigue una secuencia a la vez.",
   "notebook.theFocusedPaneHasNo":
     "El panel enfocado no tiene ninguna shell en ejecución, así que no hay a qué enviar un comando.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {Se descartó # referencia de ejecución anterior:} other {Se descartaron # referencias de ejecuciones anteriores:}}",
-  "notebook.droppedANotebookKeepsThe":
-    "un notebook conserva solo las más recientes de cada celda. Los Blocks siguen en el historial.",
   "notebook.line": "Línea {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Este notebook está vacío.",
   "notebook.edit": "Editar",
@@ -6051,7 +6059,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "El proceso ha salido. {closeChord} cierra este panel.",
   "paneTree.processExited": "El proceso ha salido.",
   "paneTree.resizePanes": "Redimensionar paneles",
-  "partnerSheet.reported": "{command}: informó {passed}",
+  "partnerSheet.reportedPassed": "{command}: informado como superado",
+  "partnerSheet.reportedFailed": "{command}: informado como fallido",
   "pasteHistory.thereIsNoPaneTo": "No hay ningún panel en el que pegar.",
   "pasteHistory.pasteHistory": "Historial de pegado",
   "pasteHistory.searchWhatYouCopiedOr": "Busca lo que copiaste o pegaste aquí",
@@ -6106,6 +6115,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "de {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin ya tiene este nombre",
   "projectInstructions.ignoredIsPresent": "ignorado, está presente {beside}",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "leído",
+  "projectInstructions.ignored": "ignorado",
   "projectInstructions.readAfterWorkspaceTrust": "se lee tras confiar en el espacio de trabajo",
   "projectInstructions.inForce": "en vigor",
   "projectInstructions.afterTrust": "tras confiar",
@@ -6142,6 +6154,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.noMatches": "Sin coincidencias",
   "promptHistory.nothingRecordedYet": "Todavía no hay nada registrado",
   "promptHistory.results": "{n, plural, one {# resultado} other {# resultados}}",
+  "promptHistory.you": "tú",
   "promptHistory.searchWhatYouAskedAnd": "Busca lo que pediste y lo que respondieron los agentes",
   "promptHistory.searchPrompts": "Buscar prompts",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6177,8 +6190,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Buscar comandos guardados",
   "savedCommands.searchSavedCommands2": "Buscar comandos guardados",
   "savedCommands.nothingSavedMatches": "Nada de lo guardado coincide con “{query}”.",
-  "savedCommands.nothingSavedYet": "Todavía no hay nada guardado.",
-  "savedCommands.belowWritesOneWithThe": "de abajo escribe uno, con las partes que cambian nombradas:",
+  "savedCommands.nothingYetSaveOne":
+    "Todavía no hay nada guardado. {control} de abajo escribe uno, con las partes que cambian nombradas: {example}.",
   "savedCommands.toFill": "{n} por rellenar",
   "savedCommands.forgetThisCommand": "Olvidar este comando",
   "savedCommands.forget": "Olvidar",
@@ -6199,9 +6212,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "No hay partes que rellenar; va directo al panel.",
   "savedCommands.youWillBeAskedFor": "Se te pedirá: {unique}",
   "savedCommands.save": "Guardar",
-  "savedPrompts.noPromptIsKeptYet": "Todavía no se conserva ningún prompt.",
+  "savedPrompts.nothingYetKeepOne":
+    "Todavía no se conserva ningún prompt. {control} de abajo escribe uno, con las partes que cambian nombradas: {example}.",
   "savedPrompts.keepAPrompt": "Conservar un prompt",
-  "savedPrompts.belowWritesOneWithThe": "de abajo escribe uno, con las partes que cambian nombradas:",
   "searchOverlay.n1LongCommand": "1 comando largo",
   "searchOverlay.longCommands": "{inPart} comandos largos",
   "searchOverlay.searchedInPart": ", {result} buscados en parte",
@@ -6276,6 +6289,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} se está ejecutando en este panel. Esto abre el registro que Tervin tiene de él, “{title}”.",
   "terminalPane.noBranch": "sin rama",
+  "terminalPane.mode": "Modo: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Leyendo una entrada que no muestra: pantalla sin guardar, difusión retenida, pegado sin conservar",
   "terminalPane.searchScrollback": "Buscar en el scrollback",
@@ -6385,8 +6399,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "negro ansi · {ratio} · un relleno y no un color de texto, así que se mide y no se cuenta arriba",
   "themeEditor.swatch": "muestra de {key}",
-  "threadPanel.noThreadOpenDescribeA":
-    "No hay ningún Thread abierto. Describe una tarea en el cuadro de mensaje de abajo y envíala con",
+  "threadPanel.noThreadOpenSendOne":
+    "No hay ningún Thread abierto. Describe una tarea en el cuadro de mensaje de abajo y envíala con {control}.",
   "threadPanel.theSendButton": "el botón Enviar",
   "threadPanel.nothingHasHappenedOnThis": "Todavía no ha pasado nada en este Thread.",
   "threadPanel.typesThisAtTheFocused":
@@ -6494,7 +6508,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Último día",
   "universalSearch.pastWeek": "Última semana",
   "universalSearch.pastMonth": "Último mes",
-  "universalSearch.and": "{controls} y {last}",
   "universalSearch.theFiltersCouldNotBe":
     "No se {n, plural, one {pudo crear el filtro} other {pudieron crear los filtros}} {named}: {reasons} Aquí {n, plural, one {falta} other {faltan}} porque falló una lectura, no porque no haya entre qué elegir.",
   "universalSearch.blocks": "Blocks",
@@ -6536,7 +6549,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} hasta ahora",
   "universalSearch.theMostAskedFor": "{counted} · el máximo pedido",
   "universalSearch.aPaneThatHasClosed": "un panel que se ha cerrado",
-  "universalSearch.and2": "{set} y {last}",
   "universalSearch.open": "abrir",
   "webPage.webPage": "página web: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6745,8 +6757,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "En espera",
   "graph.noPackagesOnThisMap": "No hay paquetes en este mapa",
   "graph.noAgentsRunning": "No hay agentes en marcha",
-  "graph.threads": "Threads",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} relevos registrados",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# paquete} other {# paquetes}}, {dependencies, plural, one {# dependencia} other {# dependencias}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} other {# Threads}}, {handoffs, plural, one {# relevo registrado} other {# relevos registrados}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# Role} other {# Roles}}, {handoffs, plural, one {# relevo registrado} other {# relevos registrados}}",
   "history.history": "Historial",
   "history.aboutTheseResults": "Sobre estos resultados",
   "history.slowestHere": "Lo más lento aquí",
@@ -6975,6 +6991,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Salir del grupo",
   "tabMenu.closeTab": "Cerrar pestaña",
   "timeline.approvalRequested": "aprobación solicitada",
+  "timeline.completed": "completado",
   "timeline.at": "{kind} a las {at}",
   "timeline.playhead": "Cabezal de reproducción",
   "timeline.pause": "Pausar",
@@ -7008,6 +7025,10 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Ese archivo da {slot} sin un componente rojo, verde y azul entre 0 y 1.",
   "themefile.thatIterm2ColourSchemeHas": "A ese esquema de color de iTerm2 le falta {missing}.",
+  "themefile.importedFromIterm2":
+    "Importado de un esquema de color de iTerm2 dibujado para {background}.{read}",
+  "themefile.coloursAreGivenIn": "Sus colores se dan en {spaces} y se leen como sRGB.",
+  "themefile.carriedTransparency": "Con transparencia, que una paleta no tiene: {names}.",
   "themes.dark": "Oscuro",
   "themes.light": "Claro",
   "themes.aStoredTheme": "un tema almacenado",
@@ -7318,7 +7339,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "“{keys}” no es un atajo válido ni una secuencia de atajos válida.",
   "layouts.theTerminalProfileIsNo":
     "El perfil de terminal {profileId} ya no está en terminals.toml, así que {titles} de “{name}” se abren sin su tema ni su fuente. Lo que ejecutan no cambia: el comando, el directorio y el entorno se guardaron con la configuración.",
-  "layouts.and": "{quoted} y {quoted2}",
   "layouts.aControlCharacterWhichA": "un carácter de control, que un editor de línea lee como una tecla",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "un carácter de formato bidireccional, que cambia el orden en que se dibuja el comando",
@@ -7447,6 +7467,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Modo vi del scrollback",
   "scrollback.lineOf": "línea {line} de {total}",
   "scrollback.selectingLines": "seleccionando líneas",
+  "scrollback.selecting": "seleccionando",
   "scrollback.pending": "{pending} pendiente",
   "session.tabsSplitsEachPanesDirectory":
     "Las pestañas, las divisiones, el directorio de cada panel y su salida reciente vuelven al arrancar.",
@@ -7459,6 +7480,21 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Rechazado",
   "severity.error": "Error",
   "severity.warning": "Advertencia",
+  "count.errors": "{n, plural, one {# error} other {# errores}}",
+  "count.warnings": "{n, plural, one {# advertencia} other {# advertencias}}",
+  "count.info": "{n, plural, one {# información} other {# informaciones}}",
+  "count.hints": "{n, plural, one {# sugerencia} other {# sugerencias}}",
+  "count.panes": "{n, plural, one {# panel} other {# paneles}}",
+  "count.commandLines": "{n, plural, one {# línea de comandos} other {# líneas de comandos}}",
+  "count.cells": "{n, plural, one {# celda} other {# celdas}}",
+  "count.servers": "{n, plural, one {# servidor} other {# servidores}}",
+  "count.messages": "{n, plural, one {# mensaje} other {# mensajes}}",
+  "count.characters": "{n, plural, one {# carácter} other {# caracteres}}",
+  "blockStatus.running": "en ejecución",
+  "blockStatus.succeeded": "terminó con éxito",
+  "blockStatus.failed": "falló",
+  "blockStatus.interrupted": "interrumpido",
+  "blockStatus.unknown": "desconocido",
   "steprunner.tervinDidNotSayWhich":
     "Tervin no dijo para qué directorio se decidió este paso. Iníciala de nuevo.",
   "steprunner.theStepsAfterItWere":
@@ -7485,8 +7521,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "sin enviar",
   "steprunner.theSequence": "la secuencia",
   "steprunner.stepOf": "paso {what} de {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "esperando permiso para",
-  "steprunner.finishedAt": "terminó en",
+  "steprunner.underWay.checking": "{name}: comprobando el {where}.",
+  "steprunner.underWay.waiting": "{name}: esperando permiso para el {where}.",
+  "steprunner.underWay.running": "{name}: ejecutando el {where}.",
+  "steprunner.underWay.finished": "{name}: terminó en el {where}.",
+  "steprunner.finished": "terminado",
   "steprunner.itFailed": "falló.",
   "steprunner.itExited": "salió con {exitCode}.",
   "steprunner.itWasInterrupted": "se interrumpió.",
@@ -7522,15 +7561,19 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, con el inspector abierto",
   "store.debugBench": "Banco de depuración",
   "store.diagnosticsInspectorOpen": "Diagnóstico, con el inspector abierto",
-  "store.panesInTabs": "paneles en {tabs} pestañas",
-  "store.broadcast": "Difusión · {total} {panes}",
+  "store.broadcastToPanes": "Difusión · {total, plural, one {# panel} other {# paneles}}",
+  "store.broadcastToTabs":
+    "Difusión · {total, plural, one {# panel} other {# paneles}} en {tabs, plural, one {# pestaña} other {# pestañas}}",
+  "store.broadcastToSome":
+    "Difusión · {reachable} de {total, plural, one {# panel} other {# paneles}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Difusión · {reachable} de {total, plural, one {# panel} other {# paneles}} en {tabs, plural, one {# pestaña} other {# pestañas}}; {why}",
   "store.oneShellHasExited": "una shell ha terminado",
   "store.shellsHaveExited": "{exited} shells han terminado",
   "store.oneHasNoSessionYet": "uno todavía no tiene sesión",
   "store.haveNoSessionYet": "{starting} todavía no tienen sesión",
   "store.oneHasLostItsSupervisor": "uno ha perdido su supervisor",
   "store.haveLostTheirSupervisor": "{lost} han perdido su supervisor",
-  "store.broadcastOf": "Difusión · {reachable} de {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "La difusión está activada: lo que escribas en un panel que cubre va a todos los paneles que cubre a la vez. No hay ninguna gate, y un pegado que confirmes una vez se envía a todos. Los paneles nuevos no se unen; desactívala y actívala de nuevo para incluirlos.",
   "store.broadcastIsHoldingAPane":
@@ -7736,8 +7779,10 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} que inicia",
   "triggers.withheldThisProjectsTervinIs":
     "Retenido: {held}. El .tervin/ de este proyecto está aprobado, y este trigger se leyó de otros archivos que los aprobados, que Tervin carga por sí solo en unos segundos. El patrón ya coincide, lo cual no ejecuta nada.",
-  "triggers.offUntilThisProjectsTervin":
-    "Desactivado hasta que se apruebe{again} el .tervin/ de este proyecto: {held}. El patrón ya coincide, lo cual no ejecuta nada.",
+  "triggers.offUntilApproved":
+    "Desactivado hasta que se apruebe el .tervin/ de este proyecto: {held}. El patrón ya coincide, lo cual no ejecuta nada.",
+  "triggers.offUntilApprovedAgain":
+    "Desactivado hasta que se apruebe de nuevo el .tervin/ de este proyecto: {held}. El patrón ya coincide, lo cual no ejecuta nada.",
   "viewport.linesBelow": "{n, plural, one {# línea} other {# líneas}} más abajo",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7869,7 +7914,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.clarifying": "Aclarando",
   "board.ofCriteriaMet": "{met} de {n} criterios cumplidos",
   "board.openQuestionsOn": "{n, plural, one {# pregunta abierta} other {# preguntas abiertas}} en {spec}",
-  "board.onGithub": "#{number} {entry} en GitHub",
+  "board.issueOpen": "#{number} abierta en GitHub",
+  "board.issueClosed": "#{number} cerrada en GitHub",
   "board.port": "Puerto {port}",
   "board.on": "en {alias}",
   "board.noAgentIsOnThis": "Aquí no hay ningún agente en esta Task; un clic la selecciona.",
@@ -8040,10 +8086,10 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Contiene",
   "branchPull.thisCloneHasNotSeen":
     "Este clon no ha visto {into} en origin, así que no puede decir qué commits.",
-  "branchPull.thatDoesNotHave": "{count} que {into} no tiene",
+  "branchPull.commitsMissingThere": "{n, plural, one {# commit} other {# commits}} que {into} no tiene",
   "branchPull.olderOnesToo": "{n} más antiguos también.",
-  "branchPull.onHereAreNotOn":
-    "{commits} en {from} aquí {n, plural, one {no está} other {no están}} en origin, así que {n, plural, one {no está} other {no están}} en esto.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# commit} other {# commits}} en {from} aquí {n, plural, one {no está} other {no están}} en origin, así que {n, plural, one {no está} other {no están}} en esto.{push}",
   "branchPull.openingThePullRequest": "Abriendo la pull request",
   "branchPull.createPullRequest": "Crear pull request",
   "branchPull.ghDidNotSayWhich": "gh no dijo qué pull request abrió.",
@@ -8068,6 +8114,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "nada nombrado",
   "breaker.blames": "culpa a {blames}",
   "breaker.cites": "cita {cites}",
+  "breaker.undocumented": "sin documentar: {what}",
+  "breaker.acknowledged": "reconocida",
   "breaker.citesNothing": "no cita nada",
   "breaker.verdict": "veredicto {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -8180,12 +8228,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} y {n} más",
   "conflicts.isMarkedResolved": "{path} está marcado como resuelto.",
   "conflicts.writtenStillHasSomethingTo": "Escrito. En {path} todavía queda algo por resolver.",
-  "conflicts.takeAllOf": "Tomar todo de {kind}",
-  "conflicts.deleteItAsDid": "Eliminarlo, como hizo {kind}",
-  "conflicts.takesAllOfFrom": "toma todo {path} de {kind}",
-  "conflicts.deletes": "elimina {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Esto {exists}. Los cambios que le hizo el otro lado, y todo lo resuelto en él hasta ahora, se pierden.",
+  "conflicts.ours.takeAll": "Tomar todo del nuestro",
+  "conflicts.ours.deleteIt": "Eliminarlo, como hizo el nuestro",
+  "conflicts.ours.takesAll":
+    "Esto toma todo {path} del lado nuestro. Los cambios que le hizo el otro lado, y todo lo resuelto en él hasta ahora, se pierden.",
+  "conflicts.theirs.takeAll": "Tomar todo del suyo",
+  "conflicts.theirs.deleteIt": "Eliminarlo, como hizo el suyo",
+  "conflicts.theirs.takesAll":
+    "Esto toma todo {path} del lado suyo. Los cambios que le hizo el otro lado, y todo lo resuelto en él hasta ahora, se pierden.",
+  "conflicts.deletesFile":
+    "Esto elimina {path}. Los cambios que le hizo el otro lado, y todo lo resuelto en él hasta ahora, se pierden.",
   "conflicts.markResolvedAsItIs": "Marcar como resuelto tal como está",
   "conflicts.thisTakesAsItIs": "Esto toma {path} tal como está ahora en el disco.",
   "conflicts.thisFileIsNotText": "Este archivo no es texto, así que se resuelve entero.",
@@ -8207,16 +8259,24 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "En un rebase, “ours” es sobre lo que se vuelven a aplicar los commits y “theirs” es el commit que se vuelve a aplicar.",
   "conflicts.oursIsWhatWasHere": "“Ours” es lo que había aquí y “theirs” es lo que llegó.",
-  "conflicts.continueThe": "Continuar el {word}",
-  "conflicts.gitGoesOnWithThe":
-    "Git continúa el {word} y hace commit de lo resuelto aquí, con el mensaje que preparó.",
   "conflicts.itThenRuns": "Después ejecuta: {runs}",
-  "conflicts.theWentOn": "El {word} continuó.",
-  "conflicts.abortThe": "Anular el {word}",
-  "conflicts.thisPutsBackToBefore":
-    "Esto devuelve {checkout} a como estaba antes del {word}. Se pierden todas las resoluciones",
   "conflicts.andSoIsAnythingUncommitted": ", y también todo lo que no tenga commit en {lost}.",
-  "conflicts.theWasAborted": "El {word} se anuló.",
+  "conflicts.rebase.continue": "Continuar el rebase",
+  "conflicts.rebase.goesOn":
+    "Git continúa el rebase y hace commit de lo resuelto aquí, con el mensaje que preparó.",
+  "conflicts.rebase.wentOn": "El rebase continuó.",
+  "conflicts.rebase.abort": "Anular el rebase",
+  "conflicts.rebase.putsBack":
+    "Esto devuelve {checkout} a como estaba antes del rebase. Se pierden todas las resoluciones",
+  "conflicts.rebase.aborted": "El rebase se anuló.",
+  "conflicts.merge.continue": "Continuar el merge",
+  "conflicts.merge.goesOn":
+    "Git continúa el merge y hace commit de lo resuelto aquí, con el mensaje que preparó.",
+  "conflicts.merge.wentOn": "El merge continuó.",
+  "conflicts.merge.abort": "Anular el merge",
+  "conflicts.merge.putsBack":
+    "Esto devuelve {checkout} a como estaba antes del merge. Se pierden todas las resoluciones",
+  "conflicts.merge.aborted": "El merge se anuló.",
   "conflicts.whatYouTypedForWhich":
     "Lo que escribiste para {path}, que ha cambiado desde entonces. Cópialo para usarlo.",
   "conflicts.conflictsCouldNotBeRead": "No se pudieron leer los conflictos: {problem}",
@@ -8363,6 +8423,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub no informa de ningún hilo de revisión.",
   "pullRequest.noAuthor": "Sin autor",
   "pullRequest.on": "{said} en {t}, {t2}",
+  "pullRequest.thread.resolved": "resuelto",
+  "pullRequest.thread.unresolved": "sin resolver",
+  "pullRequest.thread.outdated": "{state}, obsoleto",
   "pullRequest.moreCommentsWereNotRead": "No se leyeron {commentsUnread} comentarios más.",
   "pullRequest.sendTheThreadOn": "Enviar el hilo de {t}",
   "pullRequest.sendTickedToTheAgent": "Enviar lo marcado al agente",
@@ -8373,6 +8436,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "un commit sin nombre",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# dependiente no está cambiado ni probado} other {# dependientes no están cambiados ni probados}}, de {total} que {m, plural, one {tiene el # símbolo cambiado} other {tienen los # símbolos cambiados}}, según Proofmesh en la instantánea {snapshot} ({commit}).",
+  "reach.unnamed": "sin nombre",
   "reach.askingProofmesh": "Preguntando a Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Comprobar a qué alcanza este cambio (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh no pudo responder: {problem}",
@@ -8475,10 +8539,11 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", no se observó ninguna ejecución de pruebas",
   "verdict.on": "{role} en {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "No se pudo leer su cambio",
-  "verdict.changedSinceTheBase": "{files} cambiados desde la base",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} fuera del directorio de este proyecto, que una aprobación también fusiona",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} sin commit, que una aprobación no fusiona",
+  "verdict.filesChanged": "{n, plural, one {# archivo cambiado} other {# archivos cambiados}} desde la base",
+  "verdict.filesOutside":
+    "{n, plural, one {# archivo} other {# archivos}} fuera del directorio de este proyecto, que una aprobación también fusiona",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# archivo} other {# archivos}} sin commit, que una aprobación no fusiona",
   "verdict.testsReportedInTheOutput2":
     "Pruebas informadas en la salida de {testsCommand}: {passed} superadas, {failed} fallidas",
   "verdict.noTestRunObserved2": "No se observó ninguna ejecución de pruebas",
@@ -8520,6 +8585,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Concilia el lanzamiento incompleto antes de Aprobar y fusionar; falta el registro de su rama o de su worktree.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. Rechazar lo conserva hasta que se archive; Aprobar y fusionar lo elimina junto con su rama cuando la fusión se haya hecho.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: ninguno.",
   "verdict.noWorktreeToDeleteApprove":
     "No hay ningún worktree que eliminar. Aprobar registra el veredicto sin hacer ninguna fusión.",
   "verdict.or": "{approveLabel} o",
@@ -8621,7 +8688,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Compatible donde un runtime lo admite, y no obligatorio en ninguna parte: la gate de permisos propia de Tervin, el plan y los eventos de herramientas no viajan por MCP.",
   "agents.channelRelay": "Relé de canal {level}: {channelRelay}",
-  "agents.servers": "{n} servidores",
   "agents.n1ToolInTheSession": "1 herramienta en la sesión",
   "agents.toolsInTheSession": "{tools} herramientas en la sesión",
   "agents.mcpServersForAcpAgents2": "Los servidores MCP de los agentes ACP se configuran en",
@@ -8637,7 +8703,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Preguntando al host si el control externo está activado…",
   "agents.noSocketIsBoundSo":
     "No hay ningún socket enlazado, así que tervin ctl no tiene a qué conectarse. Los dos verbos de AppleScript siguen respondiendo a los programas que admite la opción de abajo. Desactiva esto para cerrarlos, o desactívalo y vuelve a activarlo para reintentar el socket.",
-  "agents.messages": "{n} mensajes",
   "agents.mostRecent": "El más reciente, {row}",
   "agents.hideMessage": "Ocultar mensaje",
   "agents.showMessage": "Mostrar mensaje",
@@ -8674,6 +8739,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Tamaño · {fontSize}px",
   "appearance.lineHeight": "Altura de línea · {lineHeight}",
   "appearance.dimInactivePanes": "Atenuar los paneles inactivos · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Atenuar los paneles inactivos · desactivado",
   "appearance.panesWithoutTheKeyboardFade":
     "Los paneles sin el teclado se desvanecen hacia el fondo de la terminal, hasta un máximo de {round}% para que la marca de una campana en el borde siga visible.",
   "appearance.scrollbackLines": "Scrollback · {scrollback} líneas",
@@ -8918,6 +8984,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", almacén {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice no ha guardado ninguna política.",
   "reviewvoice.approvedEarlierNotActive": "aprobada antes, no activa",
+  "reviewvoice.active": "activa",
+  "reviewvoice.pending": "pendiente",
   "reviewvoice.anotherRowReadsTheSame":
     "Otra fila se lee igual, así que apruébala con /review-voice:policy, por su id {policyId}.",
   "reviewvoice.approveV": "Aprobar {p} v{version}",
@@ -9078,6 +9146,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "texto en negrita",
   "terminallook.letterSpacingScreenPx": "Espaciado entre letras · {letterSpacing} px de pantalla",
   "terminallook.smallestContrast": "Contraste mínimo · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Contraste mínimo · desactivado",
   "terminallook.spaceBesideTextPx": "Espacio a los lados del texto · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Espacio encima y debajo del texto · {terminalPaddingY} px",
   "terminallook.off": "Desactivado",
@@ -9103,7 +9172,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (cualquier uso)",
   "settings.overTheControlSocket": "{text} (por el socket de control)",
   "settings.theSystemSettingHasNot": "Todavía no se ha leído el ajuste del sistema.",
-  "settings.theSystemIsCurrently": "El sistema está ahora en {system}.",
+  "settings.systemIsLight": "El sistema está ahora en claro.",
+  "settings.systemIsUnreadable": "Ahora no se puede leer el tema del sistema.",
+  "settings.systemIsDark": "El sistema está ahora en oscuro.",
   "settings.drawingWith": "Dibujando con {renderer}.",
   "settings.panesAreDrawingWithA":
     "Los paneles se dibujan con {inUse}. Un panel pasa por sí solo al renderizador DOM cuando se pierde su contexto WebGL.",
@@ -9152,6 +9223,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "docker encontrado: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "No hay nada guardado para este proyecto: un lanzamiento toma el nivel propio de su Task.",
+  "settings.savedTier": "Guardado: {tier}.",
+  "settings.containerProbe": "Contenedor: {note}",
   "settings.couldNotBeReadUntil":
     "No se pudo leer {path}: {reason}. Hasta que se corrija o se quite, un lanzamiento necesita que se elija un nivel en su ventana.",
   "settings.noId": "sin id",
@@ -9189,10 +9262,9 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "No son etiquetas de {repo}, así que se omiten: {labelsLeftOff}.",
   "issuesSheet.cancel": "Cancelar",
   "issuesSheet.sending": "Enviando…",
-  "issuesSheet.issues": "{n} incidencias",
-  "issuesSheet.createOn": "Crear {drafts} en {repo}",
+  "issuesSheet.createIssuesOn": "Crear {n, plural, one {# incidencia} other {# incidencias}} en {repo}",
+  "issuesSheet.labels": "Etiquetas: {labels}",
   "specFiles.specFiles": "archivos de spec",
-  "specFiles.files": "{n} archivos",
   "specFiles.theSpecFilesCouldNot": "No se pudieron leer los archivos de spec: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Este directorio contiene más archivos de spec de los que lista Tervin, así que lo de arriba es una parte.",
@@ -9217,10 +9289,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Guardar {unsaved} respuestas en spec.md",
   "specFiles.theFileAsItIs": "el archivo tal como está en el disco",
   "specFiles.checkTheFileAgain": "Volver a comprobar el archivo",
-  "specFiles.tasks": "{lines} tareas",
-  "specFiles.onTheBoard": "{file}, {imported} en el Board.",
-  "specFiles.lines": "{unreadable} líneas",
-  "specFiles.notImportedItStartsLike": "{file} no importado: empieza como una tarea y no se pudo leer.",
+  "specFiles.tasksOnTheBoard": "{n, plural, one {# tarea} other {# tareas}}, {imported} en el Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# línea no importada: empieza como una tarea y no se pudo} other {# líneas no importadas: empiezan como una tarea y no se pudieron}} leer.",
   "specFiles.filesATaskForEach":
     "Registra una Task por cada línea para la que el Board no tenga ninguna. Una línea marcada no registra nada, y no se inicia nada.",
   "specFiles.importTasksMd": "Importar tasks.md",
@@ -9342,12 +9413,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.ofThemChangedInThe":
     "{changed} de ellas cambiaron en el archivo desde entonces y se dejaron como se importaron.",
   "specs.alreadyTickedInTheFile": "{doneInFile} ya marcadas en el archivo.",
-  "specs.lines": "{notImported} líneas",
-  "specs.notImported": "{did} no importadas.",
-  "specs.lines2": "{ticked} líneas",
-  "specs.tickedInTasksMd": "Se marcaron {ticked} en tasks.md.",
-  "specs.answers": "{saved} respuestas",
-  "specs.savedIntoSpecMd": "Se guardaron {saved} en spec.md.",
+  "specs.linesNotImported": "{n, plural, one {# línea no importada} other {# líneas no importadas}}.",
+  "specs.linesTicked": "{n, plural, one {Se marcó # línea} other {Se marcaron # líneas}} en tasks.md.",
+  "specs.answersSaved":
+    "{n, plural, one {Se guardó # respuesta} other {Se guardaron # respuestas}} en spec.md.",
   "specs.answeredHereAndOpenUntil": "Respondida aquí, y abierta hasta que Guardar la escriba en spec.md.",
   "specs.questionResolved": "Pregunta resuelta.",
   "specs.noReasonWasGiven": "no se dio ningún motivo",
@@ -9388,10 +9457,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "Está en uso el {machine} de los procesadores de esta máquina.",
   "readouts.ofThisMachinesMemoryIs":
     "Está en uso el {machine} de la memoria de esta máquina: activa, cableada y comprimida.",
-  "readouts.ofThatIsTheTervin":
-    "{mine} de ese {machine} son los {counted} que inició Tervin: los paneles de esta ventana y lo que se esté ejecutando en ellos. La ventana propia de Tervin no está entre ellos.",
-  "readouts.ofThatIsTheResident":
-    "{mine} de ese {machine} es la memoria residente de los {counted} que inició Tervin. La memoria residente cuenta una página en cada proceso que la tiene mapeada, así que lo que esos procesos comparten se cuenta más de una vez.",
+  "readouts.shareOfProcessors":
+    "{mine} de ese {machine} {n, plural, one {es el # proceso} other {son los # procesos}} que inició Tervin: los paneles de esta ventana y lo que se esté ejecutando en ellos. La ventana propia de Tervin no está entre ellos.",
+  "readouts.shareOfMemory":
+    "{mine} de ese {machine} es la memoria residente {n, plural, one {del # proceso} other {de los # procesos}} que inició Tervin. La memoria residente cuenta una página en cada proceso que la tiene mapeada, así que lo que esos procesos comparten se cuenta más de una vez.",
   "readouts.nothingTervinStartedIsRunning":
     "No hay nada que haya iniciado Tervin en ejecución, así que nada de esta cifra es de Tervin.",
   "readouts.theContextInspector": "El inspector de contexto",

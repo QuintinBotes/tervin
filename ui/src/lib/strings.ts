@@ -2259,6 +2259,10 @@ export const STRINGS = {
   "debug.dock.scope.capped":
     "read from {n} of {reporting} {n, plural, one {command} other {commands}} that reported one",
   "debug.dock.group.show": "Show the {what}",
+  "debug.dock.group.errors": "{n, plural, one {error} other {errors}}",
+  "debug.dock.group.warnings": "{n, plural, one {warning} other {warnings}}",
+  "debug.dock.group.info": "{n, plural, one {info} other {info}}",
+  "debug.dock.group.hints": "{n, plural, one {hint} other {hints}}",
   "debug.dock.group.hide": "Hide the {what}",
 
   "debug.diagnostic.open":
@@ -2556,6 +2560,13 @@ export const STRINGS = {
   "search.text.left.lines": "{n, plural, one {# line} other {# lines}} over 64 KB",
   "search.text.filtered":
     "Not searched: a file's text says nothing about who wrote it, where or when. {named} {n, plural, one {is} other {are}} set. Clear it to search the files again.",
+  "search.set.project": "project",
+  "search.set.branch": "branch",
+  "search.set.host": "host",
+  "search.set.date": "date",
+  "search.set.status": "status",
+  "search.set.tag": "tag",
+  "search.set.errors": "errors",
 
   // The hand-rolled plural this catalogue exists for, in its original form:
   // `${panes} pane${panes === 1 ? "" : "s"} searched`.
@@ -3856,11 +3867,9 @@ export const STRINGS = {
   "template.newBranch": "The name of the new branch. It must not exist yet.",
   "template.base": "The branch to start from. Empty means the commit that is checked out now.",
   "template.pickFolder": "Choose a folder…",
-  "template.worktree.makes": "Open makes a Git worktree at",
-  "template.worktree.on": "on the new branch",
-  "template.worktree.from": "starting from",
+  "template.worktree.whole":
+    "Open makes a Git worktree at {path} on the new branch {branch}, starting from {base} ({commit}). Tervin never removes it.",
   "template.worktree.head": "the commit that is checked out now",
-  "template.worktree.stays": "Tervin never removes it.",
   "template.worktree.leftUnopened":
     "The worktree at {path} was made and is still there. Nothing was opened in it and no command was run, because its review was closed or the project changed first.",
   "template.worktree.elsewhere":
@@ -5768,8 +5777,8 @@ export const STRINGS = {
   "app.usage": "Usage",
   "app.diagnostics": "Diagnostics",
   "app.settings": "Settings",
-  "app.thisShellEnds": "This shell ends:",
-  "app.theseShellsEnd": "These shells end:",
+  "app.shellsEnd": "{n, plural, one {This shell ends:} other {These shells end:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Cancel",
   "app.closePane": "Close pane",
   "app.replaceTab": "Replace tab",
@@ -5828,9 +5837,8 @@ export const STRINGS = {
     "Tervin cannot undo it. Your answer goes to the audit log, in Settings under Rules.",
   "approvalSheet.workingDirectory": "Working directory",
   "approvalSheet.host": "Host",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Whatever you choose goes to the audit log as your decision, and Settings lists any it could not write. Allowing this allows this exact action and no other: a yes to",
-  "approvalSheet.isNeverAYesTo": "is never a yes to",
+  "approvalSheet.yourDecisionIsLogged":
+    "Whatever you choose goes to the audit log as your decision, and Settings lists any it could not write. Allowing this allows this exact action and no other: a yes to {asked} is never a yes to {other}.",
   "approvalSheet.tervinDidNotWorkThis": "Tervin did not work this out: this request is not a command line.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin could not tell. The line is made of substitutions, so where it points is decided when it runs.",
@@ -5840,7 +5848,6 @@ export const STRINGS = {
 
   // components/BlocksPanel.tsx
   "blocksPanel.running": "Running",
-  "blocksPanel.commands": "{n} commands",
   "blocksPanel.noBlocksMatchThisFilter":
     "No Blocks match this filter. Clear the search box above, or turn off the chips beside it; any one of them can be holding this list empty.",
   "blocksPanel.noBlocksYet": "No Blocks yet.",
@@ -6076,7 +6083,6 @@ export const STRINGS = {
     "↑↓ to move, ↵ to insert. Accepting one types the missing characters at the prompt. No Return is sent with them; your shell’s key bindings apply.",
   "completionMenu.close": "Close",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} commands",
   "completionMenu.wholeLine": "whole line",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules could not read this line: {failed}",
   "completionMenu.aliasExpanded": "Alias expanded",
@@ -6140,14 +6146,18 @@ export const STRINGS = {
     "below records the tabs and panes you are in, and it opens the same way next time.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Nothing open here can be reopened, so there is nothing to save. A pane running an agent is not restartable; its Thread is in History.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} can be saved.",
   "connectionsPanel.launch": "Launch",
   "connectionsPanel.save": "Save",
   "connectionsPanel.cancel": "Cancel",
   "connectionsPanel.commandFor": "Command for {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "A command saved here is typed onto that pane's prompt when the arrangement opens, with the cursor after it. Tervin does not send it.",
-  "connectionsPanel.in": "{p} in {t}",
+  "connectionsPanel.runsCommands": "runs {commands}",
+  "connectionsPanel.typesCommands": "types {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# pane} other {# panes}} in {tabs, plural, one {# tab} other {# tabs}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "{panes, plural, one {# pane} other {# panes}} in {tabs, plural, one {# tab} other {# tabs}} can be saved.",
   "connectionsPanel.runs": "Runs: {preview}",
   "connectionsPanel.startsIn": "Starts in",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -6195,8 +6205,8 @@ export const STRINGS = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin could not find out which endpoints are running, so nothing can be asked yet.",
   "describeCommand.lookAgain": "Look again",
-  "describeCommand.noModelEndpointIsAnswering":
-    "No model endpoint is answering, so there is nothing to ask and nothing is sent. Start a local server such as LM Studio or Ollama, or add an endpoint in Settings, Agents:",
+  "describeCommand.noEndpointOpenSettings":
+    "No model endpoint is answering, so there is nothing to ask and nothing is sent. Start a local server such as LM Studio or Ollama, or add an endpoint in Settings, Agents: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Settings in the command palette",
   "describeCommand.answeredBy": "Answered by",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -6326,6 +6336,7 @@ export const STRINGS = {
   "launchModal.selectABaseBranch": "Select a base branch",
   "launchModal.localBranches": "Local branches",
   "launchModal.branch": "Branch",
+  "launchModal.branchLine": "Branch: {branch}",
   "launchModal.whereItRuns": "Where it runs",
   "launchModal.thisMachine2": "This machine",
   "launchModal.hostsInYourSshConfig": "Hosts in your ssh config",
@@ -6433,8 +6444,9 @@ export const STRINGS = {
   "notebook.committedToTheRepositoryHolding":
     ", committed to the repository, holding prose and command cells that run one at a time.",
   "notebook.commands": "{n, plural, one {# command} other {# commands}}",
-  "notebook.runs": "{n, plural, one {# run} other {# runs}}",
-  "notebook.recorded": "recorded",
+  "notebook.runsInList": "{n, plural, one {# run} other {# runs}} recorded",
+  "notebook.runsDropped":
+    "{n, plural, one {# older run reference was} other {# older run references were}} dropped: a notebook keeps the most recent few per cell. The Blocks themselves are still in the history.",
   "notebook.discoveryStoppedAtItsCap":
     "Discovery stopped at its cap, so this is part of what is in there rather than all of it.",
   "notebook.newNotebookName": "New notebook name",
@@ -6444,10 +6456,6 @@ export const STRINGS = {
   "notebook.hasNotFinishedTervinFollows": "“{name}” has not finished. Tervin follows one sequence at a time.",
   "notebook.theFocusedPaneHasNo":
     "The focused pane has no shell running, so there is nothing to submit a command to.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# older run reference was} other {# older run references were}}",
-  "notebook.droppedANotebookKeepsThe":
-    "dropped: a notebook keeps the most recent few per cell. The Blocks themselves are still in the history.",
   "notebook.line": "Line {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "This notebook is empty.",
   "notebook.edit": "Edit",
@@ -6495,7 +6503,8 @@ export const STRINGS = {
   "paneTree.resizePanes": "Resize panes",
 
   // components/PartnerSheet.tsx
-  "partnerSheet.reported": "{command}: reported {passed}",
+  "partnerSheet.reportedPassed": "{command}: reported passed",
+  "partnerSheet.reportedFailed": "{command}: reported failed",
 
   // components/PasteHistory.tsx
   "pasteHistory.thereIsNoPaneTo": "There is no pane to paste into.",
@@ -6556,6 +6565,9 @@ export const STRINGS = {
   "projectInstructions.from": "from {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin already has this name",
   "projectInstructions.ignoredIsPresent": "ignored, {beside} is present",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "read",
+  "projectInstructions.ignored": "ignored",
   "projectInstructions.readAfterWorkspaceTrust": "read after workspace trust",
   "projectInstructions.inForce": "in force",
   "projectInstructions.afterTrust": "after trust",
@@ -6594,6 +6606,7 @@ export const STRINGS = {
   "promptHistory.noMatches": "No matches",
   "promptHistory.nothingRecordedYet": "Nothing recorded yet",
   "promptHistory.results": "{n, plural, one {# result} other {# results}}",
+  "promptHistory.you": "you",
   "promptHistory.searchWhatYouAskedAnd": "Search what you asked, and what agents answered",
   "promptHistory.searchPrompts": "Search prompts",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6630,8 +6643,8 @@ export const STRINGS = {
   "savedCommands.searchSavedCommands": "Search saved commands",
   "savedCommands.searchSavedCommands2": "Search saved commands",
   "savedCommands.nothingSavedMatches": "Nothing saved matches “{query}”.",
-  "savedCommands.nothingSavedYet": "Nothing saved yet.",
-  "savedCommands.belowWritesOneWithThe": "below writes one, with the parts that change named:",
+  "savedCommands.nothingYetSaveOne":
+    "Nothing saved yet. {control} below writes one, with the parts that change named: {example}.",
   "savedCommands.toFill": "{n} to fill",
   "savedCommands.forgetThisCommand": "Forget this command",
   "savedCommands.forget": "Forget",
@@ -6654,9 +6667,9 @@ export const STRINGS = {
   "savedCommands.save": "Save",
 
   // components/SavedPrompts.tsx
-  "savedPrompts.noPromptIsKeptYet": "No prompt is kept yet.",
+  "savedPrompts.nothingYetKeepOne":
+    "No prompt is kept yet. {control} below writes one, with the parts that change named: {example}.",
   "savedPrompts.keepAPrompt": "Keep a prompt",
-  "savedPrompts.belowWritesOneWithThe": "below writes one, with the parts that change named:",
 
   // components/SearchOverlay.tsx
   "searchOverlay.n1LongCommand": "1 long command",
@@ -6733,6 +6746,7 @@ export const STRINGS = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} is running in this pane. This opens Tervin's record of it, “{title}”.",
   "terminalPane.noBranch": "no branch",
+  "terminalPane.mode": "Mode: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Reading input it does not echo: screen not saved, broadcast held, paste not kept",
   "terminalPane.searchScrollback": "Search scrollback",
@@ -6842,8 +6856,8 @@ export const STRINGS = {
   "themeEditor.swatch": "{key} swatch",
 
   // components/ThreadPanel.tsx
-  "threadPanel.noThreadOpenDescribeA":
-    "No Thread open. Describe a task in the composer below and send it with",
+  "threadPanel.noThreadOpenSendOne":
+    "No Thread open. Describe a task in the composer below and send it with {control}.",
   "threadPanel.theSendButton": "the Send button",
   "threadPanel.nothingHasHappenedOnThis": "Nothing has happened on this Thread yet.",
   "threadPanel.typesThisAtTheFocused":
@@ -6956,7 +6970,6 @@ export const STRINGS = {
   "universalSearch.pastDay": "Past day",
   "universalSearch.pastWeek": "Past week",
   "universalSearch.pastMonth": "Past month",
-  "universalSearch.and": "{controls} and {last}",
   "universalSearch.theFiltersCouldNotBe":
     "The {named} {n, plural, one {filter} other {filters}} could not be built: {reasons} {n, plural, one {It is} other {They are}} missing here because a read failed, not because there is nothing to choose from.",
   "universalSearch.blocks": "Blocks",
@@ -6998,7 +7011,6 @@ export const STRINGS = {
   "universalSearch.soFar": "{counted} so far",
   "universalSearch.theMostAskedFor": "{counted} · the most asked for",
   "universalSearch.aPaneThatHasClosed": "a pane that has closed",
-  "universalSearch.and2": "{set} and {last}",
   "universalSearch.open": "open",
 
   // components/WebPage.tsx
@@ -7238,8 +7250,12 @@ export const STRINGS = {
   "graph.waiting": "Waiting",
   "graph.noPackagesOnThisMap": "No packages on this map",
   "graph.noAgentsRunning": "No agents running",
-  "graph.threads": "Threads",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} recorded handoffs",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# package} other {# packages}}, {dependencies, plural, one {# dependency} other {# dependencies}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} other {# Threads}}, {handoffs, plural, one {# recorded handoff} other {# recorded handoffs}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# role} other {# roles}}, {handoffs, plural, one {# recorded handoff} other {# recorded handoffs}}",
 
   // design/tervin/History.tsx
   "history.history": "History",
@@ -7498,6 +7514,7 @@ export const STRINGS = {
 
   // design/tervin/Timeline.tsx
   "timeline.approvalRequested": "approval requested",
+  "timeline.completed": "completed",
   "timeline.at": "{kind} at {at}",
   "timeline.playhead": "Playhead",
   "timeline.pause": "Pause",
@@ -7533,6 +7550,10 @@ export const STRINGS = {
   "themefile.thatFileGivesWithoutA":
     "That file gives {slot} without a red, green and blue component between 0 and 1.",
   "themefile.thatIterm2ColourSchemeHas": "That iTerm2 colour scheme has no {missing}.",
+  "themefile.importedFromIterm2":
+    "Imported from an iTerm2 colour scheme drawn for {background}.{read}",
+  "themefile.coloursAreGivenIn": "Its colours are given in {spaces} and read as sRGB.",
+  "themefile.carriedTransparency": "{names} carried transparency, which a palette has none of.",
 
   // design/themes.ts
   "themes.dark": "Dark",
@@ -7858,7 +7879,6 @@ export const STRINGS = {
   // lib/layouts.ts
   "layouts.theTerminalProfileIsNo":
     "The terminal profile {profileId} is no longer in terminals.toml, so {titles} in “{name}” open without its theme and font. What they run is unaffected: the command, directory and environment were saved with the configuration.",
-  "layouts.and": "{quoted} and {quoted2}",
   "layouts.aControlCharacterWhichA": "a control character, which a line editor reads as a key",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "a bidirectional formatting character, which changes the order the command is drawn in",
@@ -7999,6 +8019,7 @@ export const STRINGS = {
   "scrollback.scrollbackViMode": "Scrollback vi-mode",
   "scrollback.lineOf": "line {line} of {total}",
   "scrollback.selectingLines": "selecting lines",
+  "scrollback.selecting": "selecting",
   "scrollback.pending": "{pending} pending",
 
   // lib/session.ts
@@ -8015,6 +8036,21 @@ export const STRINGS = {
   "severity.refused": "Refused",
   "severity.error": "Error",
   "severity.warning": "Warning",
+  "count.errors": "{n, plural, one {# error} other {# errors}}",
+  "count.warnings": "{n, plural, one {# warning} other {# warnings}}",
+  "count.info": "{n, plural, one {# info} other {# info}}",
+  "count.hints": "{n, plural, one {# hint} other {# hints}}",
+  "count.panes": "{n, plural, one {# pane} other {# panes}}",
+  "count.commandLines": "{n, plural, one {# command line} other {# command lines}}",
+  "count.cells": "{n, plural, one {# cell} other {# cells}}",
+  "count.servers": "{n, plural, one {# server} other {# servers}}",
+  "count.messages": "{n, plural, one {# message} other {# messages}}",
+  "count.characters": "{n, plural, one {# character} other {# characters}}",
+  "blockStatus.running": "running",
+  "blockStatus.succeeded": "succeeded",
+  "blockStatus.failed": "failed",
+  "blockStatus.interrupted": "interrupted",
+  "blockStatus.unknown": "unknown",
 
   // lib/steprunner.ts
   "steprunner.tervinDidNotSayWhich":
@@ -8043,8 +8079,11 @@ export const STRINGS = {
   "steprunner.notSubmitted": "not submitted",
   "steprunner.theSequence": "the sequence",
   "steprunner.stepOf": "step {what} of {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "waiting for permission for",
-  "steprunner.finishedAt": "finished at",
+  "steprunner.underWay.checking": "{name}: checking {where}.",
+  "steprunner.underWay.waiting": "{name}: waiting for permission for {where}.",
+  "steprunner.underWay.running": "{name}: running {where}.",
+  "steprunner.underWay.finished": "{name}: finished at {where}.",
+  "steprunner.finished": "finished",
   "steprunner.itFailed": "it failed.",
   "steprunner.itExited": "it exited {exitCode}.",
   "steprunner.itWasInterrupted": "it was interrupted.",
@@ -8082,15 +8121,19 @@ export const STRINGS = {
   "store.reviewInspectorOpen": "Review, inspector open",
   "store.debugBench": "Debug Bench",
   "store.diagnosticsInspectorOpen": "Diagnostics, inspector open",
-  "store.panesInTabs": "panes in {tabs} tabs",
-  "store.broadcast": "Broadcast · {total} {panes}",
+  "store.broadcastToPanes": "Broadcast · {total, plural, one {# pane} other {# panes}}",
+  "store.broadcastToTabs":
+    "Broadcast · {total, plural, one {# pane} other {# panes}} in {tabs, plural, one {# tab} other {# tabs}}",
+  "store.broadcastToSome":
+    "Broadcast · {reachable} of {total, plural, one {# pane} other {# panes}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Broadcast · {reachable} of {total, plural, one {# pane} other {# panes}} in {tabs, plural, one {# tab} other {# tabs}}; {why}",
   "store.oneShellHasExited": "one shell has exited",
   "store.shellsHaveExited": "{exited} shells have exited",
   "store.oneHasNoSessionYet": "one has no session yet",
   "store.haveNoSessionYet": "{starting} have no session yet",
   "store.oneHasLostItsSupervisor": "one has lost its supervisor",
   "store.haveLostTheirSupervisor": "{lost} have lost their supervisor",
-  "store.broadcastOf": "Broadcast · {reachable} of {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "Broadcast is on: what you type in a pane it covers goes to every pane it covers at once. Nothing gates it, and a paste you confirm once is sent to all of them. New panes do not join; switch it off and on again to include them.",
   "store.broadcastIsHoldingAPane":
@@ -8300,8 +8343,10 @@ export const STRINGS = {
   "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} it starts",
   "triggers.withheldThisProjectsTervinIs":
     "Withheld: {held}. This project's .tervin/ is approved, and this trigger was read from other files than the approved ones, which Tervin loads by itself within a few seconds. The pattern is matching now, which runs nothing.",
-  "triggers.offUntilThisProjectsTervin":
-    "Off until this project's .tervin/ is approved{again}: {held}. The pattern is matching now, which runs nothing.",
+  "triggers.offUntilApproved":
+    "Off until this project's .tervin/ is approved: {held}. The pattern is matching now, which runs nothing.",
+  "triggers.offUntilApprovedAgain":
+    "Off until this project's .tervin/ is approved again: {held}. The pattern is matching now, which runs nothing.",
 
   // lib/viewport.ts
   "viewport.linesBelow": "{n, plural, one {# line} other {# lines}} below",
@@ -8453,7 +8498,8 @@ export const STRINGS = {
   "board.clarifying": "Clarifying",
   "board.ofCriteriaMet": "{met} of {n} criteria met",
   "board.openQuestionsOn": "{n, plural, one {# open question} other {# open questions}} on {spec}",
-  "board.onGithub": "#{number} {entry} on GitHub",
+  "board.issueOpen": "#{number} open on GitHub",
+  "board.issueClosed": "#{number} closed on GitHub",
   "board.port": "Port {port}",
   "board.on": "on {alias}",
   "board.noAgentIsOnThis": "No agent is on this Task here; a click selects it.",
@@ -8650,10 +8696,11 @@ export const STRINGS = {
   "branchPull.holds": "Holds",
   "branchPull.thisCloneHasNotSeen":
     "This clone has not seen {into} on origin, so it cannot say which commits.",
-  "branchPull.thatDoesNotHave": "{count} that {into} does not have",
+  "branchPull.commitsMissingThere":
+    "{n, plural, one {# commit} other {# commits}} that {into} does not have",
   "branchPull.olderOnesToo": "{n} older ones too.",
-  "branchPull.onHereAreNotOn":
-    "{commits} on {from} here {n, plural, one {is} other {are}} not on origin, so {n, plural, one {it is} other {they are}} not in this.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# commit} other {# commits}} on {from} here {n, plural, one {is} other {are}} not on origin, so {n, plural, one {it is} other {they are}} not in this.{push}",
   "branchPull.openingThePullRequest": "Opening the pull request",
   "branchPull.createPullRequest": "Create pull request",
   "branchPull.ghDidNotSayWhich": "gh did not say which pull request it opened.",
@@ -8680,6 +8727,8 @@ export const STRINGS = {
   "breaker.nothingNamed": "nothing named",
   "breaker.blames": "blames {blames}",
   "breaker.cites": "cites {cites}",
+  "breaker.undocumented": "undocumented: {what}",
+  "breaker.acknowledged": "acknowledged",
   "breaker.citesNothing": "cites nothing",
   "breaker.verdict": "verdict {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -8795,12 +8844,16 @@ export const STRINGS = {
   "conflicts.andMore": "{list} and {n} more",
   "conflicts.isMarkedResolved": "{path} is marked resolved.",
   "conflicts.writtenStillHasSomethingTo": "Written. {path} still has something to settle.",
-  "conflicts.takeAllOf": "Take all of {kind}",
-  "conflicts.deleteItAsDid": "Delete it, as {kind} did",
-  "conflicts.takesAllOfFrom": "takes all of {path} from {kind}",
-  "conflicts.deletes": "deletes {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "This {exists}. The other side's changes to it, and anything resolved in it so far, are lost.",
+  "conflicts.ours.takeAll": "Take all of ours",
+  "conflicts.ours.deleteIt": "Delete it, as ours did",
+  "conflicts.ours.takesAll":
+    "This takes all of {path} from ours. The other side's changes to it, and anything resolved in it so far, are lost.",
+  "conflicts.theirs.takeAll": "Take all of theirs",
+  "conflicts.theirs.deleteIt": "Delete it, as theirs did",
+  "conflicts.theirs.takesAll":
+    "This takes all of {path} from theirs. The other side's changes to it, and anything resolved in it so far, are lost.",
+  "conflicts.deletesFile":
+    "This deletes {path}. The other side's changes to it, and anything resolved in it so far, are lost.",
   "conflicts.markResolvedAsItIs": "Mark resolved as it is",
   "conflicts.thisTakesAsItIs": "This takes {path} as it is on disk now.",
   "conflicts.thisFileIsNotText": "This file is not text, so it is settled whole.",
@@ -8823,16 +8876,24 @@ export const STRINGS = {
   "conflicts.inARebaseOursIs":
     "In a rebase, ours is what the commits are replayed onto and theirs is the commit being replayed.",
   "conflicts.oursIsWhatWasHere": "Ours is what was here, and theirs is what came in.",
-  "conflicts.continueThe": "Continue the {word}",
-  "conflicts.gitGoesOnWithThe":
-    "Git goes on with the {word} and commits what is resolved here, with the message it prepared.",
   "conflicts.itThenRuns": "It then runs: {runs}",
-  "conflicts.theWentOn": "The {word} went on.",
-  "conflicts.abortThe": "Abort the {word}",
-  "conflicts.thisPutsBackToBefore":
-    "This puts {checkout} back to before the {word}. Every resolution is lost",
   "conflicts.andSoIsAnythingUncommitted": ", and so is anything uncommitted in {lost}.",
-  "conflicts.theWasAborted": "The {word} was aborted.",
+  "conflicts.rebase.continue": "Continue the rebase",
+  "conflicts.rebase.goesOn":
+    "Git goes on with the rebase and commits what is resolved here, with the message it prepared.",
+  "conflicts.rebase.wentOn": "The rebase went on.",
+  "conflicts.rebase.abort": "Abort the rebase",
+  "conflicts.rebase.putsBack":
+    "This puts {checkout} back to before the rebase. Every resolution is lost",
+  "conflicts.rebase.aborted": "The rebase was aborted.",
+  "conflicts.merge.continue": "Continue the merge",
+  "conflicts.merge.goesOn":
+    "Git goes on with the merge and commits what is resolved here, with the message it prepared.",
+  "conflicts.merge.wentOn": "The merge went on.",
+  "conflicts.merge.abort": "Abort the merge",
+  "conflicts.merge.putsBack":
+    "This puts {checkout} back to before the merge. Every resolution is lost",
+  "conflicts.merge.aborted": "The merge was aborted.",
   "conflicts.whatYouTypedForWhich": "What you typed for {path}, which has changed since. Copy it to use it.",
   "conflicts.conflictsCouldNotBeRead": "Conflicts could not be read: {problem}",
   "conflicts.readingConflicts": "Reading conflicts.",
@@ -8978,6 +9039,9 @@ export const STRINGS = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub reports no review threads.",
   "pullRequest.noAuthor": "No author",
   "pullRequest.on": "{said} on {t}, {t2}",
+  "pullRequest.thread.resolved": "resolved",
+  "pullRequest.thread.unresolved": "unresolved",
+  "pullRequest.thread.outdated": "{state}, outdated",
   "pullRequest.moreCommentsWereNotRead": "{commentsUnread} more comments were not read.",
   "pullRequest.sendTheThreadOn": "Send the thread on {t}",
   "pullRequest.sendTickedToTheAgent": "Send ticked to the agent",
@@ -8990,6 +9054,7 @@ export const STRINGS = {
   "reach.anUnnamedCommit": "an unnamed commit",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# dependent is} other {# dependents are}} neither changed nor tested, of {total} that {m, plural, one {the # changed symbol has} other {the # changed symbols have}}, per Proofmesh at snapshot {snapshot} ({commit}).",
+  "reach.unnamed": "unnamed",
   "reach.askingProofmesh": "Asking Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Check what this change reaches (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh could not answer: {problem}",
@@ -9094,10 +9159,11 @@ export const STRINGS = {
   "verdict.noTestRunObserved": ", no test run observed",
   "verdict.on": "{role} on {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Its change could not be read",
-  "verdict.changedSinceTheBase": "{files} changed since the base",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} outside this project's directory, which an approval merges too",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} not committed, which an approval does not merge",
+  "verdict.filesChanged": "{n, plural, one {# file} other {# files}} changed since the base",
+  "verdict.filesOutside":
+    "{n, plural, one {# file} other {# files}} outside this project's directory, which an approval merges too",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# file} other {# files}} not committed, which an approval does not merge",
   "verdict.testsReportedInTheOutput2":
     "Tests reported in the output of {testsCommand}: {passed} passed, {failed} failed",
   "verdict.noTestRunObserved2": "No test run observed",
@@ -9134,6 +9200,8 @@ export const STRINGS = {
     "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. Reject keeps it until archived; Approve and merge deletes it and its branch after the merge lands.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: none.",
   "verdict.noWorktreeToDeleteApprove":
     "No worktree to delete. Approve records the verdict without performing a merge.",
   "verdict.or": "{approveLabel} or",
@@ -9243,7 +9311,6 @@ export const STRINGS = {
   "agents.supportedWhereARuntimeSupports":
     "Supported where a runtime supports it, and required nowhere: Tervin's own permission gate, plan and tool events do not travel over MCP.",
   "agents.channelRelay": "Channel relay {level}: {channelRelay}",
-  "agents.servers": "{n} servers",
   "agents.n1ToolInTheSession": "1 tool in the session",
   "agents.toolsInTheSession": "{tools} tools in the session",
   "agents.mcpServersForAcpAgents2": "MCP servers for ACP agents are configured in",
@@ -9259,7 +9326,6 @@ export const STRINGS = {
   "agents.askingTheHostWhetherExternal": "Asking the host whether external control is on…",
   "agents.noSocketIsBoundSo":
     "No socket is bound, so tervin ctl has nothing to connect to. The two AppleScript verbs still answer the programs the choice below admits. Switch this off to close them, or off and on again to retry the socket.",
-  "agents.messages": "{n} messages",
   "agents.mostRecent": "Most recent, {row}",
   "agents.hideMessage": "Hide message",
   "agents.showMessage": "Show message",
@@ -9298,6 +9364,7 @@ export const STRINGS = {
   "appearance.sizePx": "Size · {fontSize}px",
   "appearance.lineHeight": "Line height · {lineHeight}",
   "appearance.dimInactivePanes": "Dim inactive panes · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Dim inactive panes · off",
   "appearance.panesWithoutTheKeyboardFade":
     "Panes without the keyboard fade toward the terminal background, stopping at {round}% so a bell's mark on the border stays visible.",
   "appearance.scrollbackLines": "Scrollback · {scrollback} lines",
@@ -9560,6 +9627,8 @@ export const STRINGS = {
   "reviewvoice.store": ", store {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice has stored no policy.",
   "reviewvoice.approvedEarlierNotActive": "approved earlier, not active",
+  "reviewvoice.active": "active",
+  "reviewvoice.pending": "pending",
   "reviewvoice.anotherRowReadsTheSame":
     "Another row reads the same, so approve it with /review-voice:policy, by its id {policyId}.",
   "reviewvoice.approveV": "Approve {p} v{version}",
@@ -9735,6 +9804,7 @@ export const STRINGS = {
   "terminallook.boldText": "bold text",
   "terminallook.letterSpacingScreenPx": "Letter spacing · {letterSpacing} screen px",
   "terminallook.smallestContrast": "Smallest contrast · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Smallest contrast · off",
   "terminallook.spaceBesideTextPx": "Space beside text · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Space above and below text · {terminalPaddingY} px",
   "terminallook.off": "Off",
@@ -9764,7 +9834,9 @@ export const STRINGS = {
   "settings.anyUse": "{text} (any use)",
   "settings.overTheControlSocket": "{text} (over the control socket)",
   "settings.theSystemSettingHasNot": "The system setting has not been read yet.",
-  "settings.theSystemIsCurrently": "The system is currently {system}.",
+  "settings.systemIsLight": "The system is currently light.",
+  "settings.systemIsUnreadable": "The system is currently unreadable.",
+  "settings.systemIsDark": "The system is currently dark.",
   "settings.drawingWith": "Drawing with {renderer}.",
   "settings.panesAreDrawingWithA":
     "Panes are drawing with {inUse}. A pane falls to the DOM renderer on its own when its WebGL context is lost.",
@@ -9813,6 +9885,8 @@ export const STRINGS = {
   "settings.dockerFound": "docker found: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Nothing saved for this project: a launch takes its Task's own tier.",
+  "settings.savedTier": "Saved: {tier}.",
+  "settings.containerProbe": "Container: {note}",
   "settings.couldNotBeReadUntil":
     "{path} could not be read: {reason}. Until it is fixed or removed, a launch needs a tier chosen in its modal.",
   "settings.noId": "no id",
@@ -9851,12 +9925,11 @@ export const STRINGS = {
   "issuesSheet.notLabelsOnSoLeft": "Not labels on {repo}, so left off: {labelsLeftOff}.",
   "issuesSheet.cancel": "Cancel",
   "issuesSheet.sending": "Sending…",
-  "issuesSheet.issues": "{n} issues",
-  "issuesSheet.createOn": "Create {drafts} on {repo}",
+  "issuesSheet.createIssuesOn": "Create {n, plural, one {# issue} other {# issues}} on {repo}",
+  "issuesSheet.labels": "Labels: {labels}",
 
   // surfaces/specs/SpecFiles.tsx
   "specFiles.specFiles": "spec files",
-  "specFiles.files": "{n} files",
   "specFiles.theSpecFilesCouldNot": "The spec files could not be read: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "This directory holds more spec files than Tervin lists, so what is above is part of it.",
@@ -9881,10 +9954,10 @@ export const STRINGS = {
   "specFiles.saveAnswersToSpecMd": "Save {unsaved} answers to spec.md",
   "specFiles.theFileAsItIs": "the file as it is on disk",
   "specFiles.checkTheFileAgain": "Check the file again",
-  "specFiles.tasks": "{lines} tasks",
-  "specFiles.onTheBoard": "{file}, {imported} on the Board.",
-  "specFiles.lines": "{unreadable} lines",
-  "specFiles.notImportedItStartsLike": "{file} not imported: it starts like a task and could not be read.",
+  "specFiles.tasksOnTheBoard":
+    "{n, plural, one {# task} other {# tasks}}, {imported} on the Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# line not imported: it starts like a task} other {# lines not imported: they start like a task}} and could not be read.",
   "specFiles.filesATaskForEach":
     "Files a Task for each line the Board holds none for. A ticked line files nothing, and nothing is started.",
   "specFiles.importTasksMd": "Import tasks.md",
@@ -10006,12 +10079,9 @@ export const STRINGS = {
   "specs.alreadyOnTheBoard": "{already} already on the Board.",
   "specs.ofThemChangedInThe": "{changed} of them changed in the file since, and left as imported.",
   "specs.alreadyTickedInTheFile": "{doneInFile} already ticked in the file.",
-  "specs.lines": "{notImported} lines",
-  "specs.notImported": "{did} not imported.",
-  "specs.lines2": "{ticked} lines",
-  "specs.tickedInTasksMd": "Ticked {ticked} in tasks.md.",
-  "specs.answers": "{saved} answers",
-  "specs.savedIntoSpecMd": "Saved {saved} into spec.md.",
+  "specs.linesNotImported": "{n, plural, one {# line} other {# lines}} not imported.",
+  "specs.linesTicked": "Ticked {n, plural, one {# line} other {# lines}} in tasks.md.",
+  "specs.answersSaved": "Saved {n, plural, one {# answer} other {# answers}} into spec.md.",
   "specs.answeredHereAndOpenUntil": "Answered here, and open until Save writes it into spec.md.",
   "specs.questionResolved": "Question resolved.",
   "specs.noReasonWasGiven": "no reason was given",
@@ -10059,10 +10129,10 @@ export const STRINGS = {
   "readouts.ofThisMachinesProcessorsAre": "{machine} of this machine's processors are in use.",
   "readouts.ofThisMachinesMemoryIs":
     "{machine} of this machine's memory is in use: active, wired and compressed.",
-  "readouts.ofThatIsTheTervin":
-    "{mine} of that {machine} is the {counted} Tervin started: this window's panes and whatever is running in them. Tervin's own window is not among them.",
-  "readouts.ofThatIsTheResident":
-    "{mine} of that {machine} is the resident memory of the {counted} Tervin started. Resident memory counts a page in every process that has it mapped, so what those processes share is counted more than once.",
+  "readouts.shareOfProcessors":
+    "{mine} of that {machine} is the {n, plural, one {# process} other {# processes}} Tervin started: this window's panes and whatever is running in them. Tervin's own window is not among them.",
+  "readouts.shareOfMemory":
+    "{mine} of that {machine} is the resident memory of the {n, plural, one {# process} other {# processes}} Tervin started. Resident memory counts a page in every process that has it mapped, so what those processes share is counted more than once.",
   "readouts.nothingTervinStartedIsRunning":
     "Nothing Tervin started is running, so none of this figure is Tervin's.",
   "readouts.theContextInspector": "The context inspector",
@@ -10908,6 +10978,11 @@ export function t(key: StringKey, vars: Vars = {}): string {
     originals.set(said, fill(STRINGS[key], vars, ENGLISH));
   }
   return said;
+}
+
+/** "a, b and c" in the language in force. British for English, which writes no comma before "and". */
+export function listed(items: readonly string[]): string {
+  return new Intl.ListFormat(inForce?.tag ?? "en-GB").format(items);
 }
 
 /** The states a program can report through OSC 7501. */

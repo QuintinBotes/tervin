@@ -17,6 +17,7 @@ import type { LaunchConfiguration } from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { withNodes } from "../lib/withnodes";
 import {
   answered,
   asksFirst,
@@ -135,11 +136,12 @@ export const startingValues = (fields: TemplateFields): Record<string, string> =
 export function WorktreeNote({ place }: { place: api.WorktreePlace }) {
   return (
     <p className="m-0 text-xs" data-testid="template-worktree">
-      {t("template.worktree.makes")} <Literal text={place.path} /> {t("template.worktree.on")}{" "}
-      <Literal text={place.branch} />, {t("template.worktree.from")}{" "}
-      {place.base === null ? t("template.worktree.head") : <Literal text={place.base} />} (
-      <Literal text={place.commit.slice(0, 10)} />).{" "}
-      {t("template.worktree.stays")}
+      {withNodes(t("template.worktree.whole"), {
+        "{path}": <Literal text={place.path} />,
+        "{branch}": <Literal text={place.branch} />,
+        "{base}": place.base === null ? t("template.worktree.head") : <Literal text={place.base} />,
+        "{commit}": <Literal text={place.commit.slice(0, 10)} />,
+      })}
     </p>
   );
 }

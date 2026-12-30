@@ -558,7 +558,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
         <span className="text-xs font-medium text-muted-foreground">{t("completionMenu.tervinRules")}</span>
         {parse && (
           <span className="min-w-0 flex-1 text-xs text-muted-foreground tabular-nums" data-testid="inspector-count">
-            {parse.commands.length === 1 ? "1 command" : t("completionMenu.commands", { n: parse.commands.length })}
+            {t("store.commands", { n: parse.commands.length })}
           </span>
         )}
         {parse && (parse.commands.length > 1 || (parse.commands[0]?.risk.level ?? "low") !== parse.line.level) && (

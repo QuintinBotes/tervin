@@ -51,7 +51,7 @@ import {
   type SnapshotSource,
 } from "./session";
 import { templateFields, type TemplateFields } from "./templates";
-import { t } from "./strings";
+import { listed, t } from "./strings";
 
 /**
  * The prefix every launch configuration's workspace id carries.
@@ -298,9 +298,7 @@ export function toTabs(
 
 /** "a", "a and b", "a, b and c" — panes named in a sentence rather than a list. */
 function listSentence(names: string[]): string {
-  const quoted = names.map((name) => `“${name}”`);
-  if (quoted.length <= 1) return quoted[0] ?? "";
-  return t("layouts.and", { quoted: quoted.slice(0, -1).join(", "), quoted2: quoted[quoted.length - 1] ?? "" });
+  return listed(names.map((name) => `“${name}”`));
 }
 
 // ---------------------------------------------------------------- committed layouts (US10)
@@ -501,7 +499,7 @@ function commandRefusal(command: string): ReviewText | null {
     if (refused && !named.has(code)) named.set(code, `${code}, ${refused[1]}`);
   }
   if (named.size === 0) return null;
-  return [t("layouts.notTypedItHoldsThe", { named: [...named.values()].join("; and ") })];
+  return [t("layouts.notTypedItHoldsThe", { named: [...named.values()].join(`${t("layouts.andAnother")} `) })];
 }
 
 /** A label the file wrote, quoted in a sentence. */
@@ -665,7 +663,7 @@ export function fromCommitted(
     if (missing.length > 0) {
       notes.push([
         ...tabAt(index, title),
-        " names ",
+        ` ${t("layouts.names")} `,
         ...missing.flatMap((id, i) => [...(i > 0 ? [", "] : []), ...label(id)]),
         t("layouts.whichThisLayoutDoesNot", { notOpened: notOpened() }),
       ]);

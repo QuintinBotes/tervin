@@ -2012,6 +2012,10 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "διαβάστηκαν από {n} από {reporting} {n, plural, one {εντολή} other {εντολές}} που ανέφεραν",
   "debug.dock.group.show": "Εμφάνιση: {what}",
+  "debug.dock.group.errors": "{n, plural, one {σφάλμα} other {σφάλματα}}",
+  "debug.dock.group.warnings": "{n, plural, one {προειδοποίηση} other {προειδοποιήσεις}}",
+  "debug.dock.group.info": "{n, plural, one {πληροφορία} other {πληροφορίες}}",
+  "debug.dock.group.hints": "{n, plural, one {υπόδειξη} other {υποδείξεις}}",
   "debug.dock.group.hide": "Απόκρυψη: {what}",
   "debug.diagnostic.open":
     "Άνοιγμα του {path} στο Review. Το Review δείχνει το diff του αρχείου, όχι τη γραμμή {line}.",
@@ -2309,6 +2313,13 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.left.lines": "{n, plural, one {# γραμμή} other {# γραμμές}} πάνω από 64 KB",
   "search.text.filtered":
     "Δεν έγινε αναζήτηση: το κείμενο ενός αρχείου δεν λέει τίποτα για το ποιος το έγραψε, πού ή πότε. {named} {n, plural, one {είναι ενεργό} other {είναι ενεργά}}. Καθαρίστε για να γίνει ξανά αναζήτηση στα αρχεία.",
+  "search.set.project": "έργο",
+  "search.set.branch": "branch",
+  "search.set.host": "host",
+  "search.set.date": "ημερομηνία",
+  "search.set.status": "κατάσταση",
+  "search.set.tag": "ετικέτα",
+  "search.set.errors": "σφάλματα",
   "search.scrollback.bound":
     "{panes, plural, one {# πλαίσιο ελέγχθηκε} other {# πλαίσια ελέγχθηκαν}}, από τη νεότερη γραμμή, με το πολύ {rows} γραμμές που ταιριάζουν ανά πλαίσιο. Μια καρτέλα που δεν έχετε ανοίξει δεν έχει terminal για αναζήτηση. {find}",
   "search.scrollback.secret":
@@ -3561,11 +3572,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.base":
     "Το branch από το οποίο θα ξεκινήσει. Κενό σημαίνει το commit που είναι τώρα στο checkout.",
   "template.pickFolder": "Επιλογή φακέλου…",
-  "template.worktree.makes": "Το Άνοιγμα δημιουργεί Git worktree στο",
-  "template.worktree.on": "στο νέο branch",
-  "template.worktree.from": "ξεκινώντας από",
+  "template.worktree.whole":
+    "Το Άνοιγμα δημιουργεί Git worktree στο {path} στο νέο branch {branch}, ξεκινώντας από {base} ({commit}). Το Tervin δεν το αφαιρεί ποτέ.",
   "template.worktree.head": "το commit που είναι τώρα στο checkout",
-  "template.worktree.stays": "Το Tervin δεν το αφαιρεί ποτέ.",
   "template.worktree.leftUnopened":
     "Το worktree στο {path} δημιουργήθηκε και υπάρχει ακόμη. Δεν άνοιξε τίποτα σε αυτό και δεν εκτελέστηκε εντολή, επειδή η αξιολόγησή του έκλεισε ή άλλαξε πρώτα το έργο.",
   "template.worktree.elsewhere":
@@ -5445,8 +5454,9 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Χρήση",
   "app.diagnostics": "Διαγνωστικά",
   "app.settings": "Ρυθμίσεις",
-  "app.thisShellEnds": "Αυτό το shell τερματίζεται:",
-  "app.theseShellsEnd": "Αυτά τα shell τερματίζονται:",
+  "app.shellsEnd":
+    "{n, plural, one {Αυτό το shell τερματίζεται:} other {Αυτά τα shell τερματίζονται:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Ακύρωση",
   "app.closePane": "Κλείσιμο πλαισίου",
   "app.replaceTab": "Αντικατάσταση καρτέλας",
@@ -5503,9 +5513,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Το Tervin δεν μπορεί να το αναιρέσει. Η απάντησή σας πηγαίνει στο αρχείο ελέγχου, στις Ρυθμίσεις, στους Κανόνες.",
   "approvalSheet.workingDirectory": "Κατάλογος εργασίας",
   "approvalSheet.host": "Host",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Ό,τι επιλέξετε πηγαίνει στο αρχείο ελέγχου ως δική σας απόφαση, και οι Ρυθμίσεις απαριθμούν όσα δεν μπόρεσε να γράψει. Αν το επιτρέψετε, επιτρέπεται ακριβώς αυτή η ενέργεια και καμία άλλη: ένα ναι στο",
-  "approvalSheet.isNeverAYesTo": "δεν είναι ποτέ ένα ναι στο",
+  "approvalSheet.yourDecisionIsLogged":
+    "Ό,τι επιλέξετε πηγαίνει στο αρχείο ελέγχου ως δική σας απόφαση, και οι Ρυθμίσεις απαριθμούν όσα δεν μπόρεσε να γράψει. Αν το επιτρέψετε, επιτρέπεται ακριβώς αυτή η ενέργεια και καμία άλλη: ένα ναι στο {asked} δεν είναι ποτέ ένα ναι στο {other}.",
   "approvalSheet.tervinDidNotWorkThis":
     "Το Tervin δεν το υπολόγισε: αυτό το αίτημα δεν είναι γραμμή εντολών.",
   "approvalSheet.tervinCouldNotTellThe":
@@ -5515,7 +5524,6 @@ export const LINES: LanguageFile["LINES"] = {
     "Διαδρομές έξω από το αντίγραφο του repo που δόθηκε σε αυτό το Thread.",
   "approvalSheet.pathsInsideTheCopyOf": "Διαδρομές μέσα στο αντίγραφο του repo που δόθηκε σε αυτό το Thread.",
   "blocksPanel.running": "Εκτελείται",
-  "blocksPanel.commands": "{n} εντολές",
   "blocksPanel.noBlocksMatchThisFilter":
     "Κανένα Block δεν ταιριάζει με αυτό το φίλτρο. Καθαρίστε το πλαίσιο αναζήτησης πιο πάνω ή απενεργοποιήστε τα chip δίπλα του. Οποιοδήποτε από αυτά μπορεί να κρατά αυτήν τη λίστα άδεια.",
   "blocksPanel.noBlocksYet": "Δεν υπάρχουν ακόμη Block.",
@@ -5747,7 +5755,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ για μετακίνηση, ↵ για εισαγωγή. Η αποδοχή μιας πληκτρολογεί τους χαρακτήρες που λείπουν στην προτροπή. Δεν στέλνεται Return μαζί τους. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας.",
   "completionMenu.close": "Κλείσιμο",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} εντολές",
   "completionMenu.wholeLine": "ολόκληρη γραμμή",
   "completionMenu.tervinRulesCouldNotRead":
     "Το Tervin Rules δεν μπόρεσε να διαβάσει αυτήν τη γραμμή: {failed}",
@@ -5813,14 +5820,18 @@ export const LINES: LanguageFile["LINES"] = {
     "πιο κάτω καταγράφει τις καρτέλες και τα πλαίσια όπου βρίσκεστε, και την επόμενη φορά ανοίγει με τον ίδιο τρόπο.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Τίποτα που είναι ανοιχτό εδώ δεν μπορεί να ξανανοίξει, οπότε δεν υπάρχει τίποτα να αποθηκευτεί. Ένα πλαίσιο που εκτελεί agent δεν μπορεί να επανεκκινηθεί. Το Thread του είναι στο Ιστορικό.",
-  "connectionsPanel.canBeSaved": "Το {describeArrangement} μπορεί να αποθηκευτεί.",
   "connectionsPanel.launch": "Εκκίνηση",
   "connectionsPanel.save": "Αποθήκευση",
   "connectionsPanel.cancel": "Ακύρωση",
   "connectionsPanel.commandFor": "Εντολή για {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Μια εντολή που αποθηκεύεται εδώ πληκτρολογείται στην προτροπή εκείνου του πλαισίου όταν ανοίγει η σύνθεση, με τον δρομέα μετά από αυτήν. Το Tervin δεν τη στέλνει.",
-  "connectionsPanel.in": "{p} σε {t}",
+  "connectionsPanel.runsCommands": "εκτελεί {commands}",
+  "connectionsPanel.typesCommands": "πληκτρολογεί {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# πλαίσιο} other {# πλαίσια}} σε {tabs, plural, one {# καρτέλα} other {# καρτέλες}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "{panes, plural, one {# πλαίσιο} other {# πλαίσια}} σε {tabs, plural, one {# καρτέλα} other {# καρτέλες}} {panes, plural, one {μπορεί να αποθηκευτεί} other {μπορούν να αποθηκευτούν}}.",
   "connectionsPanel.runs": "Εκτελεί: {preview}",
   "connectionsPanel.startsIn": "Ξεκινά στο",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5866,8 +5877,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Το Tervin δεν μπόρεσε να βρει ποια endpoint εκτελούνται, οπότε δεν μπορεί ακόμη να ρωτηθεί τίποτα.",
   "describeCommand.lookAgain": "Νέος έλεγχος",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Δεν απαντά κανένα endpoint μοντέλου, οπότε δεν υπάρχει τίποτα να ρωτηθεί και δεν στέλνεται τίποτα. Ξεκινήστε έναν τοπικό server όπως το LM Studio ή το Ollama, ή προσθέστε ένα endpoint στις Ρυθμίσεις, στους Agents:",
+  "describeCommand.noEndpointOpenSettings":
+    "Δεν απαντά κανένα endpoint μοντέλου, οπότε δεν υπάρχει τίποτα να ρωτηθεί και δεν στέλνεται τίποτα. Ξεκινήστε έναν τοπικό server όπως το LM Studio ή το Ollama, ή προσθέστε ένα endpoint στις Ρυθμίσεις, στους Agents: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Ρυθμίσεις στην παλέτα εντολών",
   "describeCommand.answeredBy": "Απαντά",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5985,6 +5996,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Επιλέξτε βασικό branch",
   "launchModal.localBranches": "Τοπικά branch",
   "launchModal.branch": "Branch",
+  "launchModal.branchLine": "Branch: {branch}",
   "launchModal.whereItRuns": "Πού εκτελείται",
   "launchModal.thisMachine2": "Αυτός ο υπολογιστής",
   "launchModal.hostsInYourSshConfig": "Host στη διαμόρφωση ssh σας",
@@ -6088,8 +6100,9 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", με commit στο repository, που περιέχει πεζό κείμενο και κελιά εντολών που εκτελούνται ένα κάθε φορά.",
   "notebook.commands": "{n, plural, one {# εντολή} other {# εντολές}}",
-  "notebook.runs": "{n, plural, one {# run} other {# run}}",
-  "notebook.recorded": "καταγεγραμμένα",
+  "notebook.runsInList": "{n, plural, one {# run καταγεγραμμένο} other {# run καταγεγραμμένα}}",
+  "notebook.runsDropped":
+    "{n, plural, one {# παλιότερη αναφορά run αφαιρέθηκε} other {# παλιότερες αναφορές run αφαιρέθηκαν}}: ένα σημειωματάριο κρατά τις λίγες πιο πρόσφατες ανά κελί. Τα ίδια τα Block είναι ακόμη στο ιστορικό.",
   "notebook.discoveryStoppedAtItsCap":
     "Η ανακάλυψη σταμάτησε στο όριό της, οπότε αυτό είναι μέρος όσων υπάρχουν εκεί και όχι όλα.",
   "notebook.newNotebookName": "Όνομα νέου σημειωματαρίου",
@@ -6100,10 +6113,6 @@ export const LINES: LanguageFile["LINES"] = {
     "Το «{name}» δεν έχει τελειώσει. Το Tervin ακολουθεί μία ακολουθία κάθε φορά.",
   "notebook.theFocusedPaneHasNo":
     "Στο εστιασμένο πλαίσιο δεν εκτελείται shell, οπότε δεν υπάρχει πού να υποβληθεί μια εντολή.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# παλιότερη αναφορά run} other {# παλιότερες αναφορές run}}",
-  "notebook.droppedANotebookKeepsThe":
-    "αφαιρέθηκαν: ένα σημειωματάριο κρατά τις λίγες πιο πρόσφατες ανά κελί. Τα ίδια τα Block είναι ακόμη στο ιστορικό.",
   "notebook.line": "Γραμμή {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Αυτό το σημειωματάριο είναι κενό.",
   "notebook.edit": "Επεξεργασία",
@@ -6149,7 +6158,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Η διεργασία τερματίστηκε. Το {closeChord} κλείνει αυτό το πλαίσιο.",
   "paneTree.processExited": "Η διεργασία τερματίστηκε.",
   "paneTree.resizePanes": "Αλλαγή μεγέθους πλαισίων",
-  "partnerSheet.reported": "{command}: ανέφερε {passed}",
+  "partnerSheet.reportedPassed": "{command}: αναφέρθηκε ως επιτυχές",
+  "partnerSheet.reportedFailed": "{command}: αναφέρθηκε ως αποτυχημένο",
   "pasteHistory.thereIsNoPaneTo": "Δεν υπάρχει πλαίσιο όπου να γίνει επικόλληση.",
   "pasteHistory.pasteHistory": "Ιστορικό επικόλλησης",
   "pasteHistory.searchWhatYouCopiedOr": "Αναζητήστε όσα αντιγράψατε ή επικολλήσατε εδώ",
@@ -6205,6 +6215,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "από {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· το Tervin έχει ήδη αυτό το όνομα",
   "projectInstructions.ignoredIsPresent": "αγνοείται, υπάρχει {beside}",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "διαβάζεται",
+  "projectInstructions.ignored": "αγνοείται",
   "projectInstructions.readAfterWorkspaceTrust": "διαβάζεται μετά την εμπιστοσύνη στο workspace",
   "projectInstructions.inForce": "σε ισχύ",
   "projectInstructions.afterTrust": "μετά την εμπιστοσύνη",
@@ -6243,6 +6256,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.noMatches": "Καμία αντιστοιχία",
   "promptHistory.nothingRecordedYet": "Δεν έχει καταγραφεί ακόμη τίποτα",
   "promptHistory.results": "{n, plural, one {# αποτέλεσμα} other {# αποτελέσματα}}",
+  "promptHistory.you": "εσείς",
   "promptHistory.searchWhatYouAskedAnd": "Αναζητήστε τι ζητήσατε και τι απάντησαν οι agent",
   "promptHistory.searchPrompts": "Αναζήτηση prompt",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6278,8 +6292,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Αναζήτηση στις αποθηκευμένες εντολές",
   "savedCommands.searchSavedCommands2": "Αναζήτηση στις αποθηκευμένες εντολές",
   "savedCommands.nothingSavedMatches": "Τίποτα αποθηκευμένο δεν ταιριάζει με «{query}».",
-  "savedCommands.nothingSavedYet": "Δεν έχει αποθηκευτεί ακόμη τίποτα.",
-  "savedCommands.belowWritesOneWithThe": "πιο κάτω γράφει μία, με κατονομασμένα τα μέρη που αλλάζουν:",
+  "savedCommands.nothingYetSaveOne":
+    "Δεν έχει αποθηκευτεί ακόμη τίποτα. {control} πιο κάτω γράφει μία, με κατονομασμένα τα μέρη που αλλάζουν: {example}.",
   "savedCommands.toFill": "{n} προς συμπλήρωση",
   "savedCommands.forgetThisCommand": "Διαγραφή αυτής της εντολής",
   "savedCommands.forget": "Διαγραφή",
@@ -6300,9 +6314,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Δεν υπάρχουν μέρη προς συμπλήρωση. Πηγαίνει κατευθείαν στο πλαίσιο.",
   "savedCommands.youWillBeAskedFor": "Θα σας ζητηθούν: {unique}",
   "savedCommands.save": "Αποθήκευση",
-  "savedPrompts.noPromptIsKeptYet": "Δεν κρατείται ακόμη κανένα prompt.",
+  "savedPrompts.nothingYetKeepOne":
+    "Δεν κρατείται ακόμη κανένα prompt. {control} πιο κάτω γράφει ένα, με κατονομασμένα τα μέρη που αλλάζουν: {example}.",
   "savedPrompts.keepAPrompt": "Διατήρηση prompt",
-  "savedPrompts.belowWritesOneWithThe": "πιο κάτω γράφει ένα, με κατονομασμένα τα μέρη που αλλάζουν:",
   "searchOverlay.n1LongCommand": "1 μακριά εντολή",
   "searchOverlay.longCommands": "{inPart} μακριές εντολές",
   "searchOverlay.searchedInPart": ", {result} αναζητήθηκαν μερικώς",
@@ -6377,6 +6391,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "Το {runtimeId} εκτελείται σε αυτό το πλαίσιο. Αυτό ανοίγει την καταγραφή του από το Tervin, «{title}».",
   "terminalPane.noBranch": "χωρίς branch",
+  "terminalPane.mode": "Λειτουργία: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Διαβάζει είσοδο που δεν εμφανίζει: η οθόνη δεν αποθηκεύεται, η μετάδοση κρατείται, η επικόλληση δεν διατηρείται",
   "terminalPane.searchScrollback": "Αναζήτηση στο scrollback",
@@ -6488,8 +6503,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "μαύρο ansi · {ratio} · γέμισμα και όχι χρώμα κειμένου, οπότε μετριέται και δεν συνυπολογίζεται πιο πάνω",
   "themeEditor.swatch": "δείγμα {key}",
-  "threadPanel.noThreadOpenDescribeA":
-    "Δεν υπάρχει ανοιχτό Thread. Περιγράψτε μια εργασία στο πεδίο μηνύματος πιο κάτω και στείλτε τη με",
+  "threadPanel.noThreadOpenSendOne":
+    "Δεν υπάρχει ανοιχτό Thread. Περιγράψτε μια εργασία στο πεδίο μηνύματος πιο κάτω και στείλτε τη με {control}.",
   "threadPanel.theSendButton": "το κουμπί Αποστολή",
   "threadPanel.nothingHasHappenedOnThis": "Δεν έχει συμβεί ακόμη τίποτα σε αυτό το Thread.",
   "threadPanel.typesThisAtTheFocused":
@@ -6597,7 +6612,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Τελευταία ημέρα",
   "universalSearch.pastWeek": "Τελευταία εβδομάδα",
   "universalSearch.pastMonth": "Τελευταίος μήνας",
-  "universalSearch.and": "{controls} και {last}",
   "universalSearch.theFiltersCouldNotBe":
     "{n, plural, one {Το φίλτρο} other {Τα φίλτρα}} {named} {n, plural, one {δεν ήταν δυνατό να φτιαχτεί} other {δεν ήταν δυνατό να φτιαχτούν}}: {reasons} {n, plural, one {Λείπει} other {Λείπουν}} από εδώ επειδή μια ανάγνωση απέτυχε, όχι επειδή δεν υπάρχει τίποτα προς επιλογή.",
   "universalSearch.blocks": "Block",
@@ -6639,7 +6653,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} ως τώρα",
   "universalSearch.theMostAskedFor": "{counted} · όσα περισσότερα ζητούνται",
   "universalSearch.aPaneThatHasClosed": "ένα πλαίσιο που έκλεισε",
-  "universalSearch.and2": "{set} και {last}",
   "universalSearch.open": "ανοιχτό",
   "webPage.webPage": "σελίδα web: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6851,8 +6864,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Σε αναμονή",
   "graph.noPackagesOnThisMap": "Δεν υπάρχουν πακέτα σε αυτόν τον χάρτη",
   "graph.noAgentsRunning": "Δεν εκτελούνται agent",
-  "graph.threads": "Thread",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} καταγεγραμμένα handoff",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# πακέτο} other {# πακέτα}}, {dependencies, plural, one {# εξάρτηση} other {# εξαρτήσεις}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} other {# Thread}}, {handoffs, plural, one {# καταγεγραμμένο handoff} other {# καταγεγραμμένα handoff}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# ρόλος} other {# ρόλοι}}, {handoffs, plural, one {# καταγεγραμμένο handoff} other {# καταγεγραμμένα handoff}}",
   "history.history": "Ιστορικό",
   "history.aboutTheseResults": "Για αυτά τα αποτελέσματα",
   "history.slowestHere": "Τα πιο αργά εδώ",
@@ -7083,6 +7100,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Έξοδος από την ομάδα",
   "tabMenu.closeTab": "Κλείσιμο καρτέλας",
   "timeline.approvalRequested": "ζητήθηκε έγκριση",
+  "timeline.completed": "ολοκληρώθηκε",
   "timeline.at": "{kind} στις {at}",
   "timeline.playhead": "Κεφαλή αναπαραγωγής",
   "timeline.pause": "Παύση",
@@ -7116,6 +7134,9 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Αυτό το αρχείο δίνει το {slot} χωρίς κόκκινη, πράσινη και μπλε συνιστώσα μεταξύ 0 και 1.",
   "themefile.thatIterm2ColourSchemeHas": "Αυτό το σχήμα χρωμάτων iTerm2 δεν έχει {missing}.",
+  "themefile.importedFromIterm2": "Εισήχθη από σχήμα χρωμάτων iTerm2 σχεδιασμένο για {background}.{read}",
+  "themefile.coloursAreGivenIn": "Τα χρώματά του δίνονται σε {spaces} και διαβάζονται ως sRGB.",
+  "themefile.carriedTransparency": "Με διαφάνεια, που μια παλέτα δεν έχει: {names}.",
   "themes.dark": "Σκοτεινό",
   "themes.light": "Ανοιχτό",
   "themes.aStoredTheme": "ένα αποθηκευμένο θέμα",
@@ -7432,7 +7453,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "Το «{keys}» δεν είναι έγκυρος συνδυασμός ή ακολουθία συνδυασμών.",
   "layouts.theTerminalProfileIsNo":
     "Το προφίλ terminal {profileId} δεν είναι πια στο terminals.toml, οπότε τα {titles} στο «{name}» ανοίγουν χωρίς το θέμα και τη γραμματοσειρά του. Όσα εκτελούν δεν επηρεάζονται: η εντολή, ο κατάλογος και το περιβάλλον αποθηκεύτηκαν με τη διαμόρφωση.",
-  "layouts.and": "{quoted} και {quoted2}",
   "layouts.aControlCharacterWhichA":
     "έναν χαρακτήρα ελέγχου, που ένας επεξεργαστής γραμμής διαβάζει ως πλήκτρο",
   "layouts.aBidirectionalFormattingCharacterWhich":
@@ -7562,6 +7582,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scrollback.scrollbackViMode": "Λειτουργία vi του scrollback",
   "scrollback.lineOf": "γραμμή {line} από {total}",
   "scrollback.selectingLines": "επιλογή γραμμών",
+  "scrollback.selecting": "επιλογή",
   "scrollback.pending": "{pending} σε εκκρεμότητα",
   "session.tabsSplitsEachPanesDirectory":
     "Οι καρτέλες, οι διαχωρισμοί, ο κατάλογος κάθε πλαισίου και η πρόσφατη έξοδός του επιστρέφουν στην εκκίνηση.",
@@ -7574,6 +7595,21 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Άρνηση",
   "severity.error": "Σφάλμα",
   "severity.warning": "Προειδοποίηση",
+  "count.errors": "{n, plural, one {# σφάλμα} other {# σφάλματα}}",
+  "count.warnings": "{n, plural, one {# προειδοποίηση} other {# προειδοποιήσεις}}",
+  "count.info": "{n, plural, one {# πληροφορία} other {# πληροφορίες}}",
+  "count.hints": "{n, plural, one {# υπόδειξη} other {# υποδείξεις}}",
+  "count.panes": "{n, plural, one {# πλαίσιο} other {# πλαίσια}}",
+  "count.commandLines": "{n, plural, one {# γραμμή εντολής} other {# γραμμές εντολών}}",
+  "count.cells": "{n, plural, one {# κελί} other {# κελιά}}",
+  "count.servers": "{n, plural, one {# server} other {# server}}",
+  "count.messages": "{n, plural, one {# μήνυμα} other {# μηνύματα}}",
+  "count.characters": "{n, plural, one {# χαρακτήρας} other {# χαρακτήρες}}",
+  "blockStatus.running": "εκτελείται",
+  "blockStatus.succeeded": "πέτυχε",
+  "blockStatus.failed": "απέτυχε",
+  "blockStatus.interrupted": "διακόπηκε",
+  "blockStatus.unknown": "άγνωστο",
   "steprunner.tervinDidNotSayWhich":
     "Το Tervin δεν είπε για ποιον κατάλογο αποφασίστηκε αυτό το βήμα. Ξεκινήστε το ξανά.",
   "steprunner.theStepsAfterItWere":
@@ -7600,8 +7636,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "δεν υποβλήθηκε",
   "steprunner.theSequence": "η ακολουθία",
   "steprunner.stepOf": "βήμα {what} από {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "περιμένει άδεια για",
-  "steprunner.finishedAt": "τελείωσε στο",
+  "steprunner.underWay.checking": "{name}: ελέγχεται το {where}.",
+  "steprunner.underWay.waiting": "{name}: περιμένει άδεια για το {where}.",
+  "steprunner.underWay.running": "{name}: εκτελείται το {where}.",
+  "steprunner.underWay.finished": "{name}: τελείωσε στο {where}.",
+  "steprunner.finished": "τελείωσε",
   "steprunner.itFailed": "απέτυχε.",
   "steprunner.itExited": "βγήκε με κωδικό {exitCode}.",
   "steprunner.itWasInterrupted": "διακόπηκε.",
@@ -7639,15 +7678,19 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, ο επιθεωρητής ανοιχτός",
   "store.debugBench": "Πάγκος αποσφαλμάτωσης",
   "store.diagnosticsInspectorOpen": "Διαγνωστικά, ο επιθεωρητής ανοιχτός",
-  "store.panesInTabs": "πλαίσια σε {tabs} καρτέλες",
-  "store.broadcast": "Μετάδοση · {total} {panes}",
+  "store.broadcastToPanes": "Μετάδοση · {total, plural, one {# πλαίσιο} other {# πλαίσια}}",
+  "store.broadcastToTabs":
+    "Μετάδοση · {total, plural, one {# πλαίσιο} other {# πλαίσια}} σε {tabs, plural, one {# καρτέλα} other {# καρτέλες}}",
+  "store.broadcastToSome":
+    "Μετάδοση · {reachable} από {total, plural, one {# πλαίσιο} other {# πλαίσια}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Μετάδοση · {reachable} από {total, plural, one {# πλαίσιο} other {# πλαίσια}} σε {tabs, plural, one {# καρτέλα} other {# καρτέλες}}; {why}",
   "store.oneShellHasExited": "ένα shell τερματίστηκε",
   "store.shellsHaveExited": "{exited} shell τερματίστηκαν",
   "store.oneHasNoSessionYet": "ένα δεν έχει ακόμη συνεδρία",
   "store.haveNoSessionYet": "{starting} δεν έχουν ακόμη συνεδρία",
   "store.oneHasLostItsSupervisor": "ένα έχασε τον επόπτη του",
   "store.haveLostTheirSupervisor": "{lost} έχασαν τον επόπτη τους",
-  "store.broadcastOf": "Μετάδοση · {reachable} από {total} {panes}. {why}",
   "store.broadcastIsOnWhatYou":
     "Η μετάδοση είναι ενεργή: ό,τι πληκτρολογείτε σε πλαίσιο που καλύπτει πηγαίνει συγχρόνως σε κάθε πλαίσιο που καλύπτει. Τίποτα δεν το ελέγχει, και μια επικόλληση που επιβεβαιώνετε μία φορά στέλνεται σε όλα. Νέα πλαίσια δεν συμμετέχουν. Απενεργοποιήστε και ενεργοποιήστε την ξανά για να τα συμπεριλάβετε.",
   "store.broadcastIsHoldingAPane":
@@ -7852,8 +7895,10 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Thread}} που ξεκινά",
   "triggers.withheldThisProjectsTervinIs":
     "Παρακρατήθηκε: {held}. Το .tervin/ αυτού του έργου έχει εγκριθεί, και αυτό το trigger διαβάστηκε από άλλα αρχεία από τα εγκεκριμένα, που το Tervin φορτώνει από μόνο του μέσα σε λίγα δευτερόλεπτα. Το μοτίβο ταιριάζει τώρα, κάτι που δεν εκτελεί τίποτα.",
-  "triggers.offUntilThisProjectsTervin":
-    "Ανενεργό μέχρι να εγκριθεί{again} το .tervin/ αυτού του έργου: {held}. Το μοτίβο ταιριάζει τώρα, κάτι που δεν εκτελεί τίποτα.",
+  "triggers.offUntilApproved":
+    "Ανενεργό μέχρι να εγκριθεί το .tervin/ αυτού του έργου: {held}. Το μοτίβο ταιριάζει τώρα, κάτι που δεν εκτελεί τίποτα.",
+  "triggers.offUntilApprovedAgain":
+    "Ανενεργό μέχρι να εγκριθεί ξανά το .tervin/ αυτού του έργου: {held}. Το μοτίβο ταιριάζει τώρα, κάτι που δεν εκτελεί τίποτα.",
   "viewport.linesBelow": "{n, plural, one {# γραμμή} other {# γραμμές}} πιο κάτω",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7985,7 +8030,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.clarifying": "Σε διευκρίνιση",
   "board.ofCriteriaMet": "{met} από {n} κριτήρια καλύφθηκαν",
   "board.openQuestionsOn": "{n, plural, one {# ανοιχτή ερώτηση} other {# ανοιχτές ερωτήσεις}} στο {spec}",
-  "board.onGithub": "#{number} {entry} στο GitHub",
+  "board.issueOpen": "#{number} ανοιχτό στο GitHub",
+  "board.issueClosed": "#{number} κλειστό στο GitHub",
   "board.port": "Θύρα {port}",
   "board.on": "στο {alias}",
   "board.noAgentIsOnThis": "Κανένας agent δεν είναι σε αυτό το Task εδώ. Ένα κλικ το επιλέγει.",
@@ -8160,10 +8206,10 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Περιέχει",
   "branchPull.thisCloneHasNotSeen":
     "Αυτό το clone δεν έχει δει το {into} στο origin, οπότε δεν μπορεί να πει ποια commit.",
-  "branchPull.thatDoesNotHave": "{count} που το {into} δεν έχει",
+  "branchPull.commitsMissingThere": "{n, plural, one {# commit} other {# commit}} που το {into} δεν έχει",
   "branchPull.olderOnesToo": "{n} παλιότερα επίσης.",
-  "branchPull.onHereAreNotOn":
-    "Τα {commits} στο {from} εδώ {n, plural, one {δεν είναι} other {δεν είναι}} στο origin, οπότε {n, plural, one {δεν είναι} other {δεν είναι}} σε αυτό.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {Το # commit} other {Τα # commit}} στο {from} εδώ δεν είναι στο origin, οπότε δεν είναι σε αυτό.{push}",
   "branchPull.openingThePullRequest": "Άνοιγμα του pull request",
   "branchPull.createPullRequest": "Δημιουργία pull request",
   "branchPull.ghDidNotSayWhich": "Το gh δεν είπε ποιο pull request άνοιξε.",
@@ -8189,6 +8235,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "δεν κατονομάστηκε τίποτα",
   "breaker.blames": "αποδίδει ευθύνη σε {blames}",
   "breaker.cites": "παραθέτει {cites}",
+  "breaker.undocumented": "χωρίς τεκμηρίωση: {what}",
+  "breaker.acknowledged": "ελήφθη υπόψη",
   "breaker.citesNothing": "δεν παραθέτει τίποτα",
   "breaker.verdict": "ετυμηγορία {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -8303,12 +8351,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} και {n} ακόμη",
   "conflicts.isMarkedResolved": "Το {path} σημειώθηκε ως επιλυμένο.",
   "conflicts.writtenStillHasSomethingTo": "Γράφτηκε. Το {path} έχει ακόμη κάτι να διευθετηθεί.",
-  "conflicts.takeAllOf": "Λήψη όλων από {kind}",
-  "conflicts.deleteItAsDid": "Διαγραφή, όπως έκανε {kind}",
-  "conflicts.takesAllOfFrom": "παίρνει όλο το {path} από {kind}",
-  "conflicts.deletes": "διαγράφει το {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Αυτό το {exists}. Οι αλλαγές της άλλης πλευράς σε αυτό, και ό,τι επιλύθηκε σε αυτό ως τώρα, χάνονται.",
+  "conflicts.ours.takeAll": "Λήψη όλων από τη δική μας",
+  "conflicts.ours.deleteIt": "Διαγραφή, όπως έκανε η δική μας",
+  "conflicts.ours.takesAll":
+    "Αυτό το παίρνει όλο το {path} από τη δική μας. Οι αλλαγές της άλλης πλευράς σε αυτό, και ό,τι επιλύθηκε σε αυτό ως τώρα, χάνονται.",
+  "conflicts.theirs.takeAll": "Λήψη όλων από τη δική τους",
+  "conflicts.theirs.deleteIt": "Διαγραφή, όπως έκανε η δική τους",
+  "conflicts.theirs.takesAll":
+    "Αυτό το παίρνει όλο το {path} από τη δική τους. Οι αλλαγές της άλλης πλευράς σε αυτό, και ό,τι επιλύθηκε σε αυτό ως τώρα, χάνονται.",
+  "conflicts.deletesFile":
+    "Αυτό το διαγράφει το {path}. Οι αλλαγές της άλλης πλευράς σε αυτό, και ό,τι επιλύθηκε σε αυτό ως τώρα, χάνονται.",
   "conflicts.markResolvedAsItIs": "Σήμανση ως επιλυμένου όπως είναι",
   "conflicts.thisTakesAsItIs": "Αυτό παίρνει το {path} όπως είναι τώρα στον δίσκο.",
   "conflicts.thisFileIsNotText": "Αυτό το αρχείο δεν είναι κείμενο, οπότε διευθετείται ολόκληρο.",
@@ -8331,16 +8383,24 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "Σε ένα rebase, η δική μας είναι εκείνη πάνω στην οποία ξαναπαίζονται τα commit και η δική τους είναι το commit που ξαναπαίζεται.",
   "conflicts.oursIsWhatWasHere": "Η δική μας είναι ό,τι υπήρχε εδώ, και η δική τους ό,τι ήρθε.",
-  "conflicts.continueThe": "Συνέχιση: {word}",
-  "conflicts.gitGoesOnWithThe":
-    "Το git συνεχίζει το {word} και κάνει commit όσα επιλύθηκαν εδώ, με το μήνυμα που ετοίμασε.",
   "conflicts.itThenRuns": "Μετά εκτελεί: {runs}",
-  "conflicts.theWentOn": "Το {word} συνεχίστηκε.",
-  "conflicts.abortThe": "Ακύρωση: {word}",
-  "conflicts.thisPutsBackToBefore":
-    "Αυτό επαναφέρει το {checkout} όπως ήταν πριν από το {word}. Κάθε επίλυση χάνεται",
   "conflicts.andSoIsAnythingUncommitted": ", όπως και ό,τι δεν έχει commit στο {lost}.",
-  "conflicts.theWasAborted": "Το {word} ακυρώθηκε.",
+  "conflicts.rebase.continue": "Συνέχιση: rebase",
+  "conflicts.rebase.goesOn":
+    "Το git συνεχίζει το rebase και κάνει commit όσα επιλύθηκαν εδώ, με το μήνυμα που ετοίμασε.",
+  "conflicts.rebase.wentOn": "Το rebase συνεχίστηκε.",
+  "conflicts.rebase.abort": "Ακύρωση: rebase",
+  "conflicts.rebase.putsBack":
+    "Αυτό επαναφέρει το {checkout} όπως ήταν πριν από το rebase. Κάθε επίλυση χάνεται",
+  "conflicts.rebase.aborted": "Το rebase ακυρώθηκε.",
+  "conflicts.merge.continue": "Συνέχιση: merge",
+  "conflicts.merge.goesOn":
+    "Το git συνεχίζει το merge και κάνει commit όσα επιλύθηκαν εδώ, με το μήνυμα που ετοίμασε.",
+  "conflicts.merge.wentOn": "Το merge συνεχίστηκε.",
+  "conflicts.merge.abort": "Ακύρωση: merge",
+  "conflicts.merge.putsBack":
+    "Αυτό επαναφέρει το {checkout} όπως ήταν πριν από το merge. Κάθε επίλυση χάνεται",
+  "conflicts.merge.aborted": "Το merge ακυρώθηκε.",
   "conflicts.whatYouTypedForWhich":
     "Όσα πληκτρολογήσατε για το {path}, το οποίο άλλαξε από τότε. Αντιγράψτε τα για να τα χρησιμοποιήσετε.",
   "conflicts.conflictsCouldNotBeRead": "Οι συγκρούσεις δεν ήταν δυνατό να διαβαστούν: {problem}",
@@ -8491,6 +8551,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "Το GitHub δεν αναφέρει νήματα αξιολόγησης.",
   "pullRequest.noAuthor": "Χωρίς συντάκτη",
   "pullRequest.on": "{said} στο {t}, {t2}",
+  "pullRequest.thread.resolved": "επιλύθηκε",
+  "pullRequest.thread.unresolved": "δεν επιλύθηκε",
+  "pullRequest.thread.outdated": "{state}, παρωχημένο",
   "pullRequest.moreCommentsWereNotRead": "{commentsUnread} ακόμη σχόλια δεν διαβάστηκαν.",
   "pullRequest.sendTheThreadOn": "Αποστολή του νήματος στο {t}",
   "pullRequest.sendTickedToTheAgent": "Αποστολή των σημειωμένων στον agent",
@@ -8502,6 +8565,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "ένα ανώνυμο commit",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# εξαρτώμενο δεν έχει ούτε αλλάξει ούτε δοκιμαστεί} other {# εξαρτώμενα δεν έχουν ούτε αλλάξει ούτε δοκιμαστεί}}, από {total} που {m, plural, one {έχει το # αλλαγμένο σύμβολο} other {έχουν τα # αλλαγμένα σύμβολα}}, κατά το Proofmesh στο στιγμιότυπο {snapshot} ({commit}).",
+  "reach.unnamed": "χωρίς όνομα",
   "reach.askingProofmesh": "Ερώτηση στο Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Έλεγχος σε τι φτάνει αυτή η αλλαγή (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Το Proofmesh δεν μπόρεσε να απαντήσει: {problem}",
@@ -8607,10 +8671,11 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", δεν παρατηρήθηκε εκτέλεση test",
   "verdict.on": "{role} στο {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Η αλλαγή του δεν ήταν δυνατό να διαβαστεί",
-  "verdict.changedSinceTheBase": "{files} άλλαξαν από τη βάση",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} έξω από τον κατάλογο αυτού του έργου, που μια έγκριση κάνει επίσης merge",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} χωρίς commit, που μια έγκριση δεν κάνει merge",
+  "verdict.filesChanged": "{n, plural, one {# αρχείο άλλαξε} other {# αρχεία άλλαξαν}} από τη βάση",
+  "verdict.filesOutside":
+    "{n, plural, one {# αρχείο} other {# αρχεία}} έξω από τον κατάλογο αυτού του έργου, που μια έγκριση κάνει επίσης merge",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# αρχείο} other {# αρχεία}} χωρίς commit, που μια έγκριση δεν κάνει merge",
   "verdict.testsReportedInTheOutput2":
     "Test που αναφέρθηκαν στην έξοδο της {testsCommand}: {passed} πέρασαν, {failed} απέτυχαν",
   "verdict.noTestRunObserved2": "Δεν παρατηρήθηκε εκτέλεση test",
@@ -8651,6 +8716,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Συμβιβάστε την ελλιπή εκκίνηση πριν από την Έγκριση και merge. Λείπει η εγγραφή του branch ή του worktree της.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. Η Απόρριψη το κρατά μέχρι την αρχειοθέτηση. Η Έγκριση και merge το διαγράφει, μαζί με το branch του, αφού ολοκληρωθεί το merge.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: κανένα.",
   "verdict.noWorktreeToDeleteApprove":
     "Δεν υπάρχει worktree προς διαγραφή. Η Έγκριση καταγράφει την ετυμηγορία χωρίς να κάνει merge.",
   "verdict.or": "{approveLabel} ή",
@@ -8753,7 +8820,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Υποστηρίζεται όπου το υποστηρίζει ένα runtime, και δεν απαιτείται πουθενά: το δικό του gate αδειών, το σχέδιο και τα συμβάντα εργαλείων του Tervin δεν ταξιδεύουν πάνω από MCP.",
   "agents.channelRelay": "Αναμετάδοση καναλιού {level}: {channelRelay}",
-  "agents.servers": "{n} server",
   "agents.n1ToolInTheSession": "1 εργαλείο στη συνεδρία",
   "agents.toolsInTheSession": "{tools} εργαλεία στη συνεδρία",
   "agents.mcpServersForAcpAgents2": "Οι server MCP για agent ACP ρυθμίζονται στο",
@@ -8769,7 +8835,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Ερώτηση στον host αν ο εξωτερικός έλεγχος είναι ενεργός…",
   "agents.noSocketIsBoundSo":
     "Δεν έχει δεσμευτεί socket, οπότε το tervin ctl δεν έχει με τι να συνδεθεί. Τα δύο ρήματα AppleScript απαντούν ακόμη στα προγράμματα που δέχεται η επιλογή πιο κάτω. Απενεργοποιήστε το για να κλείσουν, ή απενεργοποιήστε και ενεργοποιήστε το ξανά για νέα προσπάθεια του socket.",
-  "agents.messages": "{n} μηνύματα",
   "agents.mostRecent": "Πιο πρόσφατο, {row}",
   "agents.hideMessage": "Απόκρυψη μηνύματος",
   "agents.showMessage": "Εμφάνιση μηνύματος",
@@ -8806,6 +8871,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Μέγεθος · {fontSize}px",
   "appearance.lineHeight": "Ύψος γραμμής · {lineHeight}",
   "appearance.dimInactivePanes": "Ξεθώριασμα ανενεργών πλαισίων · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Ξεθώριασμα ανενεργών πλαισίων · ανενεργό",
   "appearance.panesWithoutTheKeyboardFade":
     "Τα πλαίσια χωρίς το πληκτρολόγιο ξεθωριάζουν προς το φόντο του terminal, σταματώντας στο {round}% ώστε το σημάδι ενός κουδουνιού στο περίγραμμα να μένει ορατό.",
   "appearance.scrollbackLines": "Scrollback · {scrollback} γραμμές",
@@ -9052,6 +9118,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", αποθετήριο {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "Το review-voice δεν έχει αποθηκεύσει πολιτική.",
   "reviewvoice.approvedEarlierNotActive": "εγκρίθηκε νωρίτερα, όχι ενεργή",
+  "reviewvoice.active": "ενεργή",
+  "reviewvoice.pending": "εκκρεμεί",
   "reviewvoice.anotherRowReadsTheSame":
     "Μια άλλη γραμμή διαβάζεται το ίδιο, οπότε εγκρίνετέ την με /review-voice:policy, με το id της {policyId}.",
   "reviewvoice.approveV": "Έγκριση {p} v{version}",
@@ -9212,6 +9280,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "έντονο κείμενο",
   "terminallook.letterSpacingScreenPx": "Διάστιχο γραμμάτων · {letterSpacing} px οθόνης",
   "terminallook.smallestContrast": "Ελάχιστη αντίθεση · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Ελάχιστη αντίθεση · ανενεργό",
   "terminallook.spaceBesideTextPx": "Χώρος δίπλα στο κείμενο · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Χώρος πάνω και κάτω από το κείμενο · {terminalPaddingY} px",
   "terminallook.off": "Ανενεργό",
@@ -9237,7 +9306,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (οποιαδήποτε χρήση)",
   "settings.overTheControlSocket": "{text} (μέσω του socket ελέγχου)",
   "settings.theSystemSettingHasNot": "Η ρύθμιση του συστήματος δεν έχει διαβαστεί ακόμη.",
-  "settings.theSystemIsCurrently": "Το σύστημα είναι τώρα {system}.",
+  "settings.systemIsLight": "Το σύστημα είναι τώρα ανοιχτό.",
+  "settings.systemIsUnreadable": "Η εμφάνιση του συστήματος δεν μπορεί να διαβαστεί τώρα.",
+  "settings.systemIsDark": "Το σύστημα είναι τώρα σκούρο.",
   "settings.drawingWith": "Σχεδίαση με {renderer}.",
   "settings.panesAreDrawingWithA":
     "Τα πλαίσια σχεδιάζουν με {inUse}. Ένα πλαίσιο πέφτει από μόνο του στον renderer DOM όταν χάνεται το WebGL context του.",
@@ -9288,6 +9359,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "βρέθηκε docker: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Δεν αποθηκεύτηκε τίποτα για αυτό το έργο: μια εκκίνηση παίρνει τη βαθμίδα του ίδιου του Task της.",
+  "settings.savedTier": "Αποθηκεύτηκε: {tier}.",
+  "settings.containerProbe": "Container: {note}",
   "settings.couldNotBeReadUntil":
     "Το {path} δεν ήταν δυνατό να διαβαστεί: {reason}. Μέχρι να διορθωθεί ή να αφαιρεθεί, μια εκκίνηση χρειάζεται βαθμίδα που επιλέγεται στο παράθυρό της.",
   "settings.noId": "χωρίς id",
@@ -9327,10 +9400,9 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Δεν είναι ετικέτες στο {repo}, οπότε παραλείφθηκαν: {labelsLeftOff}.",
   "issuesSheet.cancel": "Ακύρωση",
   "issuesSheet.sending": "Αποστολή…",
-  "issuesSheet.issues": "{n} issue",
-  "issuesSheet.createOn": "Δημιουργία {drafts} στο {repo}",
+  "issuesSheet.createIssuesOn": "Δημιουργία {n, plural, one {# issue} other {# issue}} στο {repo}",
+  "issuesSheet.labels": "Ετικέτες: {labels}",
   "specFiles.specFiles": "αρχεία spec",
-  "specFiles.files": "{n} αρχεία",
   "specFiles.theSpecFilesCouldNot": "Τα αρχεία spec δεν ήταν δυνατό να διαβαστούν: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Αυτός ο κατάλογος έχει περισσότερα αρχεία spec από όσα απαριθμεί το Tervin, οπότε όσα φαίνονται πιο πάνω είναι μέρος του.",
@@ -9355,11 +9427,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Αποθήκευση {unsaved} απαντήσεων στο spec.md",
   "specFiles.theFileAsItIs": "το αρχείο όπως είναι στον δίσκο",
   "specFiles.checkTheFileAgain": "Νέος έλεγχος του αρχείου",
-  "specFiles.tasks": "{lines} task",
-  "specFiles.onTheBoard": "{file}, {imported} στο Board.",
-  "specFiles.lines": "{unreadable} γραμμές",
-  "specFiles.notImportedItStartsLike":
-    "Το {file} δεν εισήχθη: αρχίζει σαν task και δεν ήταν δυνατό να διαβαστεί.",
+  "specFiles.tasksOnTheBoard": "{n, plural, one {# task} other {# task}}, {imported} στο Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# γραμμή δεν εισήχθη: αρχίζει σαν task και δεν ήταν δυνατό να διαβαστεί} other {# γραμμές δεν εισήχθησαν: αρχίζουν σαν task και δεν ήταν δυνατό να διαβαστούν}}.",
   "specFiles.filesATaskForEach":
     "Καταχωρίζει ένα Task για κάθε γραμμή για την οποία το Board δεν έχει. Μια σημειωμένη γραμμή δεν καταχωρίζει τίποτα, και δεν ξεκινά τίποτα.",
   "specFiles.importTasksMd": "Εισαγωγή του tasks.md",
@@ -9484,12 +9554,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.alreadyOnTheBoard": "{already} ήδη στο Board.",
   "specs.ofThemChangedInThe": "{changed} από αυτά άλλαξαν στο αρχείο από τότε, και έμειναν όπως εισήχθησαν.",
   "specs.alreadyTickedInTheFile": "{doneInFile} ήδη σημειωμένα στο αρχείο.",
-  "specs.lines": "{notImported} γραμμές",
-  "specs.notImported": "{did} δεν εισήχθη.",
-  "specs.lines2": "{ticked} γραμμές",
-  "specs.tickedInTasksMd": "Σημειώθηκαν {ticked} στο tasks.md.",
-  "specs.answers": "{saved} απαντήσεις",
-  "specs.savedIntoSpecMd": "Αποθηκεύτηκαν {saved} στο spec.md.",
+  "specs.linesNotImported": "{n, plural, one {# γραμμή δεν εισήχθη} other {# γραμμές δεν εισήχθησαν}}.",
+  "specs.linesTicked": "{n, plural, one {Σημειώθηκε # γραμμή} other {Σημειώθηκαν # γραμμές}} στο tasks.md.",
+  "specs.answersSaved":
+    "{n, plural, one {Αποθηκεύτηκε # απάντηση} other {Αποθηκεύτηκαν # απαντήσεις}} στο spec.md.",
   "specs.answeredHereAndOpenUntil":
     "Απαντήθηκε εδώ, και μένει ανοιχτή μέχρι να τη γράψει η Αποθήκευση στο spec.md.",
   "specs.questionResolved": "Η ερώτηση επιλύθηκε.",
@@ -9533,10 +9601,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Χρησιμοποιείται το {machine} των επεξεργαστών αυτού του υπολογιστή.",
   "readouts.ofThisMachinesMemoryIs":
     "Χρησιμοποιείται το {machine} της μνήμης αυτού του υπολογιστή: active, wired και συμπιεσμένη.",
-  "readouts.ofThatIsTheTervin":
-    "Από το {machine}, το {mine} είναι {counted} που ξεκίνησε το Tervin: τα πλαίσια αυτού του παραθύρου και ό,τι εκτελείται σε αυτά. Το ίδιο το παράθυρο του Tervin δεν είναι ανάμεσά τους.",
-  "readouts.ofThatIsTheResident":
-    "Από το {machine}, το {mine} είναι η resident μνήμη των {counted} που ξεκίνησε το Tervin. Η resident μνήμη μετρά μια σελίδα σε κάθε διεργασία που την έχει αντιστοιχίσει, οπότε όσα μοιράζονται αυτές οι διεργασίες μετριούνται πάνω από μία φορά.",
+  "readouts.shareOfProcessors":
+    "Από το {machine}, το {mine} {n, plural, one {είναι η # διεργασία} other {είναι οι # διεργασίες}} που ξεκίνησε το Tervin: τα πλαίσια αυτού του παραθύρου και ό,τι εκτελείται σε αυτά. Το ίδιο το παράθυρο του Tervin δεν είναι ανάμεσά τους.",
+  "readouts.shareOfMemory":
+    "Από το {machine}, το {mine} είναι η resident μνήμη {n, plural, one {της # διεργασίας} other {των # διεργασιών}} που ξεκίνησε το Tervin. Η resident μνήμη μετρά μια σελίδα σε κάθε διεργασία που την έχει αντιστοιχίσει, οπότε όσα μοιράζονται αυτές οι διεργασίες μετριούνται πάνω από μία φορά.",
   "readouts.nothingTervinStartedIsRunning":
     "Δεν εκτελείται τίποτα που ξεκίνησε το Tervin, οπότε τίποτα από αυτό το ποσό δεν είναι του Tervin.",
   "readouts.theContextInspector": "Ο επιθεωρητής context",

@@ -131,7 +131,7 @@ export function ReviewVoiceSection() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs whitespace-pre-wrap">{scopeOf(p)}</span>
               <span>v{p.version}</span>
-              <span className="text-xs text-muted-foreground">{p.active ? "active" : pending ? "pending" : t("reviewvoice.approvedEarlierNotActive")}</span>
+              <span className="text-xs text-muted-foreground">{p.active ? t("reviewvoice.active") : pending ? t("reviewvoice.pending") : t("reviewvoice.approvedEarlierNotActive")}</span>
               {pending && (alike(p)
                 ? <span className="text-xs text-muted-foreground">{t("reviewvoice.anotherRowReadsTheSame", { policyId: p.policyId })}</span>
                 : (

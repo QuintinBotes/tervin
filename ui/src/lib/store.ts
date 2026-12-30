@@ -861,8 +861,7 @@ export function describeBroadcast(
   tabs = 1,
 ): string {
   const reachable = total - exited - starting - lost;
-  const panes = tabs > 1 ? t("store.panesInTabs", { tabs }) : "panes";
-  if (reachable === total) return t("store.broadcast", { total, panes });
+  if (reachable === total) return t(tabs > 1 ? "store.broadcastToTabs" : "store.broadcastToPanes", { total, tabs });
 
   const why: string[] = [];
   if (exited > 0) {
@@ -874,7 +873,7 @@ export function describeBroadcast(
   if (lost > 0) {
     why.push(lost === 1 ? t("store.oneHasLostItsSupervisor") : t("store.haveLostTheirSupervisor", { lost }));
   }
-  return t("store.broadcastOf", { reachable, total, panes, why: why.join(", ") });
+  return t(tabs > 1 ? "store.broadcastToSomeInTabs" : "store.broadcastToSome", { reachable, total, tabs, why: why.join(", ") });
 }
 
 /** False while a change made in another window is taken over, which that window has recorded. */
@@ -8421,7 +8420,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // than one per entry: a corrupt file can hold hundreds, and the rail is a
             // few rows before it stops being a rail.
             const more =
-              rejected.length > 1 ? t("store.moreWereAlsoRefused", { n: rejected.length - 1 }) : "";
+              rejected.length > 1 ? ` ${t("store.moreWereAlsoRefused", { n: rejected.length - 1 })}` : "";
             get().pushNotice(
               t("store.customPalettesLoadedRefused", { n: registered.length, first: rejected[0]!, more }),
             );
@@ -8432,7 +8431,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // would be a user opening Settings to find the terminal background they set
             // is not there and nothing anywhere saying where it went.
             const more =
-              migrated.length > 1 ? t("store.moreWereAlsoBroughtForward", { n: migrated.length - 1 }) : "";
+              migrated.length > 1 ? ` ${t("store.moreWereAlsoBroughtForward", { n: migrated.length - 1 })}` : "";
             get().pushNotice(`${migrated[0]}${more}`);
 
             // And the migration is written back, which is what makes the sentence above

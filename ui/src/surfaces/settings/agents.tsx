@@ -570,7 +570,7 @@ export function BridgeSection() {
                     {session.title}
                   </span>
                   <span className={`${NOTE} flex-none tabular-nums`}>
-                    {session.servers.length === 1 ? "1 server" : t("agents.servers", { n: session.servers.length })}
+                    {t("count.servers", { n: session.servers.length })}
                     {" · "}
                     {/* The session's whole tool list, and named as such. A session does
                         not say which server provided which tool, so splitting the count
@@ -1029,7 +1029,7 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
           {row.runtime_name}
         </span>
         <span className={`${NOTE} flex-none tabular-nums`}>
-          {row.count === 1 ? "1 message" : t("agents.messages", { n: row.count })}
+          {t("count.messages", { n: row.count })}
         </span>
         <span
           className={`${CLIP} ${NOTE} min-h-0 flex-1`}

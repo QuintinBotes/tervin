@@ -44,6 +44,7 @@ import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
 import { overlapLines } from "../lib/overlap";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
+import { withNodes } from "../lib/withnodes";
 import { dropImages, imageLevel, imageRefusal, pasteImage } from "../lib/images";
 // The profile list is `lib/profiles.ts` now: four places draw it, and three of them were
 // importing a component module to reach a pure function.
@@ -1246,7 +1247,9 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
           // the first sentence used to be the way out alone, which reads as an
           // instruction with no subject, and `says_something_rather_than_apologising`
           // counts the two halves for exactly this reason.
-          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("threadPanel.noThreadOpenDescribeA")}{" "}<Shortcut action="composer.send" otherwise={t("threadPanel.theSendButton")} />.
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{withNodes(t("threadPanel.noThreadOpenSendOne"), {
+              "{control}": <Shortcut action="composer.send" otherwise={t("threadPanel.theSendButton")} />,
+            })}
           </div>
         ) : grouped.length === 0 && !earlier.line ? (
           // Reachable on every launch: `upsertThread` inserts with `events: []`, and

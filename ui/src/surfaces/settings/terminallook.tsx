@@ -107,7 +107,7 @@ export function TerminalLook() {
         />
       </Group>
       <Group
-        label={t("terminallook.smallestContrast", { minimumContrast: a.minimumContrast === 1 ? "off" : `${a.minimumContrast}:1` })}
+        label={a.minimumContrast === 1 ? t("terminallook.smallestContrastOff") : t("terminallook.smallestContrast", { minimumContrast: `${a.minimumContrast}:1` })}
         hint={t("settings.minimumContrast.hint")}
       >
         <input

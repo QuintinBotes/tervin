@@ -27,11 +27,10 @@ function verdictSub(row: api.GateReview): string {
 
 /** What git and a lane's own Blocks say of its work, as Review draws it under the lane. */
 function laneFacts(lane: api.ArenaReview["lanes"][number]): string[] {
-  const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
   return [
-    lane.files === null ? t("verdict.itsChangeCouldNotBe") : t("verdict.changedSinceTheBase", { files: files(lane.files) }),
-    ...(lane.outside ? [t("verdict.outsideThisProjectsDirectoryWhich", { outside: files(lane.outside) })] : []),
-    ...(lane.uncommitted ? [t("verdict.notCommittedWhichAnApproval", { uncommitted: files(lane.uncommitted) })] : []),
+    lane.files === null ? t("verdict.itsChangeCouldNotBe") : t("verdict.filesChanged", { n: lane.files }),
+    ...(lane.outside ? [t("verdict.filesOutside", { n: lane.outside })] : []),
+    ...(lane.uncommitted ? [t("verdict.filesNotCommitted", { n: lane.uncommitted })] : []),
     lane.tests && lane.tests_command
       ? t("verdict.testsReportedInTheOutput2", { testsCommand: lane.tests_command, passed: lane.tests.passed, failed: lane.tests.failed })
       : t("verdict.noTestRunObserved2"),
@@ -419,7 +418,7 @@ export function useVerdict(chooseRoot: (path: string) => void,
     // Why not is drawn beside Approve, or is the host's to say while the report is unread.
     ] : orbit && (orbit.report?.cut_problem || !chosen.task.worktree) ? [] : [unfetched ? t("verdict.on_host", { host: unfetched }) : incompleteLaunch
       ? t("verdict.reconcileTheIncompleteLaunchBefore2")
-      : github.fact ? `Worktree: ${chosen.task.worktree ?? "none"}.`
+      : github.fact ? chosen.task.worktree ? t("verdict.worktreeAt", { worktree: chosen.task.worktree }) : t("verdict.worktreeNone")
       : chosen.task.worktree
       ? t("verdict.worktreeRejectKeepsItUntil", { worktree: chosen.task.worktree })
       : t("verdict.noWorktreeToDeleteApprove")]),
