@@ -543,6 +543,42 @@ async fn a_claude_whose_state_nobody_knows_is_not_let_go() {
     first.session.shutdown_and_wait().await.unwrap();
 }
 
+/// What a build that leaves a Claude Code writes has to be read by every later one, or the agent can
+/// only be stopped (see `hold::STATE`). The file is what this test left on 2026-12-30, with its paths
+/// and ids replaced.
+#[tokio::test]
+async fn what_the_first_build_left_with_a_claude_is_still_read() {
+    let Some(peer) = Peer::new() else { return };
+    let person = Person::who(ALLOW);
+    let mut first = peer.launch(&person).await;
+    peer.touch("first").await;
+    until("the first call", || peer.path("first").exists()).await;
+    events_to(&mut first, "Bash completed").await;
+    *person.answer.lock() = None;
+    peer.say(&[wants("r1", "touch open")]).await;
+    until("it to be asked", || person.asked.lock().len() == 2).await;
+    let mut state = timeout(SOON, first.session.detach())
+        .await
+        .unwrap()
+        .unwrap();
+    let left = include_str!("fixtures/held_claude_state_1.json");
+    let thread = peer.config.thread_id.to_string();
+    let left = left
+        .replace("THREAD", &thread)
+        .replace("/DIR", &peer.config.cwd);
+    state.state = serde_json::from_str(&left).unwrap();
+    first.session.hand_over(state, Value::Null).await.unwrap();
+    drop(first);
+    let (second, _) = peer.take_back(&Person::who(ALLOW)).await;
+    until("what was open to run", || peer.path("open").exists()).await;
+    peer.touch("after").await;
+    until("the next call", || peer.path("after").exists()).await;
+    assert_eq!(
+        second.session.session_metadata().model.as_deref(),
+        Some("a-model")
+    );
+}
+
 #[tokio::test]
 async fn only_a_tool_call_waits_for_tervin() {
     let Some(peer) = Peer::new() else { return };

@@ -44,7 +44,8 @@ const OLDEST: u32 = 2;
 /// A new field needs no new number: give it a default, so what an older build left is read, and
 /// [`read_whole`] has that older build refuse one it does not know. Raise it where a field changes its meaning
 /// or goes, and go on reading the ones before: `tests/fixtures/held_state_1.json` in `tervin-app`
-/// is what a build of today leaves, and stays readable.
+/// is what a build of today leaves with a Codex, `held_claude_state_1.json` with a Claude Code, and
+/// both stay readable.
 pub const STATE: u32 = 1;
 
 /// Whether an agent can be held here. Who is on the other end of a socket is read the way

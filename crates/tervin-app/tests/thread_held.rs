@@ -235,7 +235,7 @@ impl World {
             ThreadRuntime {
                 session: Arc::from(launched.session),
                 profile_id: "kept".into(),
-                runtime_id: identity.id.clone(),
+                runtime_id: identity.runtime_id.clone(),
                 identity,
                 placement,
                 task_hold: None,

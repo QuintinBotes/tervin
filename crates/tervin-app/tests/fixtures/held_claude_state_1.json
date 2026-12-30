@@ -1,0 +1,88 @@
+{
+ "bridge_confirmed": true,
+ "compacting": false,
+ "dropping": false,
+ "gate": {
+  "denials": [],
+  "events": [
+   "PreToolUse",
+   "PermissionRequest",
+   "SubagentStart",
+   "SubagentStop",
+   "Stop",
+   "TaskCompleted"
+  ],
+  "fired": [
+   "PreToolUse"
+  ]
+ },
+ "normalizer": {
+  "account_hint": "the default account in ~/.claude: this profile sets no CLAUDE_CONFIG_DIR, so it does not use whichever account your shell aliases select",
+  "after_hold": null,
+  "agent": {
+   "display_name": "Claude Code",
+   "model": "a-model",
+   "runtime_id": "claude-code",
+   "tier": "structured"
+  },
+  "asked": {
+   "call-r1": {
+    "allowed_at": null,
+    "asked": true,
+    "due": false,
+    "yes": null
+   }
+  },
+  "asks": "Hook",
+  "background": 0,
+  "background_calls": [],
+  "cost": {
+   "model": "a-model"
+  },
+  "cwd": "/DIR",
+  "denials": [],
+  "detached_subagents": {},
+  "held": [],
+  "hook_calls": {},
+  "hook_refusals": {},
+  "hook_runs": [],
+  "mcp_servers": [],
+  "model": "a-model",
+  "opened": 1,
+  "pending_tools": {},
+  "plans_dir": "/home/.claude/plans",
+  "plugins": [],
+  "project": "project",
+  "refusals": {},
+  "resume_id": "44532de4-19fb-4659-9a32-f51615f6b831",
+  "runtime_version": null,
+  "seq": 1,
+  "skills": [],
+  "slash_commands": [],
+  "state": "executing",
+  "stop_attempt": null,
+  "subagent": null,
+  "subagents": {},
+  "thread_id": "THREAD",
+  "to_start": [],
+  "tools": [],
+  "unsettled": {},
+  "yeses": 1
+ },
+ "notes": null,
+ "open": [
+  {
+   "request": {
+    "input": {
+     "command": "touch open"
+    },
+    "subtype": "can_use_tool",
+    "tool_name": "Bash",
+    "tool_use_id": "call-r1"
+   },
+   "request_id": "r1",
+   "type": "control_request"
+  }
+ ],
+ "permission_mode": "manual"
+}
