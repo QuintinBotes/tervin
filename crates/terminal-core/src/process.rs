@@ -98,6 +98,96 @@ pub fn doing(_child: &ChildProcess) -> Doing {
     Doing::default()
 }
 
+/// The names of the files `process` has open, or `None` where any of it could not be read or the
+/// process is gone: a list that lacks one must not be taken for the whole. Names only, no contents.
+#[cfg(target_os = "macos")]
+pub fn open_files(process: &ChildProcess) -> Option<Vec<std::path::PathBuf>> {
+    let pid = libc::c_int::try_from(process.pid).ok()?;
+    let one = std::mem::size_of::<libc::proc_fdinfo>();
+    // SAFETY: with no buffer it writes nothing, and answers how many bytes the list needs now.
+    let needs =
+        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+    // Room for some opened between the two calls. A full buffer may have left some out.
+    let room = usize::try_from(needs).ok().filter(|n| *n > 0)? / one + 32;
+    let nothing = libc::proc_fdinfo {
+        proc_fd: 0,
+        proc_fdtype: 0,
+    };
+    let mut open = vec![nothing; room];
+    let size = libc::c_int::try_from(room * one).ok()?;
+    // SAFETY: the buffer holds the `size` bytes the call may write, and it answers how many it did.
+    let wrote = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDLISTFDS,
+            0,
+            open.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    let listed = usize::try_from(wrote).ok().filter(|n| *n > 0)? / one;
+    if listed >= room {
+        return None;
+    }
+    open.truncate(listed);
+    let mut names = Vec::new();
+    for fd in open {
+        if fd.proc_fdtype != libc::PROX_FDTYPE_VNODE as u32 {
+            continue;
+        }
+        match file_name(pid, fd.proc_fd) {
+            Ok(name) => names.extend(name),
+            // Closed since it was listed.
+            Err(e) if e.raw_os_error() == Some(libc::EBADF) => {}
+            Err(_) => return None,
+        }
+    }
+    // The id was this process's all the while, or the list may be another's.
+    (read(process.pid) == Some(*process)).then_some(names)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn open_files(_process: &ChildProcess) -> Option<Vec<std::path::PathBuf>> {
+    None
+}
+
+/// The path behind one open file, or `None` for one that has none.
+#[cfg(target_os = "macos")]
+fn file_name(pid: libc::c_int, fd: i32) -> std::io::Result<Option<std::path::PathBuf>> {
+    use std::os::unix::ffi::OsStringExt as _;
+    /// `struct vnode_fdinfowithpath` of XNU's `sys/proc_info.h`, which `libc` does not carry: the
+    /// 24 bytes of its `struct proc_fileinfo`, which nothing here reads, and then the path.
+    #[repr(C)]
+    struct WithPath {
+        file: [u64; 3],
+        vnode: libc::vnode_info_path,
+    }
+    /// `PROC_PIDFDVNODEPATHINFO` there.
+    const FLAVOR: libc::c_int = 2;
+    let size = std::mem::size_of::<WithPath>();
+    let mut info = std::mem::MaybeUninit::<WithPath>::zeroed();
+    // SAFETY: the buffer is the C struct the flavor writes, of exactly the size passed.
+    let wrote = unsafe {
+        libc::proc_pidfdinfo(
+            pid,
+            fd,
+            FLAVOR,
+            info.as_mut_ptr().cast(),
+            size as libc::c_int,
+        )
+    };
+    if usize::try_from(wrote).ok() != Some(size) {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: the kernel filled all `size` bytes, checked above, and every field is plain data.
+    let info = unsafe { info.assume_init() };
+    let path: Vec<u8> = (info.vnode.vip_path.as_flattened().iter())
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
+    Ok((!path.is_empty()).then(|| std::ffi::OsString::from_vec(path).into()))
+}
+
 /// A C string in a fixed buffer, or `None` when it is empty.
 #[cfg(target_os = "macos")]
 pub(crate) fn text(raw: &[libc::c_char]) -> Option<String> {

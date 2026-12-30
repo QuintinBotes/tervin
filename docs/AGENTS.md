@@ -490,6 +490,17 @@ Two consequences worth knowing:
 - **Only the interactive TUI announces itself.** `claude -p 'something'` in a pane
   produces a Block like any other command, not a Thread.
 
+**After a restart Tervin offers the session again, in Claude Code and in Codex.** A pane that comes back as a new shell
+names the session and offers `claude --resume <id>` or `codex resume <id>`. "Type it" puts that at the prompt without a
+Return, and nothing runs before you press it. Codex does not say its session, so Tervin looks every 15 seconds
+which session files the Codex in the pane's front holds locked, by name only. It offers nothing when:
+
+- Codex has two sessions open, as after `/new`: which one is on screen cannot be told. A crash within about 20
+  seconds of `/new` can still offer the one before it.
+- Codex holds none itself, as when it uses its shared background server.
+- the session is in another Codex home than `CODEX_HOME` as Tervin has it, or `~/.codex`.
+- Codex runs under another program, such as `tmux`, or under `node` as the npm package does. Not on macOS: nothing is known.
+
 Any agent that adopts the same envelope is picked up the same way; nothing in the
 handling is specific to Claude Code beyond the names it reports.
 

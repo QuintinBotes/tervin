@@ -24,6 +24,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - A Board Task can run on it. A Role that may not edit is not held to that, because Muse edits files in the checkout without asking.
 - It is not offered in a container or on another machine.
 
+### Codex is offered again after a restart
+
+- A pane that had Codex open offers `codex resume` with its session after Tervin restarts, as it does for Claude Code. It is typed at the prompt only
+  when you press it, and never run. Only where exactly one session was open in that Codex: after `/new` there are two, and nothing is offered (#1006).
+
 ### Another hook that changes a command
 
 - When another of your Claude Code hooks rewrites a command, the Thread, the Ledger and a Run's trace name both: what Tervin's hook

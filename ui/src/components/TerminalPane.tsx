@@ -267,7 +267,7 @@ import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
 import { setGridLigatures } from "../lib/ligatures";
 import { attachGraphemes, type GraphemeMode } from "../lib/graphemes";
 import { attachKittyKeyboard, encodeKey } from "../lib/kittykeyboard";
-import { heldCommandLine, reachesHost, type AgentSession, type HeldCommand } from "../lib/session";
+import { heldCommandLine, reachesHost, resumeCommand, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -2638,14 +2638,17 @@ function newShellBanner(startedAt: string, program: string | null): string {
  * What a restored pane says about an agent session that was seen in it (spec 055, US6).
  *
  * Named and never typed: nothing is written to the new shell's input. The command is named only
- * for Claude Code, whose `--resume` takes the session id its transcript is named by; for any other
- * agent no command has been observed here, so none is named. Both strings were checked as short
- * tokens when they were saved and read (`session.ts`), so neither can carry an escape sequence.
+ * for Claude Code, whose `--resume` takes the session id its transcript is named by, and for a
+ * session Codex was seen to have open (`resumeCommand`); for any other no command has been
+ * observed here, so none is named. Both strings were checked as short tokens when they were saved
+ * and read (`session.ts`), so neither can carry an escape sequence.
  */
 function restoredAgentBanner(agent: AgentSession, resume: string | null): string {
   if (resume) {
     return (
-      paneNote("a Claude Code session was seen in this pane before Tervin restarted; it was not continued") +
+      paneNote(
+        `a ${agent.runtimeId === "codex" ? "Codex" : "Claude Code"} session was seen in this pane before Tervin restarted; it was not continued`,
+      ) +
       paneNote(`${resume} continues it`)
     );
   }
@@ -5172,10 +5175,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       const restoredAgent = restored?.restoredAgent;
       // Only for a pane that was on this machine: a session seen over ssh is on the other one,
       // and the shell about to start here is not (#409).
-      const resume =
-        restoredAgent?.runtimeId === "claude-code" && !restored?.remote
-          ? `claude --resume ${restoredAgent.sessionId}`
-          : null;
+      const resume = restoredAgent && !restored?.remote ? resumeCommand(restoredAgent) : null;
       if (restoredAgent) term.write(restoredAgentBanner(restoredAgent, resume));
       // The session's own resume comes first: the pane has one prompt, and the saved command
       // would start the same agent again from its beginning.
@@ -6987,7 +6987,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         pane?.heldCommand && stored === heldCommandLine(pane.heldCommand)
           ? t("app.toast.heldCommand", vars)
           : pane?.restoredAgent
-            ? t("app.toast.resumeAgent", vars)
+            ? t(pane.restoredAgent.runtimeId === "codex" ? "app.toast.resumeCodex" : "app.toast.resumeAgent", vars)
             : t("app.toast.storedCommand", vars);
       handles.offer = state.pushToast({
         // The person is asked to judge a command, so it is not taken away unread (#429).

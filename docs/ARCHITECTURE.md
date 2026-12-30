@@ -1231,6 +1231,13 @@ app on a version 4 daemon would read every refusal as about the connection.
 `an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
 holds the refusal at the handshake.
 
+**The Codex session of a pane is read from the names of the files it has open** (#1006). Codex says none on the terminal, but the
+process holds `thread-writer-locks/<uuid>.lock`. `tervin-app/src/codex_panes.rs` looks each 15 seconds at the job in front
+of each pane, with `terminal_core::process::open_files`, and sends every window `pane://codex-sessions`. The window saves the answer
+with its layout, as `agentSession`, because after a crash there is no process to ask. Exactly one lock, in the Codex home a new shell
+would use, is a session; two, as after `/new`, are none (`the_one_session_a_panes_codex_has_open_is_known_and_two_are_not`).
+Nothing is read while "Reopen last session" is off, and never what a file holds.
+
 **An idle agent in a pane can be paused** (#1006), off by default (`pauseAgentsAfter`, minutes, 0 is never).
 `tervin-app/src/agent_pause.rs` decides and `terminal-core/src/job.rs` signals. It pauses only what
 was seen to be idle: the agent said its turn ended, nothing since, and nobody gave it a line; no output, input or focus for that long;
