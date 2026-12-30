@@ -70,3 +70,9 @@ one-word turns. All of it is `lsof -p <pid>` of the process in the pane:
 - A second `codex resume <uuid>` while the first runs says "This conversation is open in another app", and offers
   to retry or fork. It does not write to it.
 - The shared background server was not running; how a pane looks while it runs is not seen.
+
+**Built on it, 2026-12-30.** `codex_panes.rs` looks each 15 s, the interval idle agents are looked at, and tells the windows; a
+window saves a change 1.2 s later. Not at the save itself: that would hold a save up for a daemon that does not answer, and
+a later save could then be written before an earlier one. No IPC command, no schema and no shell hook changed: one event more,
+from the host to the window. So no Codex review, by the task's own rule. Not known, and so not offered: Codex from npm (its
+leader is `node`), under `tmux`, suspended, on the shared server, or in another home. No real Codex was run for this part.

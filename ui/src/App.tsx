@@ -1100,6 +1100,7 @@ export default function App() {
       api.on<api.Delivery>("notification://delivery", (d) => {
         useWorkspace.setState({ failedDelivery: d.ok ? null : d });
       }),
+      api.on<Record<string, string | null>>("pane://codex-sessions", (found) => store().noteCodexSessions(found)),
       api.on<{ paneId: string; title: string; body: string }>("pane://notification", (p) => {
         // Always shown in Tervin's own notice rail, under Tervin's own words so the
         // program's text never reads as Tervin's. A macOS banner is the host's decision,
@@ -1241,7 +1242,7 @@ export default function App() {
         t.aside,
         t.muted,
       ]),
-      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program, p.content]),
+      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program, p.content, p.codexSession]),
     ]),
   );
   const restoreEnabled = useWorkspace((st) => st.appearance.restoreSession);

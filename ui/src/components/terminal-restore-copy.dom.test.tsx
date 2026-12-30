@@ -639,6 +639,34 @@ describe("A Claude Code session offered back after a restart", () => {
     expect(later.text).not.toContain("Claude Code");
   });
 
+  it("offers_the_session_codex_had_open_in_its_own_words_and_types_it_only_when_pressed", async () => {
+    const command = `codex resume ${SESSION}`;
+    const offer = () => useWorkspace.getState().toasts.find((toast) => toast.text.includes(command));
+    useWorkspace.setState({
+      panes: {
+        [OFFERED]: restoredPane(OFFERED, {
+          title: "api",
+          attachId: GONE_SESSION,
+          restoredAgent: { runtimeId: "codex", sessionId: SESSION, open: true },
+        }),
+      },
+    });
+    const host = await mount(OFFERED);
+    await waitFor(() => expect(screenOf(host)).toContain(`${command} continues it`));
+    expect(screenOf(host)).toContain("a Codex session was seen in this pane before Tervin restarted");
+    await waitFor(() => expect(shellOutput.has(`/fixture/${OFFERED}`)).toBe(true));
+    act(() => shellOutput.get(`/fixture/${OFFERED}`)!(new TextEncoder().encode("$ \x1b]133;B\x07")));
+
+    await waitFor(() => expect(offer()).toBeDefined());
+    expect(offer()!.text).toContain("Codex had a session open in “api”");
+    expect(offer()!.text).not.toContain("Claude");
+    expect(offer()!.parts).toContainEqual({ untrusted: command, ltr: true });
+    expect(typed()).toEqual([]);
+
+    offer()!.action!.onSelect();
+    expect(typed()).toEqual([command]);
+  });
+
   it("offers_nothing_for_a_pane_a_supervisor_handed_back", async () => {
     // The agent may still be running there; typing its resume into it would be input to it.
     useWorkspace.setState({

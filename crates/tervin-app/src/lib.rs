@@ -36,6 +36,7 @@ pub mod clarify;
 pub mod cli;
 pub mod clipboard_read;
 pub mod code_map;
+pub mod codex_panes;
 pub mod command_file;
 pub mod commands;
 pub mod config_watch;
@@ -1430,6 +1431,13 @@ pub fn run() -> anyhow::Result<()> {
                 });
             if let Err(e) = agent_pause::start(Arc::clone(&supervisor_state)) {
                 tracing::warn!("idle agents will not be paused: {e}");
+            }
+            let codex_handle = handle.clone();
+            let told = codex_panes::start(Arc::clone(&supervisor_state), move |found| {
+                let _ = codex_handle.emit(codex_panes::SESSIONS_EVENT, found);
+            });
+            if let Err(e) = told {
+                tracing::warn!("no Codex session of a pane will be offered again: {e}");
             }
 
             // Background work becomes visible from here on. The startup prune has
