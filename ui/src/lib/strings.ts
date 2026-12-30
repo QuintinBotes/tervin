@@ -4498,18 +4498,20 @@ export const STRINGS = {
     "This holds for the program below. Changing the program, its arguments or its environment in Settings goes back to ACP 1. A name without a path is looked up each time a session starts.",
   "settings.acpVersion.keep": "Keep ACP 1",
   "settings.keepRunning.hint":
-    "Off until you turn it on. A new Codex Thread you start in a worktree of its own then goes on after you quit Tervin, until you open it again or a day has passed. Any other Thread ends with Tervin, as now.",
+    "Off until you turn it on. A new Codex or Claude Code Thread you start in a worktree of its own then goes on after you quit Tervin, until you open it again or a day has passed. Any other ends with Tervin.",
   "settings.keepRunning.asks":
     "While Tervin is closed it answers nothing: what the agent asks waits, and is put to you when you open Tervin. What Codex does without asking goes on with nobody watching: commands its sandbox allows, and tools from your own MCP servers, which run outside that sandbox.",
+  "settings.keepRunning.claude":
+    "Claude Code waits at its next tool call, also at one your rules allow, because your rules are in Tervin. The tool it is running and what it is writing go on. If, when you quit, it has not asked Tervin about a tool call yet, or has not answered something Tervin sent it, it ends with Tervin.",
   "settings.keepRunning.risk":
     "The risk: any program that runs as you may be able to reach the agent while Tervin is closed, and approve what it asks. Tervin's checks make that harder and do not prevent it.",
   "settings.keepRunning.limits":
-    "Tervin has not been seen to do this with a real Codex turn, or across an update of an installed app. A newer Tervin put where this one is goes on with the agent. One in another folder can neither go on with it nor stop it. Do not open an older one while an agent is kept: it may only be able to stop it, or not know that it is there.",
+    "Tervin was seen to do this with one real Codex turn, for a minute. It has not been seen with a real Claude Code, for hours, or across an update of an installed app. A newer Tervin put where this one is goes on with the agent. One in another folder can neither go on with it nor stop it. Do not open an older one while an agent is kept: it may only be able to stop it, or not know that it is there.",
   "settings.keepRunning.switch": "Keep {name} running when Tervin closes",
   "settings.keepRunning.secret":
     "This profile uses a secret by a local address, and that address closes with Tervin.",
   "settings.keepRunning.none":
-    "None of your agent profiles can be kept: only Codex, through its app-server, can.",
+    "None of your agent profiles can be kept: only Codex, through its app-server, and Claude Code can.",
   "settings.secretAddress.hint":
     "Lets an agent read from a site with a secret, without Tervin handing it the secret. Each secret is for one site. Off until you set one up here.",
   "settings.secretAddress.route":
@@ -10806,6 +10808,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.keepTerminals.otherVersion",
   "settings.keepRunning.hint",
   "settings.keepRunning.asks",
+  "settings.keepRunning.claude",
   "settings.keepRunning.risk",
   "settings.keepRunning.limits",
   "settings.phone.hint",

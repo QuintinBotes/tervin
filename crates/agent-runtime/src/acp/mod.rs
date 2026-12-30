@@ -308,7 +308,7 @@ impl AcpRuntime {
                  new Thread.",
             ),
             hold: CapabilityLevel::unsupported(
-                "Tervin keeps only Codex running when it closes, not an ACP agent yet. Resume the \
+                "Tervin keeps only Codex and Claude Code running when it closes, not an ACP agent yet. Resume the \
                  Thread when you open Tervin again.",
             ),
             // Observed: `a_full_turn_produces_the_expected_event_stream`, the same pipe.

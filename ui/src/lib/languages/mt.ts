@@ -4110,19 +4110,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Moqri mill-aliases tax-shell u d-direttorji tal-konfigurazzjoni tiegħek, u xejn ma jiġi adottat awtomatikament.",
   "settings.agentProfiles.hint":
     "Profil wieħed għal kull installazzjoni jew kont, u jiddetermina kompletament liema kont jaħdem: l-aliases tax-shell ma japplikawx, u CLAUDE_CONFIG_DIR tal-ambjent jitnaddaf, qatt ma jintiret.",
-  "settings.keepRunning.hint":
-    "Mitfi sakemm tixgħelu. Thread ġdid ta' Codex li tibda f'worktree tiegħu stess imbagħad jibqa' għaddej wara li tagħlaq Tervin, sakemm terġa' tiftħu jew tgħaddi ġurnata. Kull Thread ieħor jintemm ma' Tervin, bħal issa.",
   "settings.keepRunning.asks":
     "Waqt li Tervin ikun magħluq ma jwieġeb xejn: dak li jistaqsi l-aġent jistenna, u jitressaq quddiemek meta tiftaħ Tervin. Dak li Codex jagħmel mingħajr ma jistaqsi jkompli bla ħadd jara: kmandi li s-sandbox tiegħu jippermetti, u għodod mis-servers MCP tiegħek stess, li jaħdmu barra minn dak is-sandbox.",
   "settings.keepRunning.risk":
     "Ir-riskju: kull programm li jaħdem f'ismek jista' jkun kapaċi jilħaq l-aġent waqt li Tervin ikun magħluq, u japprova dak li jistaqsi. Il-kontrolli ta' Tervin jagħmluha aktar diffiċli u ma jipprevjenuhiex.",
-  "settings.keepRunning.limits":
-    "Tervin ma deherx jagħmel dan b'dawra reali ta' Codex, jew minn aġġornament ta' app installata għall-ieħor. Tervin aktar ġdid imqiegħed fejn hu dan ikompli bl-aġent. Wieħed f'fowlder ieħor la jista' jkompli bih u lanqas iwaqqfu. Tiftaħx wieħed eqdem waqt li aġent ikun miżmum: jista' jkun li jista' biss iwaqqfu, jew ma jafx li hu hemm.",
   "settings.keepRunning.switch": "Żomm {name} għaddej meta Tervin jingħalaq",
   "settings.keepRunning.secret":
     "Dan il-profil juża sigriet b'indirizz lokali, u dak l-indirizz jingħalaq ma' Tervin.",
-  "settings.keepRunning.none":
-    "L-ebda wieħed mill-profili tal-aġenti tiegħek ma jista' jinżamm: Codex biss, permezz tal-app-server tiegħu, jista'.",
   "settings.secretAddress.hint":
     "Iħalli aġent jaqra minn sit b'sigriet, mingħajr ma Tervin jgħaddilu s-sigriet. Kull sigriet huwa għal sit wieħed. Mitfi sakemm tissettja wieħed hawn.",
   "settings.secretAddress.route":

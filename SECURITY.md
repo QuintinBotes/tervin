@@ -2142,7 +2142,7 @@ memory: **no test has written to or read from a real Keychain**.
 
 ### An agent that goes on when Tervin closes
 
-Off by default, per agent profile, and only for a new Codex Thread in a worktree of its own (#911). A
+Off by default, per agent profile, and only for a new Codex or Claude Code Thread in a worktree of its own (#911). A
 process of Tervin's own then holds the agent's pipes while no window is open.
 
 - **It answers nothing.** It holds no rules and writes to the agent only what a Tervin sent. What was
@@ -2153,6 +2153,11 @@ process of Tervin's own then holds the agent's pipes while no window is open.
   attach, and approve what the agent asks. Today, without this, only the open window holds that pipe. The
   next window says so where it sees that something else took the agent, but cannot undo what was approved. This is why
   the switch is off.
+- **Claude Code asks through a hook, whose own process waits.** Tervin's hook client keeps each tool call open until a
+  Tervin answers. It refuses the call when what holds the agent is gone, when the agent is, and after 25 hours, and a client that is
+  killed is a refusal too (`onFailure: "block"`). It never says `allow`. While Tervin is closed the name of its socket is free, so it asks the kernel
+  which program answers, and takes only Tervin's own at the path it was started for, not one descended from Claude Code: the same check as above, and no more of a
+  boundary. An agent that was not seen to use the hook itself, by its process, is not let go. One that turns hooks off in its own settings afterwards is not stopped.
 - **An update is let in by its place.** The process accepts whatever program is at the path Tervin ran from, so a newer
   build put there goes on with the agent, and so could anything else that can write there. A Tervin at another path is
   refused. The window knows the process by the id and start time in the record, because an update takes its file away:
@@ -2162,8 +2167,8 @@ process of Tervin's own then holds the agent's pipes while no window is open.
   that. It starts only where a rule you wrote allows `start-agent <profile-id>` in that project, and is recorded in the
   audit log first, without the prompt and without what the agent's program said if it fails. The log cannot say which program asked. The rule covers any prompt. `tervin agent list`
   shows such an agent and `tervin agent stop` ends it.
-- **On disk** are a socket, an empty lock file and a record, readable by you alone. The record has process
-  ids with start times, paths, the Thread's and Codex's ids and how it was launched, and no prompt,
+- **On disk** are a socket, an empty lock file, a record and, for Claude Code, the settings file that names its hook, readable by you alone. The record has process
+  ids with start times, paths, the Thread's and the agent's session ids and how it was launched, and no prompt,
   output, environment or secret. What the agent printed meanwhile is in the process's memory, and can
   hold whatever the agent printed. The agent's arguments are in the process list for that process too.
 - **The environment** the agent was started with is in that process's memory as it is in the agent's,

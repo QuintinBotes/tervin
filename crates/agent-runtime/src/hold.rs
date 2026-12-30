@@ -44,12 +44,17 @@ const OLDEST: u32 = 2;
 /// A new field needs no new number: give it a default, so what an older build left is read, and
 /// [`read_whole`] has that older build refuse one it does not know. Raise it where a field changes its meaning
 /// or goes, and go on reading the ones before: `tests/fixtures/held_state_1.json` in `tervin-app`
-/// is what a build of today leaves, and stays readable.
+/// is what a build of today leaves with a Codex, `held_claude_state_1.json` with a Claude Code, and
+/// both stay readable.
 pub const STATE: u32 = 1;
 
 /// Whether an agent can be held here. Who is on the other end of a socket is read the way
 /// macOS answers it, and a holder that cannot tell refuses everyone.
 pub const SUPPORTED: bool = cfg!(target_os = "macos");
+
+/// Why no agent is held anywhere else, and what to do.
+pub(crate) const ONLY_MACOS: &str = "Tervin can keep an agent running only on macOS, where it can \
+    tell which program asks for it. Resume the Thread when you open Tervin again.";
 
 /// How long an agent runs with no Tervin attached before its holder ends it (Q2).
 pub const UNATTENDED: Duration = Duration::from_secs(24 * 60 * 60);
@@ -326,6 +331,20 @@ pub enum End {
     Lost,
 }
 
+impl End {
+    /// Whether the agent is known to have ended, with everything in its process group.
+    pub(crate) fn reaped(&self, agent: &Process) -> Result<(), String> {
+        match self {
+            Self::Exited(ended) if ended.left => Err(format!(
+                "the agent ended, and something it started (process group {}) is still running or could not be checked",
+                agent.pid
+            )),
+            Self::Exited(_) => Ok(()),
+            Self::Lost => Err(LOST.into()),
+        }
+    }
+}
+
 pub(crate) fn control(message: &impl Serialize) -> io::Result<Vec<u8>> {
     let json = serde_json::to_vec(message)?;
     framed(CONTROL, &[&json])
@@ -402,6 +421,17 @@ async fn read_frame(from: &mut OwnedReadHalf) -> io::Result<Frame> {
 
 // ------------------------------------------------------------------- who is on the socket
 
+/// Whether the holder that answers at `socket` is there, by the lock it has for its whole life.
+/// Taking it for a moment is no harm: a holder takes it before it starts its agent.
+pub(crate) fn is_there(socket: &Path) -> bool {
+    std::fs::File::open(lock_of(socket)).is_ok_and(|lock| {
+        matches!(
+            lock.try_lock_shared(),
+            Err(std::fs::TryLockError::WouldBlock)
+        )
+    })
+}
+
 /// The process on the other end of `fd`, refused unless it runs `program` and nothing it
 /// descends from is `agent`. **This narrows who may attach and is not a boundary**: a program
 /// running as the same person can still get inside Tervin's own (spec 056, D5).
@@ -415,18 +445,39 @@ pub(crate) fn check_peer(
     if program_of(token)? != program {
         return Err(format!("process {pid} is not Tervin"));
     }
+    if descends(pid, agent)? {
+        return Err(format!("process {pid} was started by the agent"));
+    }
+    Ok(pid)
+}
+
+/// Whether process `pid` is `agent` or was started by it, however far up.
+#[cfg(target_os = "macos")]
+fn descends(pid: u32, agent: Option<u32>) -> Result<bool, String> {
     let mut at = pid;
     // Far more parents than any real chain has; a longer one is a loop in what was read.
     for _ in 0..64 {
         if Some(at) == agent {
-            return Err(format!("process {pid} was started by the agent"));
+            return Ok(true);
         }
         if at <= 1 {
-            return Ok(pid);
+            return Ok(false);
         }
         at = parent(at)?;
     }
     Err(format!("the parents of process {pid} could not be read"))
+}
+
+/// Whether the process on the other end of `fd` runs `program` and was started by `agent`.
+#[cfg(target_os = "macos")]
+pub(crate) fn is_from(fd: std::os::fd::RawFd, program: &Path, agent: u32) -> Result<bool, String> {
+    let (pid, token) = peer(fd)?;
+    Ok(program_of(token)? == program && descends(pid, Some(agent))?)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn is_from(_: std::os::fd::RawFd, _: &Path, _: u32) -> Result<bool, String> {
+    Ok(false)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -671,6 +722,140 @@ async fn ended_by(hold: &Hold, message: &ToHolder) -> Result<Ended, String> {
     }
 }
 
+/// Ends the agent of a take-back that was dropped before it was done.
+pub(crate) struct EndOnDrop(pub Option<Arc<Link>>);
+
+impl Drop for EndOnDrop {
+    fn drop(&mut self) {
+        if let Some(link) = &self.0 {
+            link.stop();
+        }
+    }
+}
+
+/// The longest line read from a held agent (spec 056 D3). Half of what its holder keeps, so one
+/// line can never fill that and stop the agent for good; a command's whole output, the longest
+/// thing an agent puts on a line, is far below it.
+pub(crate) const MOST_LINE: usize = 32 * 1024 * 1024;
+
+/// How much an agent prints between two reports that it was handled, which is what lets its holder
+/// forget it: small beside what the holder keeps, and not a message per line.
+const TELL_EVERY: u64 = 256 * 1024;
+
+/// Where the reader of a held agent stopped.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ReadTo {
+    /// The start of the first line it did not handle.
+    pub through: u64,
+    /// Inside a line past [`MOST_LINE`], whose rest is not read either.
+    pub dropping: bool,
+}
+
+/// One thing read of a held agent.
+pub(crate) enum Said {
+    /// A line of its protocol, and when it was printed.
+    Line { at: u64, text: String },
+    /// A line past [`MOST_LINE`] began, which is not read.
+    TooLong { at: u64 },
+    /// What it wrote on stderr.
+    Err(String),
+    /// Everything printed before this window had the agent has been given.
+    CaughtUp,
+}
+
+/// What a held agent prints, a line at a time.
+pub(crate) struct Lines {
+    pieces: mpsc::UnboundedReceiver<Piece>,
+    link: Arc<Link>,
+    /// The piece being divided, how much of it was, where it began and when it was printed.
+    piece: Vec<u8>,
+    divided: usize,
+    offset: u64,
+    at: u64,
+    line: Vec<u8>,
+    to: ReadTo,
+    told: u64,
+}
+
+impl Lines {
+    pub fn new(pieces: mpsc::UnboundedReceiver<Piece>, link: Arc<Link>, to: ReadTo) -> Self {
+        Self {
+            pieces,
+            link,
+            piece: Vec::new(),
+            divided: 0,
+            offset: to.through,
+            at: 0,
+            line: Vec::new(),
+            told: to.through,
+            to,
+        }
+    }
+
+    /// Where the reader is once it has handled what it was given last. What is after that is sent
+    /// again to whoever is next.
+    pub fn to(&self) -> ReadTo {
+        self.to
+    }
+
+    /// The next thing, and `None` once the agent's output is over. Asking for it says that the
+    /// last was handled; a caller that stops waiting loses nothing.
+    pub async fn next(&mut self) -> Option<Said> {
+        loop {
+            while let Some(part) = (self.piece[self.divided..])
+                .split_inclusive(|b| *b == b'\n')
+                .next()
+            {
+                let ends = part.ends_with(b"\n");
+                let through = self.offset + (self.divided + part.len()) as u64;
+                let long = self.to.dropping || self.line.len() + part.len() > MOST_LINE;
+                if !long {
+                    self.line.extend_from_slice(part);
+                }
+                self.divided += part.len();
+                if long {
+                    let began = !std::mem::replace(&mut self.to.dropping, !ends);
+                    self.to.through = through;
+                    self.line = Vec::new();
+                    if began {
+                        return Some(Said::TooLong { at: self.at });
+                    }
+                } else if ends {
+                    self.to.through = through;
+                    return Some(self.whole_line());
+                }
+            }
+            if self.to.through - self.told >= TELL_EVERY {
+                self.told = self.to.through;
+                self.link.done(self.told);
+            }
+            match self.pieces.recv().await {
+                Some(Piece::Out { offset, at, bytes }) => {
+                    (self.piece, self.divided, self.offset, self.at) = (bytes, 0, offset, at);
+                }
+                Some(Piece::Err(bytes)) => {
+                    return Some(Said::Err(String::from_utf8_lossy(&bytes).into_owned()))
+                }
+                Some(Piece::CaughtUp) => return Some(Said::CaughtUp),
+                // Its last line, where it ended without finishing one.
+                None if !self.line.is_empty() => return Some(self.whole_line()),
+                None => return None,
+            }
+        }
+    }
+
+    fn whole_line(&mut self) -> Said {
+        let text = String::from_utf8_lossy(&self.line).trim().to_string();
+        self.line.clear();
+        Said::Line { at: self.at, text }
+    }
+}
+
+/// When a holder read something, as an event's time.
+pub(crate) fn printed_at(ms: u64) -> Option<tervin_core::Timestamp> {
+    tervin_core::Timestamp::from_timestamp_millis(i64::try_from(ms).ok()?)
+}
+
 /// Past the holder's own grace, its kill and its last look at the group.
 pub const ENDS: Duration = Duration::from_secs(10);
 
@@ -837,6 +1022,11 @@ impl Link {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.waiting.lock().insert(id, tx);
+        // Looked at after it is in, because what waits is let go right after the end is said.
+        if self.end.borrow().is_some() {
+            self.waiting.lock().remove(&id);
+            return Err("the process holding the agent went away".into());
+        }
         if let Err(e) = self.send(&ToHolder::Write { id, line }) {
             self.waiting.lock().remove(&id);
             return Err(e);

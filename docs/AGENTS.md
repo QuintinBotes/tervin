@@ -220,12 +220,12 @@ Three things the adapter is deliberately careful about:
   stopped it, so it never ran, and the event credits Codex, not Tervin Rules, because
   claiming Tervin's gate fired when it did not would be the worst kind of wrong.
 
-### Keeping a Codex Thread when Tervin closes
+### Keeping a Codex or Claude Code Thread when Tervin closes
 
 Settings, Agent tools, "Keep running when Tervin closes" is a switch per profile (`keep_on_quit = true`
 in `agents.toml`), off. A new Thread you start in the composer under such a profile, in a worktree of its
-own and over `codex app-server`, goes on when you quit Tervin. A Thread that is not kept although its
-profile asks says so when it starts if you resumed it, or started it in your own files or on `codex exec`;
+own, over `codex app-server` or on Claude Code 2.1.295 or later, goes on when you quit Tervin. A Thread that is not kept although its
+profile asks says so when it starts if you resumed it, or started it in your own files, on `codex exec` or on an older Claude Code;
 a fork's and a Task's end with Tervin and do not say so. A profile with a secret by a local address is refused, because that address closes with
 Tervin. One real Codex turn was seen to go on this way for a minute and to have its waiting question answered by
 the next Tervin (codex-cli 0.180.0). Hours, and quitting the real window, were not tried, so the
@@ -233,6 +233,14 @@ capability is Partial.
 
 - **While Tervin is closed nothing is answered.** The agent waits at its next question. After 24 hours
   with no Tervin it is ended.
+- **Claude Code waits at its next tool call, whatever it is**, also at one your rules allow without asking: it asks
+  Tervin about each, and the rules are in Tervin. The tool it is running and the text it is writing go on. When you open Tervin
+  each waiting call meets your rules, and only what they leave to you is put to you.
+- **A Claude Code that has not asked Tervin about any tool call yet is ended at the quit**, because nothing has shown that
+  its next one would wait (`disableAllHooks` in your settings turns Tervin's hook off, and doing that later, while it runs, is not
+  noticed). Also one that has not answered something Tervin sent it, or whose refused call has no result yet. Resume goes on with the conversation.
+- **One call can wait 25 hours in all**, with Tervin open or not. Then it is refused, and Claude Code is told that nobody answered. A real Claude
+  Code was seen to wait two and a half hours on such a hook and to obey its refusal (2.1.358), and was not tried in a Thread that is kept.
 - **When you open Tervin** the Thread is live again, its output from meanwhile is on the timeline at the
   time it happened, and what it asked is asked again under the rules as they are now. An "allow for this
   task" from before the quit is gone.
@@ -279,6 +287,7 @@ rules:
 - `tervin` has to be the program of the Tervin you open. A link to it is fine; a copy elsewhere is refused and names the right one.
 - The agent has the environment of the shell you type this in, which can differ from Tervin's. A `CODEX_HOME` exported
   there picks the Codex account, unless the profile sets one.
+- Claude Code is refused: it is let go only after it has asked Tervin about a tool call, and this command leaves right after the prompt.
 - Any other agent is refused: nothing can keep it running without a window. With Tervin open, start it there, or use
   `tervin ctl launch-task` for a Task.
 - No real Codex turn has been run this way, only a stand-in for it.

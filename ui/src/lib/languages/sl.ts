@@ -4048,19 +4048,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Prebrano iz vzdevkov lupine in konfiguracijskih map; nič se ne prevzame samodejno.",
   "settings.agentProfiles.hint":
     "Po en profil na namestitev ali račun in ta popolnoma določa, kateri račun teče: vzdevki lupine ne veljajo, CLAUDE_CONFIG_DIR iz okolja pa se počisti in nikoli ne podeduje.",
-  "settings.keepRunning.hint":
-    "Izklopljeno, dokler ne vklopite. Nov Thread Codex, ki ga zaženete v lastnem delovnem drevesu, potem teče naprej, ko zaprete Tervin, dokler ga spet ne odprete ali ne mine dan. Vsak drug Thread se konča s Tervinom, kot zdaj.",
   "settings.keepRunning.asks":
     "Ko je Tervin zaprt, ne odgovori na nič: kar agent vpraša, počaka in je predloženo vam, ko odprete Tervin. Kar Codex naredi brez vprašanja, teče naprej, brez nadzora: ukazi, ki jih dovoli njegov peskovnik, in orodja vaših strežnikov MCP, ki tečejo zunaj tega peskovnika.",
   "settings.keepRunning.risk":
     "Tveganje: vsak program, ki teče z vašimi pravicami, lahko morda doseže agenta, medtem ko je Tervin zaprt, in odobri, kar vpraša. Tervinova preverjanja to otežijo in tega ne preprečijo.",
-  "settings.keepRunning.limits":
-    "Tega pri pravi potezi Codex ali čez posodobitev nameščene aplikacije pri Tervinu še niso videli. Novejši Tervin, postavljen na mesto tega, gre z agentom naprej. Tervin v drugi mapi z njim ne more naprej in ga ne more ustaviti. Dokler je agent ohranjen, ne odpirajte starejšega: morda ga lahko le ustavi ali pa ne ve, da je tam.",
   "settings.keepRunning.switch": "Naj {name} teče naprej, ko se Tervin zapre",
   "settings.keepRunning.secret":
     "Ta profil uporablja skrivnost prek lokalnega naslova in ta naslov se zapre s Tervinom.",
-  "settings.keepRunning.none":
-    "Nobenega vašega profila agenta ni mogoče obdržati: to zmore samo Codex, prek svojega app-serverja.",
   "settings.secretAddress.hint":
     "Agentu dovoli brati s spletišča s skrivnostjo, ne da bi mu Tervin skrivnost predal. Vsaka skrivnost je za eno spletišče. Izklopljeno, dokler tukaj katere ne nastavite.",
   "settings.secretAddress.route":

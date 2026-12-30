@@ -53,6 +53,8 @@ it("the_switch_is_off_and_the_risk_is_said_beside_it", () => {
   const text = view.container.textContent!;
   expect(text).toContain("any program that runs as you may be able to reach the agent");
   expect(text).toContain("While Tervin is closed it answers nothing");
+  // The other agent stops sooner than the first, and that is said too.
+  expect(text).toContain("Claude Code waits at its next tool call, also at one your rules allow");
   // What nobody gates is said before it is turned on (spec 056 D2).
   expect(text).toContain("commands its sandbox allows, and tools from your own MCP servers");
   expect(text).toContain("A newer Tervin put where this one is goes on with the agent.");

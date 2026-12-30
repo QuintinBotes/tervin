@@ -4010,19 +4010,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Lest fra shell-aliasene og konfigurasjonsmappene dine, og ingenting tas i bruk automatisk.",
   "settings.agentProfiles.hint":
     "Én profil per installasjon eller konto, og den bestemmer fullt ut hvilken konto som kjører: shell-aliaser gjelder ikke, og en omgivende CLAUDE_CONFIG_DIR tømmes, aldri arvet.",
-  "settings.keepRunning.hint":
-    "Av til du slår det på. En ny Codex-Thread du starter i et eget worktree fortsetter da etter at du avslutter Tervin, til du åpner det igjen eller en dag har gått. Enhver annen Thread avsluttes med Tervin, som nå.",
   "settings.keepRunning.asks":
     "Mens Tervin er lukket, svarer det ikke på noe: det agenten spør om venter, og legges frem for deg når du åpner Tervin. Det Codex gjør uten å spørre, fortsetter uten at noen ser på: kommandoer sandkassen tillater, og verktøy fra dine egne MCP-servere, som kjører utenfor sandkassen.",
   "settings.keepRunning.risk":
     "Risikoen: ethvert program som kjører som deg, kan kanskje nå agenten mens Tervin er lukket, og godkjenne det den spør om. Tervins sjekker gjør det vanskeligere og hindrer det ikke.",
-  "settings.keepRunning.limits":
-    "Tervin er ikke sett å gjøre dette med en ekte Codex-runde, eller gjennom en oppdatering av en installert app. En nyere Tervin satt der denne er, fortsetter med agenten. En i en annen mappe kan verken fortsette med den eller stoppe den. Ikke åpne en eldre mens en agent holdes: den kan kanskje bare stoppe den, eller ikke vite at den er der.",
   "settings.keepRunning.switch": "Hold {name} i gang når Tervin lukkes",
   "settings.keepRunning.secret":
     "Denne profilen bruker en hemmelighet via en lokal adresse, og den adressen lukkes med Tervin.",
-  "settings.keepRunning.none":
-    "Ingen av agentprofilene dine kan holdes i gang: bare Codex, gjennom app-server, kan det.",
   "settings.secretAddress.hint":
     "Lar en agent lese fra et nettsted med en hemmelighet, uten at Tervin gir den hemmeligheten. Hver hemmelighet er for ett nettsted. Av til du setter opp en her.",
   "settings.secretAddress.route":

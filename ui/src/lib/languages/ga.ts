@@ -4198,19 +4198,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Léite ó d'ailiasanna blaoisce agus ó do chomhadlanna cumraíochta, agus ní ghlactar le rud ar bith go huathoibríoch.",
   "settings.agentProfiles.hint":
     "Próifíl amháin in aghaidh na suiteála nó an chuntais, agus cinneann sí go hiomlán cén cuntas a ritheann: níl feidhm ag ailiasanna blaoisce, agus glantar CLAUDE_CONFIG_DIR timpeallachta, ní fhaightear le hoidhreacht riamh é.",
-  "settings.keepRunning.hint":
-    "Múchta go dtí go gcuireann tú ar siúl é. Leanann Thread nua Codex a thosaíonn tú i worktree dá chuid féin ar aghaidh ansin tar éis duit Tervin a scor, go dtí go n-osclaíonn tú arís é nó go mbíonn lá caite. Críochnaíonn aon Thread eile le Tervin, mar a dhéanann anois.",
   "settings.keepRunning.asks":
     "Fad atá Tervin dúnta ní fhreagraíonn sé rud ar bith: fanann a n-iarrann an gníomhaire, agus cuirtear chugat é nuair a osclaíonn tú Tervin. Leanann a ndéanann Codex gan fiafraí ar aghaidh gan aon duine ag faire: orduithe a cheadaíonn a bhosca gainimh, agus uirlisí ó do fhreastalaithe MCP féin, a ritheann lasmuigh den bhosca gainimh sin.",
   "settings.keepRunning.risk":
     "An riosca: d'fhéadfadh aon chlár a ritheann mar thusa a bheith in ann an gníomhaire a shroichint fad atá Tervin dúnta, agus a n-iarrann sé a fhaomhadh. Déanann seiceálacha Tervin é sin níos deacra agus ní choisceann siad é.",
-  "settings.keepRunning.limits":
-    "Ní fhacthas Tervin á dhéanamh seo le babhta fíor Codex, ná thar nuashonrú ar aip shuiteáilte. Leanann Tervin níos nuaí a chuirtear san áit a bhfuil an ceann seo leis an ngníomhaire. Ní féidir le ceann i bhfillteán eile leanúint leis ná é a stopadh. Ná hoscail ceann níos sine fad atá gníomhaire á choinneáil: b'fhéidir nach bhféadfadh sé ach é a stopadh, nó nach mbeadh a fhios aige go bhfuil sé ann.",
   "settings.keepRunning.switch": "Coinnigh {name} ag rith nuair a dhúnann Tervin",
   "settings.keepRunning.secret":
     "Úsáideann an phróifíl seo rún trí sheoladh logánta, agus dúnann an seoladh sin le Tervin.",
-  "settings.keepRunning.none":
-    "Ní féidir aon cheann de do phróifílí gníomhaire a choinneáil: ní féidir ach Codex, trína app-server.",
   "settings.secretAddress.hint":
     "Ligeann sé do ghníomhaire léamh ó shuíomh le rún, gan Tervin an rún a thabhairt dó. Tá gach rún do shuíomh amháin. Múchta go dtí go socraíonn tú ceann anseo.",
   "settings.secretAddress.route":

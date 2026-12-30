@@ -3412,16 +3412,11 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.breaker.evals": "它自己的评测中，插件组在五个案例中有三个得分更差、没有一个更好（平均差值 -0.147），此后未重新评分。",
   "settings.foundAgents.hint": "读取自你的 shell 别名和配置目录，不会自动采用任何内容。",
   "settings.agentProfiles.hint": "每个安装或账户一个配置档案，它完全决定运行哪个账户：shell 别名不适用，环境中的 CLAUDE_CONFIG_DIR 会被清除，从不继承。",
-  "settings.keepRunning.hint":
-    "在你开启之前是关闭的。之后你在其自己的 worktree 中启动的新 Codex Thread，会在你退出 Tervin 后继续运行，直到你再次打开它或过了一天。其他任何 Thread 仍与现在一样随 Tervin 结束。",
   "settings.keepRunning.asks":
     "Tervin 关闭期间它不回答任何问题：Agent 的询问会等待，在你打开 Tervin 时向你提出。Codex 无需询问即可做的事会在无人看着的情况下继续：其沙箱允许的命令，以及你自己 MCP 服务器中的工具（在该沙箱之外运行）。",
   "settings.keepRunning.risk": "风险：Tervin 关闭期间，任何以你身份运行的程序都可能访问该 Agent，并批准它的询问。Tervin 的检查增加了难度，但无法阻止。",
-  "settings.keepRunning.limits":
-    "Tervin 尚未观察到它对真实的 Codex 轮次、或跨已安装应用更新做到这一点。放到原位置的更新版 Tervin 会继续处理该 Agent。位于其他文件夹的版本既不能继续处理也不能停止它。有 Agent 被保留时不要打开旧版本：它可能只能停止它，或不知道它的存在。",
   "settings.keepRunning.switch": "Tervin 关闭时让 {name} 继续运行",
   "settings.keepRunning.secret": "此配置档案使用按本地地址提供的机密信息，而该地址随 Tervin 关闭。",
-  "settings.keepRunning.none": "你的 Agent 配置档案都无法保留：只有经由 app-server 的 Codex 可以。",
   "settings.secretAddress.hint": "让 Agent 使用机密信息从某个站点读取，而 Tervin 不把机密信息交给它。每个机密只用于一个站点。在你在此设置之前是关闭的。",
   "settings.secretAddress.route":
     "{profile} 得到一个名为 {name} 的替身，以及作为 {address_env} 的这台 Mac 上的地址。发往该地址的请求会转到 {host}。",

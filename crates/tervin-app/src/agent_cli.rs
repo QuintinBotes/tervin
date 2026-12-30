@@ -281,6 +281,13 @@ pub async fn start(state: &Arc<AppState>, asked: &Asked, dir: &Path) -> Result<S
 /// Whether what `profile` starts can be left running with no window, or why not and what to do.
 fn can_go_on(profile: &AgentProfile, level: CapabilityLevel) -> Result<(), String> {
     let name = &profile.name;
+    if profile.runtime_id == agent_runtime::claude::RUNTIME_ID {
+        return Err(format!(
+            "`{name}` runs Claude Code, and Tervin lets one go on only after it has asked Tervin \
+             about a tool call, which shows that its next one would wait. Open Tervin and start \
+             it there."
+        ));
+    }
     if !level.is_usable() {
         return Err(format!(
             "`{name}` cannot run with Tervin closed: {} Open Tervin and start it there.",

@@ -4035,19 +4035,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Pročitano iz aliasa vašeg shella i konfiguracijskih mapa, a ništa se ne preuzima automatski.",
   "settings.agentProfiles.hint":
     "Jedan profil po instalaciji ili računu, i on u potpunosti određuje koji račun radi: aliasi shella ne vrijede, a CLAUDE_CONFIG_DIR iz okruženja briše se i nikad ne nasljeđuje.",
-  "settings.keepRunning.hint":
-    "Isključeno dok ne uključite. Novi Codex Thread koji pokrenete u vlastitom worktreeu tada nastavlja nakon što zatvorite Tervin, dok ga ponovno ne otvorite ili dok ne prođe jedan dan. Svaki drugi Thread završava s Tervinom, kao i sada.",
   "settings.keepRunning.asks":
     "Dok je Tervin zatvoren, ni na što ne odgovara: ono što agent pita čeka i stavlja se pred vas kad otvorite Tervin. Ono što Codex radi bez pitanja nastavlja se dok nitko ne gleda: naredbe koje njegov sandbox dopušta i alati iz vaših vlastitih MCP poslužitelja, koji rade izvan tog sandboxa.",
   "settings.keepRunning.risk":
     "Rizik: svaki program koji se izvršava kao vi možda može doći do agenta dok je Tervin zatvoren i odobriti ono što pita. Tervinove provjere to otežavaju i ne sprječavaju.",
-  "settings.keepRunning.limits":
-    "Tervin nije viđen da to radi s pravim Codex krugom ni preko ažuriranja instalirane aplikacije. Noviji Tervin stavljen na mjesto ovoga nastavlja s agentom. Onaj u drugoj mapi ne može ni nastaviti s njim ni zaustaviti ga. Ne otvarajte stariji dok se agent čuva: možda ga samo može zaustaviti ili ne zna da je ondje.",
   "settings.keepRunning.switch": "Neka {name} nastavi raditi kad se Tervin zatvori",
   "settings.keepRunning.secret":
     "Ovaj profil koristi tajnu preko lokalne adrese, a ta se adresa zatvara s Tervinom.",
-  "settings.keepRunning.none":
-    "Nijedan vaš profil agenta ne može se čuvati: može samo Codex, preko svog app-servera.",
   "settings.secretAddress.hint":
     "Dopušta agentu da čita s web-mjesta pomoću tajne, a da mu Tervin tajnu ne preda. Svaka je tajna za jedno web-mjesto. Isključeno dok ovdje ne postavite jednu.",
   "settings.secretAddress.route":

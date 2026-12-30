@@ -4017,19 +4017,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Læst fra dine shell-aliasser og konfigurationsmapper, og intet overtages automatisk.",
   "settings.agentProfiles.hint":
     "Én profil pr. installation eller konto, og den bestemmer helt, hvilken konto der kører: shell-aliasser gælder ikke, og en omgivende CLAUDE_CONFIG_DIR ryddes, nedarves aldrig.",
-  "settings.keepRunning.hint":
-    "Slået fra, indtil du slår det til. En ny Codex-Thread, du starter i sit eget worktree, fortsætter så, efter at du har afsluttet Tervin, indtil du åbner den igen, eller der er gået et døgn. Alle andre Threads slutter med Tervin, som nu.",
   "settings.keepRunning.asks":
     "Mens Tervin er lukket, svarer den på intet: det, agenten spørger om, venter og forelægges dig, når du åbner Tervin. Det, Codex gør uden at spørge, fortsætter, uden at nogen ser med: kommandoer, dens sandbox tillader, og værktøjer fra dine egne MCP-servere, som kører uden for den sandbox.",
   "settings.keepRunning.risk":
     "Risikoen: ethvert program, der kører som dig, kan måske nå agenten, mens Tervin er lukket, og godkende det, den beder om. Tervins tjek gør det sværere og forhindrer det ikke.",
-  "settings.keepRunning.limits":
-    "Tervin er ikke set gøre dette med en rigtig Codex-tur eller hen over en opdatering af en installeret app. En nyere Tervin lagt, hvor denne er, fortsætter med agenten. En i en anden mappe kan hverken fortsætte med den eller stoppe den. Åbn ikke en ældre, mens en agent holdes: den kan måske kun stoppe den eller ved ikke, at den er der.",
   "settings.keepRunning.switch": "Bliv ved med at køre {name}, når Tervin lukker",
   "settings.keepRunning.secret":
     "Denne profil bruger en hemmelighed via en lokal adresse, og den adresse lukker med Tervin.",
-  "settings.keepRunning.none":
-    "Ingen af dine agentprofiler kan holdes: kun Codex, gennem dens app-server, kan.",
   "settings.secretAddress.hint":
     "Lader en agent læse fra et websted med en hemmelighed, uden at Tervin udleverer hemmeligheden til den. Hver hemmelighed er til ét websted. Slået fra, indtil du sætter en op her.",
   "settings.secretAddress.route":

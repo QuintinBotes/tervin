@@ -1894,15 +1894,23 @@ carry no running-total or local execution proof, so Usage leaves those reports a
 The window's cost sum and terminal readout use runtime-reported money. The ledger continues
 to seal its stored cost JSON bytes.
 
-### A Codex Thread can go on when Tervin closes, and nothing is answered meanwhile
+### A Codex or Claude Code Thread can go on when Tervin closes, and nothing is answered meanwhile
 
-Spec 056 (#911), for a Codex app-server Thread the person starts in the composer, in a worktree of its
+Spec 056 (#911), for a Codex app-server or Claude Code Thread the person starts in the composer, in a worktree of its
 own, under a profile whose `keep_on_quit` is on. It is off by default, and the capability `hold` is
-`Partial`: one real Codex turn was seen to do it for a minute, and none for hours. The process that holds the agent is
+`Partial`: one real Codex turn was seen to do it for a minute, none for hours, and no real Claude Code. The process that holds the agent is
 `agent-runtime/src/holder.rs`, its protocol and the window's end of it `hold.rs`, Codex's half
 `AgentSession::detach` and `hand_over` and `AgentRuntime::take_back`, and the app's half
 `tervin-app/src/holds.rs`.
 
+- **Claude Code is held the same way, and asks another way** (`agent-runtime/src/claude/held.rs`,
+  `specs/056-thread-survives-window/plan-claude.md`). It asks through Tervin's `PreToolUse` hook, a process per call, and the holder answers
+  nothing. So the hook's client waits: with no Tervin on its socket it looks again every half second for as long as the holder's lock is held
+  and its parent is the process that started it, for 25 hours at most, and refuses when that ends. Every tool call waits, not only those a person
+  is asked about, because the rules are in the window. Only `PreToolUse` waits; a `Stop` that did would keep the turn open. The client checks
+  the program that answers, since the socket's name is free meanwhile. At a take-back the socket is bound first, what was printed
+  is read, and only then is anything answered. `detach` refuses a session whose hook was never seen to fire. The agent is started with
+  `--session-id`, because the record needs its session before the first prompt.
 - `tervin --tervin-hold …` is one process per agent, in a session of its own, dispatched in `main.rs`
   before a window or database exists. It is the agent's parent, so an exit status is read and never
   guessed. It writes to the agent only what an owner sent, and holds no rules, so with no window
@@ -1952,8 +1960,8 @@ own, under a profile whose `keep_on_quit` is on. It is off by default, and the c
 
 ### An agent can be started with no window, and only where one could be left running
 
-`tervin-app/src/agent_cli.rs` is `tervin agent start|list|stop` (#1034), for Codex's app server alone,
-because nothing else can be held. `specs/cold-start-1034/plan.md` has the reasons.
+`tervin-app/src/agent_cli.rs` is `tervin agent start|list|stop` (#1034), for Codex's app server alone:
+Claude Code is let go only once its hook was seen to fire, and nothing else can be held. `specs/cold-start-1034/plan.md` has the reasons.
 
 - **It is the composer's launch, told to nobody.** `launch_thread` and `register_launched_thread` take
   `impl window::Tells`, which is the app's handle or `window::Nobody`. Then `holds::quit` lets the agent go as a

@@ -4082,19 +4082,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Czytane z twoich aliasów shella i katalogów konfiguracji, i nic nie jest przyjmowane automatycznie.",
   "settings.agentProfiles.hint":
     "Jeden profil na instalację lub konto, i to on w pełni decyduje, które konto działa: aliasy shella nie obowiązują, a otoczenia CLAUDE_CONFIG_DIR się czyści, nigdy nie dziedziczy.",
-  "settings.keepRunning.hint":
-    "Wyłączone, dopóki nie włączysz. Nowy Thread Codex, uruchomiony przez ciebie we własnym worktree, działa wtedy dalej po zakończeniu Tervina, aż otworzysz go ponownie albo minie dzień. Każdy inny Thread kończy się razem z Tervinem, jak teraz.",
   "settings.keepRunning.asks":
     "Gdy Tervin jest zamknięty, na nic nie odpowiada: to, o co pyta agent, czeka i jest ci przedkładane po otwarciu Tervina. To, co Codex robi bez pytania, dzieje się dalej bez niczyjego nadzoru: polecenia, na które pozwala jego sandbox, i narzędzia z twoich serwerów MCP, które działają poza tym sandboxem.",
   "settings.keepRunning.risk":
     "Ryzyko: każdy program działający jako ty może móc dotrzeć do agenta, gdy Tervin jest zamknięty, i zatwierdzić to, o co prosi. Kontrole Tervina to utrudniają, ale nie zapobiegają.",
-  "settings.keepRunning.limits":
-    "Nie widziano, żeby Tervin robił to z prawdziwą turą Codex ani przez aktualizację zainstalowanej aplikacji. Nowszy Tervin umieszczony tam, gdzie ten, działa z agentem dalej. Taki w innym folderze nie może ani działać z nim dalej, ani go zatrzymać. Nie otwieraj starszego, gdy agent jest utrzymywany: może go tylko zatrzymać albo nie wiedzieć, że tam jest.",
   "settings.keepRunning.switch": "Utrzymuj {name} w działaniu po zamknięciu Tervina",
   "settings.keepRunning.secret":
     "Ten profil używa sekretu przez adres lokalny, a ten adres zamyka się razem z Tervinem.",
-  "settings.keepRunning.none":
-    "Żadnego z twoich profili agentów nie da się utrzymać: potrafi to tylko Codex przez swój app-server.",
   "settings.secretAddress.hint":
     "Pozwala agentowi czytać z witryny z sekretem, bez przekazywania mu sekretu przez Tervina. Każdy sekret jest dla jednej witryny. Wyłączone, dopóki nie skonfigurujesz tu któregoś.",
   "settings.secretAddress.route":

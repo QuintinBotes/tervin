@@ -32,6 +32,7 @@
 //! Presenting an observation as a gate would be worse than showing no gate at all.
 
 mod fork;
+mod held;
 pub mod hooks;
 pub mod normalize;
 pub mod transcript;
@@ -42,6 +43,7 @@ use crate::runtime::{
     RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
+use held::Held;
 use normalize::{Asks, Normalizer};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -223,19 +225,75 @@ pub const CONTAINER_GATE_NOTE: &str =
 /// held here waits on the consumer.
 fn publish(
     normalizer: &Mutex<Normalizer>,
-    events: &mpsc::UnboundedSender<TervinEvent>,
-    raws: &mpsc::UnboundedSender<(String, String)>,
+    out: &Out,
     step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>,
 ) {
     let mut n = normalizer.lock();
-    let out = step(&mut n);
-    // Raw first, so nothing reads an event whose payload has not been handed on.
-    for raw in std::mem::take(&mut n.raw_sink) {
-        let _ = raws.send(raw);
+    let events = step(&mut n);
+    let raws = std::mem::take(&mut n.raw_sink);
+    if let Some((to, raws_to)) = &*out.0.lock() {
+        // Raw first, so nothing reads an event whose payload has not been handed on.
+        for raw in raws {
+            let _ = raws_to.send(raw);
+        }
+        for event in events {
+            let _ = to.send(event);
+        }
     }
-    for event in out {
-        let _ = events.send(event);
+}
+
+/// Events, and the raw bodies of those that have one.
+type Outs = (
+    mpsc::UnboundedSender<TervinEvent>,
+    mpsc::UnboundedSender<(String, String)>,
+);
+
+/// Where a session's events and raws go. Taken away when its agent is handed over, so that whoever
+/// reads them sees the end, whatever still holds a copy of this.
+#[derive(Clone)]
+struct Out(Arc<Mutex<Option<Outs>>>);
+
+impl Out {
+    fn new(to: Outs) -> Self {
+        Self(Arc::new(Mutex::new(Some(to))))
     }
+
+    fn event(&self, event: TervinEvent) {
+        if let Some((events, _)) = &*self.0.lock() {
+            let _ = events.send(event);
+        }
+    }
+
+    fn close(&self) {
+        self.0.lock().take();
+    }
+}
+
+/// Where Claude's stdin is: a pipe of this process's own, or its holder's (#911).
+enum Input {
+    Pipe(ChildStdin),
+    Held(Arc<crate::hold::Link>),
+}
+
+impl Input {
+    /// Returns once `line` is in the agent's pipe.
+    async fn write(&mut self, line: String) -> std::io::Result<()> {
+        match self {
+            Self::Pipe(pipe) => {
+                pipe.write_all(line.as_bytes()).await?;
+                pipe.flush().await
+            }
+            Self::Held(link) => link.write(line).await.map_err(std::io::Error::other),
+        }
+    }
+}
+
+type Stdin = Arc<tokio::sync::Mutex<Option<Input>>>;
+
+/// What hands an observed event of the hook's to the timeline.
+fn observing(calls: &Calls) -> hooks::EventObserver {
+    let calls = calls.clone();
+    Box::new(move |payload| calls.publish(|n| n.hook_event(payload)))
 }
 
 /// How long an answer may take before the call is said to be waiting. Tervin Rules answer
@@ -255,13 +313,12 @@ const START_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 #[derive(Clone)]
 struct Calls {
     normalizer: Arc<Mutex<Normalizer>>,
-    events: mpsc::UnboundedSender<TervinEvent>,
-    raws: mpsc::UnboundedSender<(String, String)>,
+    out: Out,
 }
 
 impl Calls {
     fn publish(&self, step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>) {
-        publish(&self.normalizer, &self.events, &self.raws, step);
+        publish(&self.normalizer, &self.out, step);
     }
 
     /// `decision`, with `call` said to be waiting for as long as it is not there.
@@ -296,6 +353,15 @@ impl Calls {
     }
 }
 
+/// One request of the runtime's that nobody has answered.
+struct Ask {
+    /// Which of the session's requests it is, for the order they are asked in again.
+    nth: usize,
+    task: tokio::task::AbortHandle,
+    /// The request as it came, where it may be left to the next Tervin to ask.
+    line: Option<Value>,
+}
+
 /// Shared state between the session handle and its reader task.
 struct Shared {
     /// Shared with the hook gate's observer, because the hook and the stream describe the
@@ -314,7 +380,9 @@ struct Shared {
     control_waiters: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     /// The runtime's own requests Tervin has yet to answer, by request id. `None` once the
     /// session is over, so no question starts after it.
-    asks: Mutex<Option<HashMap<String, tokio::task::AbortHandle>>>,
+    asks: Mutex<Option<HashMap<String, Ask>>>,
+    /// How many of those there have been.
+    asked: std::sync::atomic::AtomicUsize,
     /// Whether the child is a docker client with the agent behind it, which is a
     /// session the hook was never installed for. See [`CONTAINER_GATE_NOTE`].
     contained: bool,
@@ -323,10 +391,14 @@ struct Shared {
     /// Owned here so it lives exactly as long as the session: dropping it removes
     /// the socket, and a socket that outlived its Thread would keep answering
     /// permission questions for work that no longer exists.
-    gate: Option<hooks::HookGate>,
-    events: mpsc::UnboundedSender<TervinEvent>,
-    /// Raw payloads drained alongside events, for the store to persist.
-    raw_out: mpsc::UnboundedSender<(String, String)>,
+    ///
+    /// Set at the launch, and for a session taken back only once what it printed meanwhile is
+    /// read: its questions are answered as they are and not as they were.
+    gate: std::sync::OnceLock<hooks::HookGate>,
+    /// Events, and the raw payloads drained alongside them for the store to persist.
+    out: Out,
+    /// What this session has only while its agent can outlive this process.
+    held: Option<Held>,
     /// What a copy is checked against, until its first turn has ended (#1017).
     fork: Mutex<Option<fork::ForkWatch>>,
     /// The runtime's own, so one copy watched is what the next one's question says.
@@ -340,10 +412,38 @@ struct Shared {
 }
 
 impl Shared {
+    fn new(calls: Calls, fork_seen: Arc<AtomicBool>) -> Self {
+        Self {
+            normalizer: calls.normalizer,
+            metadata: Mutex::default(),
+            diagnostics: Mutex::default(),
+            bridge_confirmed: false.into(),
+            permission_mode: Mutex::default(),
+            running: true.into(),
+            over: false.into(),
+            control_waiters: Mutex::default(),
+            asks: Mutex::new(Some(HashMap::new())),
+            asked: 0.into(),
+            contained: false,
+            gate: Default::default(),
+            out: calls.out,
+            held: None,
+            fork: Mutex::default(),
+            fork_seen,
+            halt: tokio::sync::Notify::new(),
+            compacting: false.into(),
+            stderr_read: tokio::sync::Notify::new(),
+        }
+    }
+
     fn note(&self, message: &str) {
+        self.warn(tervin_core::events::Severity::Info, message.to_string());
+    }
+
+    fn warn(&self, severity: tervin_core::events::Severity, message: String) {
         self.diagnostics.lock().push(RuntimeDiagnostic {
-            severity: tervin_core::events::Severity::Info,
-            message: message.to_string(),
+            severity,
+            message,
             at: tervin_core::now(),
         });
     }
@@ -430,14 +530,13 @@ impl Shared {
     fn calls(&self) -> Calls {
         Calls {
             normalizer: self.normalizer.clone(),
-            events: self.events.clone(),
-            raws: self.raw_out.clone(),
+            out: self.out.clone(),
         }
     }
 
     /// Run one normalizer step and publish what it produced. See [`publish`].
     fn publish(&self, step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>) {
-        publish(&self.normalizer, &self.events, &self.raw_out, step);
+        publish(&self.normalizer, &self.out, step);
     }
 
     /// Take request `id` to answer it: `false` if it was withdrawn or the session is over.
@@ -450,7 +549,7 @@ impl Shared {
     /// a helper the runtime started can hold open long after the runtime has gone (#201).
     fn end_asks(&self) {
         for (_, ask) in self.asks.lock().take().into_iter().flatten() {
-            ask.abort();
+            ask.task.abort();
         }
     }
 }
@@ -678,10 +777,17 @@ impl ClaudeCodeRuntime {
                 "Tervin sends Claude Code its own `/compact`. Claude Code 2.1.358 was seen to \
                  shorten one conversation for it. The timeline says so when Claude Code reports it, with the tokens it gives.",
             ),
-            hold: CapabilityLevel::unsupported(
-                "Tervin keeps only Codex running when it closes, not Claude Code yet. Resume the \
-                 Thread when you open Tervin again.",
-            ),
+            hold: if crate::hold::SUPPORTED {
+                CapabilityLevel::partial(
+                    "Claude Code goes on when Tervin closes if its profile says so, for a new \
+                     Thread you start in the composer in a worktree of its own, on Claude Code \
+                     2.1.295 or later, once it has asked Tervin about one tool call. With Tervin \
+                     closed it waits at its next tool call, also at one your rules allow. This was \
+                     tried with a stand-in and not with a real Claude Code.",
+                )
+            } else {
+                CapabilityLevel::unsupported(crate::hold::ONLY_MACOS)
+            },
             // Observed: `normalises_a_real_captured_session` (normalize.rs) on a stream captured
             // from Claude Code 2.1.220, and the Bash calls the live run above read back.
             tool_events: CapabilityLevel::Supported,
@@ -786,6 +892,7 @@ impl ClaudeCodeRuntime {
         observe: hooks::EventObserver,
         fails_closed: bool,
         registered: &'static [&'static str],
+        hold: Option<&crate::hold::Hold>,
     ) -> (Option<hooks::HookGate>, Vec<String>) {
         let mut notes = Vec::new();
 
@@ -800,7 +907,51 @@ impl ClaudeCodeRuntime {
             );
             return (None, notes);
         };
+        let handler = self.gate_handler(config, arbiter, calls, observe, fails_closed);
+        let started = match hold {
+            Some(hold) => {
+                let held = held::held_by(hold);
+                let dir = held::gate_dir(hold);
+                let handler = Arc::new(handler.holding_on());
+                let thread = &config.thread_id;
+                let program = &hold.tervin;
+                hooks::start_held_gate(dir, thread, program, &held, handler, registered).await
+            }
+            None => {
+                hooks::start_gate(
+                    &tervin_core::paths::socket_dir(),
+                    &config.thread_id,
+                    &executable,
+                    Arc::new(handler),
+                    fails_closed,
+                    registered,
+                )
+                .await
+            }
+        };
 
+        match started {
+            Ok(gate) => (Some(gate), notes),
+            Err(e) => {
+                // Say so. The user would otherwise believe actions are being gated.
+                notes.push(format!(
+                    "Tervin Rules could not be installed as a gate for this session ({e}). \
+                     Actions are shown and classified, but not blocked."
+                ));
+                (None, notes)
+            }
+        }
+    }
+
+    /// What answers this session's hook.
+    fn gate_handler(
+        &self,
+        config: &LaunchConfig,
+        arbiter: Arc<dyn PermissionArbiter>,
+        calls: Calls,
+        observe: hooks::EventObserver,
+        fails_closed: bool,
+    ) -> hooks::ArbiterHandler {
         // Every decision becomes a timeline event. A refusal that only shows in a
         // status line is not an audit trail — the point of the gate is that what was
         // stopped stays inspectable afterwards.
@@ -812,52 +963,28 @@ impl ClaudeCodeRuntime {
             .and_then(|s| s.to_str())
             .map(String::from);
 
-        let events = calls.events.clone();
+        let out = calls.out.clone();
         let mut handler = hooks::ArbiterHandler::new(arbiter, config.thread_id.clone());
         if let Some(tasks) = self.tasks.clone() {
             handler = handler.answering_for_tasks(tasks);
         }
-        let handler = Arc::new(
-            handler
-                .holding(hooks::hold_budget(fails_closed))
-                .telling(calls)
-                .observed_by(Box::new(move |request, decision, role| {
-                    for event in gate_events(
-                        &identity,
-                        &thread_id,
-                        &project,
-                        &cwd,
-                        request,
-                        (decision, role),
-                        fails_closed,
-                    ) {
-                        let _ = events.send(event);
-                    }
-                }))
-                .observing_events(observe),
-        );
-        let dir = tervin_core::paths::socket_dir();
-
-        match hooks::start_gate(
-            &dir,
-            &config.thread_id,
-            &executable,
-            handler,
-            fails_closed,
-            registered,
-        )
-        .await
-        {
-            Ok(gate) => (Some(gate), notes),
-            Err(e) => {
-                // Say so. The user would otherwise believe actions are being gated.
-                notes.push(format!(
-                    "Tervin Rules could not be installed as a gate for this session ({e}). \
-                     Actions are shown and classified, but not blocked."
-                ));
-                (None, notes)
-            }
-        }
+        handler
+            .holding(hooks::hold_budget(fails_closed))
+            .telling(calls)
+            .observed_by(Box::new(move |request, decision, role| {
+                for event in gate_events(
+                    &identity,
+                    &thread_id,
+                    &project,
+                    &cwd,
+                    request,
+                    (decision, role),
+                    fails_closed,
+                ) {
+                    out.event(event);
+                }
+            }))
+            .observing_events(observe)
     }
 
     fn build_args(
@@ -975,12 +1102,11 @@ impl ClaudeCodeRuntime {
         // config directory this launch uses, and the plans directory hangs off it.
         normalizer.set_plans_dir(plans_dir(&config));
         let normalizer = Arc::new(Mutex::new(normalizer));
-        let observe: hooks::EventObserver = {
-            let normalizer = normalizer.clone();
-            let events = events_tx.clone();
-            let raws = raw_tx.clone();
-            Box::new(move |payload| publish(&normalizer, &events, &raws, |n| n.hook_event(payload)))
+        let calls = Calls {
+            normalizer: normalizer.clone(),
+            out: Out::new((events_tx, raw_tx)),
         };
+        let observe = observing(&calls);
 
         let binary = self.binary_for(&config);
         // Spawn the resolved absolute path. A `.app` launched from Finder has
@@ -999,8 +1125,9 @@ impl ClaudeCodeRuntime {
         // read, and the hook is host paths the image does not hold: registering it
         // would hand Claude a gate that can only fail.
         let contained = config.isolation != tervin_core::Isolation::Worktree;
+        let notes = known_config_dir(&config);
         if let Some(arbiter) = &self.arbiter {
-            arbiter.keeps_notes_in(&config.thread_id, known_config_dir(&config));
+            arbiter.keeps_notes_in(&config.thread_id, notes.clone());
         }
         let version = if contained {
             None
@@ -1024,22 +1151,28 @@ impl ClaudeCodeRuntime {
                  through unchecked when Tervin cannot answer.",
             );
         }
+        // Only where a call that nobody answers is refused; the caller asks `held` what it got.
+        let hold = config.hold.as_ref().filter(|_| {
+            crate::hold::SUPPORTED
+                && !contained
+                && resume.is_none()
+                && fails_closed
+                && !held::names_a_session(&config.extra_args)
+        });
         let (gate, mut gate_notes) = if contained {
             (None, Vec::new())
         } else {
             self.start_gate(
                 &config,
-                Calls {
-                    normalizer: normalizer.clone(),
-                    events: events_tx.clone(),
-                    raws: raw_tx.clone(),
-                },
+                calls.clone(),
                 observe,
                 fails_closed,
                 hooks::registered_events(version.as_deref()),
+                hold,
             )
             .await
         };
+        let hold = hold.filter(|_| gate.is_some());
         normalizer
             .lock()
             .asked_by(match (gate.is_some(), &self.arbiter) {
@@ -1089,170 +1222,68 @@ impl ClaudeCodeRuntime {
         if forks {
             args.push("--fork-session".into());
         }
+        if hold.is_some() {
+            // Named here, because it is written down before Claude Code is sent anything, and
+            // Claude Code says its session's id only after.
+            let session = uuid::Uuid::new_v4().to_string();
+            args.extend(["--session-id".into(), session.clone()]);
+            normalizer.lock().resume_id = Some(session);
+        }
 
-        let mut command = tokio::process::Command::new(&program);
-        // Removals must remove. An empty `CLAUDE_CONFIG_DIR` is an empty path, not
-        // an absent one, and it would silently select the wrong account.
-        crate::runtime::apply_env(&mut command, &config.env);
+        let mut source = match hold {
+            Some(hold) => Source::Held(held::start(hold, &config, &binary, &program, &args).await?),
+            None => Source::Child(spawn(&config, &binary, &program, &args)?),
+        };
+        let input = match &mut source {
+            Source::Held(taken) => Input::Held(taken.link.clone()),
+            Source::Child(child) => Input::Pipe(
+                (child.stdin.take())
+                    .ok_or_else(|| RuntimeError::Protocol("child stdin was not piped".into()))?,
+            ),
+        };
 
-        let mut child = command
-            .args(&args)
-            .current_dir(&config.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            // Without this, a killed Tervin can leave the agent running.
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    // The OS says "no such file". What Tervin is entitled to say
-                    // about *why* depends on which PATHs it actually searched — see
-                    // `crate::path::not_installed`.
-                    crate::path::not_installed(&binary, &config.env)
-                } else {
-                    RuntimeError::Launch {
-                        runtime: "claude-code".to_string(),
-                        source: e,
-                    }
-                }
-            })?;
-
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| RuntimeError::Protocol("child stdin was not piped".to_string()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| RuntimeError::Protocol("child stdout was not piped".to_string()))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| RuntimeError::Protocol("child stderr was not piped".to_string()))?;
-
+        if let (Source::Held(taken), Some(hold), Some(gate)) = (&source, hold, &gate) {
+            gate.is_for(&hold.tervin, taken.link.agent.pid);
+        }
         let shared = Arc::new(Shared {
-            normalizer,
-            metadata: Mutex::new(SessionMetadata::default()),
-            diagnostics: Mutex::new(Vec::new()),
-            bridge_confirmed: AtomicBool::new(false),
+            held: match &source {
+                Source::Held(taken) => Some(Held::new(taken.link.clone(), Vec::new(), notes)),
+                Source::Child(_) => None,
+            },
             permission_mode: Mutex::new(
                 config
                     .permission_mode
                     .clone()
                     .unwrap_or_else(|| "auto".into()),
             ),
-            running: AtomicBool::new(true),
-            over: AtomicBool::new(false),
-            control_waiters: Mutex::new(HashMap::new()),
-            asks: Mutex::new(Some(HashMap::new())),
-            gate,
+            gate: gate.map(std::sync::OnceLock::from).unwrap_or_default(),
             contained,
-            events: events_tx,
-            raw_out: raw_tx,
             fork: Mutex::new(fork),
-            fork_seen: self.fork_seen.clone(),
-            halt: tokio::sync::Notify::new(),
-            compacting: AtomicBool::new(false),
-            stderr_read: tokio::sync::Notify::new(),
+            ..Shared::new(calls, self.fork_seen.clone())
         });
 
         for note in gate_notes {
-            shared.diagnostics.lock().push(RuntimeDiagnostic {
-                severity: tervin_core::events::Severity::Warning,
-                message: note,
-                at: tervin_core::now(),
-            });
+            shared.warn(tervin_core::events::Severity::Warning, note);
         }
 
-        let stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));
-
-        // Reader task: the protocol's only consumer.
-        let read = {
-            let shared = shared.clone();
-            let stdin = stdin.clone();
-            let arbiter = self.arbiter.clone();
-            let cwd = config.cwd.clone();
-            let thread_id = config.thread_id.clone();
-            tokio::spawn(async move {
-                read_stream(stdout, shared.clone(), stdin, arbiter, cwd, thread_id).await;
-                shared.running.store(false, Ordering::SeqCst);
-                shared.end_asks();
-            })
+        let reading = Reading {
+            shared: shared.clone(),
+            stdin: Arc::new(tokio::sync::Mutex::new(Some(input))),
+            arbiter: self.arbiter.clone(),
+            cwd: config.cwd.clone(),
+            thread_id: config.thread_id.clone(),
         };
-
-        // stderr is diagnostics about the runtime, not about the user's code.
-        {
-            let shared = shared.clone();
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(stderr).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if line.trim().is_empty() {
-                        continue;
-                    }
-                    shared.diagnostics.lock().push(RuntimeDiagnostic {
-                        severity: tervin_core::events::Severity::Warning,
-                        message: line,
-                        at: tervin_core::now(),
-                    });
-                }
-                shared.stderr_read.notify_one();
-            });
-        }
-
+        let stdin = reading.stdin.clone();
         // Only the child owner can establish termination for worktree cleanup.
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
         let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
-        let pid = child.id();
-        {
-            let shared = shared.clone();
-            // For a container launch the child is the docker client: `reaped` waits for
-            // the container's removal too. None is reachable while T002 holds Claude back.
-            let container = config.container.clone();
-            let worktree = config.cwd.clone();
-            tokio::spawn(async move {
-                let finished = tokio::select! {
-                    status = child.wait() => Some(status),
-                    _ = stop_rx => None,
-                    // It is at work in a conversation it was not to touch, so it gets no grace.
-                    () = shared.halt.notified() => {
-                        let _ = child.start_kill();
-                        Some(child.wait().await)
-                    }
-                };
-                let ended = finished.is_none();
-                let status = match finished {
-                    Some(status) => status,
-                    None => match tokio::select! {
-                        status = child.wait() => Some(status),
-                        () = tokio::time::sleep(SHUTDOWN_GRACE) => None,
-                        () = shared.halt.notified() => None,
-                    } {
-                        Some(status) => status,
-                        None => {
-                            let _ = child.kill().await;
-                            child.wait().await
-                        }
-                    },
-                };
-                shared.running.store(false, Ordering::SeqCst);
-                shared.end_asks();
-                let (published, detail) =
-                    crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
-                let _ = reaped_tx.send(Some(published));
-                // A result written just before the exit is still in the pipe, and is what ended
-                // it (#829). Bounded as stderr's read is, for a helper that holds the pipe open.
-                let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, read).await;
-                shared.publish(|n| {
-                    shared.over.store(true, Ordering::SeqCst);
-                    if ended {
-                        n.ended(&detail)
-                    } else {
-                        n.disconnected(&detail)
-                    }
-                });
-            });
-        }
+        let pid = match source {
+            Source::Child(child) => {
+                let container = config.container.clone();
+                read_child(child, reading, container, stop_rx, reaped_tx)?
+            }
+            Source::Held(taken) => Some(held::read(taken, false, reading, stop_rx, reaped_tx)),
+        };
 
         let armed =
             crate::isolation::Armed::new(config.container.clone(), pid, stop_tx, reaped_rx.clone())
@@ -1308,6 +1339,146 @@ impl ClaudeCodeRuntime {
             events: events_rx,
         })
     }
+}
+
+/// The process a session is about to read.
+enum Source {
+    Child(tokio::process::Child),
+    Held(crate::hold::Taken),
+}
+
+fn spawn(
+    config: &LaunchConfig,
+    binary: &str,
+    program: &str,
+    args: &[String],
+) -> Result<tokio::process::Child> {
+    let mut command = tokio::process::Command::new(program);
+    // Removals must remove. An empty `CLAUDE_CONFIG_DIR` is an empty path, not
+    // an absent one, and it would silently select the wrong account.
+    crate::runtime::apply_env(&mut command, &config.env);
+
+    command
+        .args(args)
+        .current_dir(&config.cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        // Without this, a killed Tervin can leave the agent running.
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                // The OS says "no such file". What Tervin is entitled to say
+                // about *why* depends on which PATHs it actually searched — see
+                // `crate::path::not_installed`.
+                crate::path::not_installed(binary, &config.env)
+            } else {
+                RuntimeError::Launch {
+                    runtime: "claude-code".to_string(),
+                    source: e,
+                }
+            }
+        })
+}
+
+/// Read a child of this process, and watch for its end.
+fn read_child(
+    mut child: tokio::process::Child,
+    reading: Reading,
+    container: Option<crate::isolation::ContainerIdentity>,
+    stop_rx: oneshot::Receiver<()>,
+    reaped_tx: tokio::sync::watch::Sender<Option<std::result::Result<(), String>>>,
+) -> Result<Option<u32>> {
+    let shared = reading.shared.clone();
+    let worktree = reading.cwd.clone();
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| RuntimeError::Protocol("child stdout was not piped".to_string()))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| RuntimeError::Protocol("child stderr was not piped".to_string()))?;
+
+    // Reader task: the protocol's only consumer.
+    let read = {
+        let shared = shared.clone();
+        tokio::spawn(async move {
+            read_stream(stdout, reading).await;
+            shared.running.store(false, Ordering::SeqCst);
+            shared.end_asks();
+        })
+    };
+
+    // stderr is diagnostics about the runtime, not about the user's code.
+    {
+        let shared = shared.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                shared.diagnostics.lock().push(RuntimeDiagnostic {
+                    severity: tervin_core::events::Severity::Warning,
+                    message: line,
+                    at: tervin_core::now(),
+                });
+            }
+            shared.stderr_read.notify_one();
+        });
+    }
+
+    let pid = child.id();
+    {
+        let shared = shared.clone();
+        // For a container launch the child is the docker client: `reaped` waits for
+        // the container's removal too. None is reachable while T002 holds Claude back.
+        tokio::spawn(async move {
+            let finished = tokio::select! {
+                status = child.wait() => Some(status),
+                _ = stop_rx => None,
+                // It is at work in a conversation it was not to touch, so it gets no grace.
+                () = shared.halt.notified() => {
+                    let _ = child.start_kill();
+                    Some(child.wait().await)
+                }
+            };
+            let ended = finished.is_none();
+            let status = match finished {
+                Some(status) => status,
+                None => match tokio::select! {
+                    status = child.wait() => Some(status),
+                    () = tokio::time::sleep(SHUTDOWN_GRACE) => None,
+                    () = shared.halt.notified() => None,
+                } {
+                    Some(status) => status,
+                    None => {
+                        let _ = child.kill().await;
+                        child.wait().await
+                    }
+                },
+            };
+            shared.running.store(false, Ordering::SeqCst);
+            shared.end_asks();
+            let (published, detail) =
+                crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+            let _ = reaped_tx.send(Some(published));
+            // A result written just before the exit is still in the pipe, and is what ended
+            // it (#829). Bounded as stderr's read is, for a helper that holds the pipe open.
+            let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, read).await;
+            shared.publish(|n| {
+                shared.over.store(true, Ordering::SeqCst);
+                if ended {
+                    n.ended(&detail)
+                } else {
+                    n.disconnected(&detail)
+                }
+            });
+        });
+    }
+    Ok(pid)
 }
 
 #[async_trait]
@@ -1459,13 +1630,17 @@ impl AgentRuntime for ClaudeCodeRuntime {
         .map_err(|why| RuntimeError::Protocol(why.into()))?;
         self.start(config, Some(resume_id), Some(watch)).await
     }
+
+    async fn take_back(&self, config: LaunchConfig) -> Result<(LaunchedSession, Value)> {
+        held::take_back(self, config).await
+    }
 }
 
 /// A live Claude Code session.
 pub struct ClaudeSession {
     pid: Option<u32>,
     shared: Arc<Shared>,
-    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
+    stdin: Stdin,
     /// Raw payload stream, taken once by the host.
     raw_rx: Mutex<Option<mpsc::UnboundedReceiver<(String, String)>>>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
@@ -1486,8 +1661,7 @@ impl ClaudeSession {
         let written = tokio::time::timeout(self.prompt_limit, async {
             let mut guard = self.stdin.lock().await;
             let stdin = guard.as_mut().ok_or(RuntimeError::SessionEnded)?;
-            stdin.write_all(line.as_bytes()).await?;
-            Ok(stdin.flush().await?)
+            Ok(stdin.write(line).await?)
         });
         if let Ok(written) = written.await {
             return written;
@@ -1518,6 +1692,9 @@ impl ClaudeSession {
             .control_waiters
             .lock()
             .insert(request_id.clone(), tx);
+        if let Some(held) = &self.shared.held {
+            held.sent(&request_id);
+        }
 
         self.write_line(&json!({
             "type": "control_request",
@@ -1598,6 +1775,7 @@ impl ClaudeSession {
 #[async_trait]
 impl AgentSession for ClaudeSession {
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        let _sending = self.shared.sending().await?;
         // Refused before anything is emitted or written.
         if !self.shared.running.load(Ordering::SeqCst) {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
@@ -1632,6 +1810,7 @@ impl AgentSession for ClaudeSession {
 
     /// `/compact` as the whole message and a plain string, which is the form documented.
     async fn compact(&self) -> Result<()> {
+        let _sending = self.shared.sending().await?;
         if !self.shared.running.load(Ordering::SeqCst) {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
@@ -1654,6 +1833,10 @@ impl AgentSession for ClaudeSession {
     }
 
     async fn interrupt(&self) -> Result<()> {
+        let _sending = self.shared.sending().await?;
+        if let Some(held) = self.shared.held.as_ref().filter(|_| self.mid_turn()) {
+            held.interrupted(true);
+        }
         let result = self.control_request("interrupt", json!({})).await;
         self.shared.publish(|n| {
             self.shared.compacting.store(false, Ordering::SeqCst);
@@ -1669,9 +1852,18 @@ impl AgentSession for ClaudeSession {
                 feature: format!("permission mode `{mode}`"),
             });
         }
+        let _sending = self.shared.sending().await?;
+        // Until it is answered to this call: a late answer is not read as one.
+        let unsure = |is| {
+            if let Some(held) = &self.shared.held {
+                held.mode_unsure(is);
+            }
+        };
+        unsure(true);
         let answer = self
             .control_request("set_permission_mode", json!({ "mode": mode }))
             .await?;
+        unsure(false);
         // A refusal is an answer too, and Tervin records an accepted mode as the one a resume
         // starts the session in: counting it as accepted would resume in a mode Claude refused.
         if answer.get("subtype").and_then(Value::as_str) == Some("error") {
@@ -1704,7 +1896,7 @@ impl AgentSession for ClaudeSession {
         meta.tervin_hook_events = self
             .shared
             .gate
-            .as_ref()
+            .get()
             .map(hooks::HookGate::hook_events)
             .unwrap_or_default();
         meta.permission_mode = Some(self.shared.permission_mode.lock().clone());
@@ -1718,7 +1910,7 @@ impl AgentSession for ClaudeSession {
 
     fn permissions(&self) -> PermissionState {
         let asked = self.shared.bridge_confirmed.load(Ordering::SeqCst);
-        let gate = self.shared.gate.as_ref();
+        let gate = self.shared.gate.get();
         let gate_live = gate.is_some_and(|g| g.confirmed());
 
         // Two independent routes to a real gate. Whichever is live decides what the
@@ -1727,7 +1919,10 @@ impl AgentSession for ClaudeSession {
         const ASKED: &str = "Claude Code asks Tervin about a call it wants approved: Tervin may \
              refuse it, and only your answer allows it.";
         let (intercept, explanation) = if gate_live {
-            let unreachable = if gate.is_some_and(|g| g.fails_closed()) {
+            let unreachable = if self.shared.held.is_some() {
+                "While Tervin is closed a tool call waits for it, and it is denied if what keeps \
+                 this agent running is gone."
+            } else if gate.is_some_and(|g| g.fails_closed()) {
                 "A hook that cannot reach Tervin denies the call."
             } else {
                 "If Tervin becomes unreachable the hook cannot block, and actions would \
@@ -1796,10 +1991,10 @@ impl AgentSession for ClaudeSession {
         // actually called in. Configuration alone is not proof. Observed against the real
         // CLI (hooks.rs, live): `the_real_cli_honours_a_refusal`, and on 2.1.318
         // `an_unreachable_tervin_denies_the_call_on_this_runtime`.
-        let gate_live = self.shared.gate.as_ref().is_some_and(|g| g.confirmed());
+        let gate_live = self.shared.gate.get().is_some_and(|g| g.confirmed());
         if self.shared.bridge_confirmed.load(Ordering::SeqCst) || gate_live {
             caps.native_permission_bridge = CapabilityLevel::Supported;
-        } else if self.shared.gate.is_some() {
+        } else if self.shared.gate.get().is_some() {
             caps.native_permission_bridge = CapabilityLevel::partial(
                 "Tervin Rules are installed as a PreToolUse gate but have not been \
                  consulted yet, so the gate is unproven for this session.",
@@ -1823,6 +2018,18 @@ impl AgentSession for ClaudeSession {
     // next prompt belong here"; and there is no turn to refuse a second prompt for,
     // because `send_input` writes it onto the same stdin, where it joins the conversation.
 
+    fn held(&self) -> Option<crate::hold::Process> {
+        self.shared.held.as_ref().map(Held::agent)
+    }
+
+    async fn detach(&self) -> Result<crate::runtime::HeldState> {
+        held::detach(&self.shared).await
+    }
+
+    async fn hand_over(&self, held: crate::runtime::HeldState, host: Value) -> Result<bool> {
+        held::hand_over(&self.shared, held, host).await
+    }
+
     fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {
         self.raw_rx.lock().take()
     }
@@ -1837,7 +2044,12 @@ impl AgentSession for ClaudeSession {
         }
         // ChildStdin's shutdown does not close its descriptor. Drop the owned
         // handle so EOF reaches the child within the reaper's grace period.
-        self.stdin.lock().await.take();
+        // A held one's stdin is its holder's to close, which the stop above told it, and a holder
+        // that hangs leaves a write here that never ends.
+        match &self.shared.held {
+            Some(_) => drop(self.stdin.try_lock().map(|mut stdin| stdin.take())),
+            None => drop(self.stdin.lock().await.take()),
+        }
         Ok(())
     }
 
@@ -1847,15 +2059,18 @@ impl AgentSession for ClaudeSession {
     }
 }
 
-/// Read and dispatch the protocol stream until it ends.
-async fn read_stream(
-    stdout: tokio::process::ChildStdout,
+/// What a line of the protocol is read with.
+#[derive(Clone)]
+struct Reading {
     shared: Arc<Shared>,
-    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
+    stdin: Stdin,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     cwd: String,
     thread_id: tervin_core::ThreadId,
-) {
+}
+
+/// Read and dispatch the protocol stream until it ends.
+async fn read_stream(stdout: tokio::process::ChildStdout, reading: Reading) {
     let mut reader = BufReader::new(stdout);
     let mut buf: Vec<u8> = Vec::with_capacity(8 * 1024);
 
@@ -1869,22 +2084,28 @@ async fn read_stream(
             Err(_) => break,
         }
         if buf.len() > MAX_LINE_BYTES {
-            shared.diagnostics.lock().push(RuntimeDiagnostic {
-                severity: tervin_core::events::Severity::Error,
-                message: format!(
+            reading.shared.warn(
+                tervin_core::events::Severity::Error,
+                format!(
                     "Discarded a {} MB protocol line, which exceeds the {} MB limit.",
                     buf.len() / (1024 * 1024),
                     MAX_LINE_BYTES / (1024 * 1024)
                 ),
-                at: tervin_core::now(),
-            });
+            );
             continue;
         }
+        if !reading.line(String::from_utf8_lossy(&buf).trim()).await {
+            break;
+        }
+    }
+}
 
-        let text = String::from_utf8_lossy(&buf);
-        let trimmed = text.trim();
+impl Reading {
+    /// Dispatch one line of the protocol. `false` is that no more is to be read.
+    async fn line(&self, trimmed: &str) -> bool {
+        let shared = &self.shared;
         if trimmed.is_empty() {
-            continue;
+            return true;
         }
 
         // Every protocol line, verbatim, behind `TERVIN_LOG=trace`. When a Thread
@@ -1896,83 +2117,70 @@ async fn read_stream(
         let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
             // Not JSON. Some builds print banners or warnings on stdout; record
             // it rather than treating the stream as broken.
-            shared.diagnostics.lock().push(RuntimeDiagnostic {
-                severity: tervin_core::events::Severity::Info,
-                message: trimmed.chars().take(500).collect(),
-                at: tervin_core::now(),
-            });
-            continue;
+            shared.warn(
+                tervin_core::events::Severity::Info,
+                trimmed.chars().take(500).collect(),
+            );
+            return true;
         };
 
         match value.get("type").and_then(Value::as_str) {
             Some("control_response") => {
                 let response = value.get("response").cloned().unwrap_or(Value::Null);
                 if let Some(id) = response.get("request_id").and_then(Value::as_str) {
+                    if let Some(held) = &shared.held {
+                        held.answered(id);
+                    }
                     if let Some(tx) = shared.control_waiters.lock().remove(id) {
                         let _ = tx.send(response);
                     }
                 }
             }
 
+            // What was asked with nobody there waits until all of that is read: a later line can
+            // say it was withdrawn.
             Some("control_request") => {
-                let id = value
-                    .get("request_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                // In a task of its own: a person may take hours, and this loop is what reads
-                // the runtime's answer to an interrupt meanwhile. Started under the lock it
-                // claims its answer by, so it cannot finish before it is listed.
-                let mut asks = shared.asks.lock();
-                let Some(asks) = asks.as_mut() else { continue };
-                // One answer names one request, so a second under an open id could never be told
-                // which it was. Not started, and so never allowed.
-                match asks.entry(id) {
-                    std::collections::hash_map::Entry::Occupied(open) => {
-                        shared.diagnostics.lock().push(RuntimeDiagnostic {
-                            severity: tervin_core::events::Severity::Warning,
-                            message: format!(
-                                "Claude Code sent a second request under the id `{}` while the \
-                                 first waits, so Tervin did not answer it.",
-                                open.key()
-                            ),
-                            at: tervin_core::now(),
-                        });
-                    }
-                    std::collections::hash_map::Entry::Vacant(slot) => {
-                        let ask = tokio::spawn(handle_inbound_control(
-                            slot.key().clone(),
-                            value,
-                            shared.clone(),
-                            stdin.clone(),
-                            arbiter.clone(),
-                            cwd.clone(),
-                            thread_id.clone(),
-                        ));
-                        slot.insert(ask.abort_handle());
-                    }
+                let later = shared
+                    .held
+                    .as_ref()
+                    .map_or(Some(value.clone()), |held| held.asked_later(value.clone()));
+                // Known at once, so a yes the hook gave before it is not said to have started it.
+                let call = value
+                    .pointer("/request/tool_use_id")
+                    .and_then(Value::as_str);
+                if let (None, Some(call)) = (&later, call) {
+                    shared.publish(|n| n.asked(call));
+                }
+                if let Some(value) = later {
+                    self.ask(value).await;
                 }
             }
 
             Some("control_cancel_request") => {
                 if let Some(id) = value.get("request_id").and_then(Value::as_str) {
                     shared.control_waiters.lock().remove(id);
+                    if let Some(held) = &shared.held {
+                        held.withdrawn(id);
+                    }
                     // The runtime no longer wants the answer: an interrupt, or a hook of the
                     // person's own that answered first.
                     if let Some(ask) = shared.asks.lock().as_mut().and_then(|a| a.remove(id)) {
-                        ask.abort();
+                        ask.task.abort();
                     }
                 }
             }
 
             _ => {
                 if !shared.is_still_a_copy(&value).await {
-                    break;
+                    return false;
                 }
                 // Looked at under the normalizer's lock, which the end is announced under.
                 shared.publish(|n| {
                     if value.get("type").and_then(Value::as_str) == Some("result") {
                         shared.compacting.store(false, Ordering::SeqCst);
+                        if let Some(held) = &shared.held {
+                            held.interrupted(false);
+                        }
                     }
                     match shared.over.load(Ordering::SeqCst) {
                         true => Vec::new(),
@@ -1983,6 +2191,53 @@ async fn read_stream(
                 for call in to_start {
                     shared.calls().start_soon(&call);
                 }
+            }
+        }
+        true
+    }
+
+    /// Answer a request of the runtime's.
+    async fn ask(&self, value: Value) {
+        let shared = &self.shared;
+        let id = value
+            .get("request_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let asking = match &shared.held {
+            Some(held) => Some(held.asking().await),
+            None => None,
+        };
+        // In a task of its own: a person may take hours, and the reader is what reads
+        // the runtime's answer to an interrupt meanwhile. Started under the lock it
+        // claims its answer by, so it cannot finish before it is listed.
+        let mut asks = shared.asks.lock();
+        let Some(asks) = asks.as_mut() else { return };
+        // One answer names one request, so a second under an open id could never be told
+        // which it was. Not started, and so never allowed.
+        match asks.entry(id) {
+            std::collections::hash_map::Entry::Occupied(open) => {
+                shared.warn(
+                    tervin_core::events::Severity::Warning,
+                    format!(
+                        "Claude Code sent a second request under the id `{}` while the \
+                         first waits, so Tervin did not answer it.",
+                        open.key()
+                    ),
+                );
+            }
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                let line = asking.is_some().then(|| value.clone());
+                let (id, reading) = (slot.key().clone(), self.clone());
+                let task = tokio::spawn(async move {
+                    let _asking = asking;
+                    handle_inbound_control(id, value, reading).await;
+                });
+                slot.insert(Ask {
+                    nth: shared.asked.fetch_add(1, Ordering::SeqCst),
+                    task: task.abort_handle(),
+                    line,
+                });
             }
         }
     }
@@ -1997,15 +2252,14 @@ const QUESTION_TOOL: &str = "AskUserQuestion";
 /// The only one Tervin can answer meaningfully is `can_use_tool`. Receiving it is
 /// also the moment the permission bridge stops being theoretical, so it flips
 /// `bridge_confirmed` and the capability panel updates.
-async fn handle_inbound_control(
-    request_id: String,
-    value: Value,
-    shared: Arc<Shared>,
-    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
-    arbiter: Option<Arc<dyn PermissionArbiter>>,
-    cwd: String,
-    thread_id: tervin_core::ThreadId,
-) {
+async fn handle_inbound_control(request_id: String, value: Value, reading: Reading) {
+    let Reading {
+        shared,
+        stdin,
+        arbiter,
+        cwd,
+        thread_id,
+    } = reading;
     let request = value.get("request").cloned().unwrap_or(Value::Null);
     let subtype = request.get("subtype").and_then(Value::as_str).unwrap_or("");
     let (report, reported) = oneshot::channel();
@@ -2056,9 +2310,18 @@ async fn handle_inbound_control(
                 };
                 let call = request.call_id;
                 let decision = arbiter.decide_reporting(request, reported);
-                match call {
-                    Some(call) => shared.calls().waiting(call, decision).await,
-                    None => decision.await,
+                let decision = async {
+                    match call {
+                        Some(call) => shared.calls().waiting(call, decision).await,
+                        None => decision.await,
+                    }
+                };
+                tokio::select! {
+                    // An answer that is there is given before the request is left.
+                    biased;
+                    decision = decision => decision,
+                    // Still open, and Claude Code goes on waiting: the next window asks it again.
+                    () = shared.let_go() => return,
                 }
             }
             // No arbiter wired: deny rather than allow. An unanswered gate must
@@ -2121,7 +2384,10 @@ async fn handle_inbound_control(
             n.tervin_decision(&tool, allowed, &reason, role)
         });
     }
-    let written = stdin.write_all(line.as_bytes()).await.is_ok() && stdin.flush().await.is_ok();
+    let written = stdin.write(line).await.is_ok();
+    if let (false, Some(held)) = (written, &shared.held) {
+        held.unsent();
+    }
     if let (Some(call), Some(yes), true) = (call, yes, written) {
         shared.publish(|n| n.start(call, yes));
     }
@@ -2433,8 +2699,7 @@ cat > /dev/null
                 "/w",
                 None,
             ))),
-            events: mpsc::unbounded_channel().0,
-            raws: mpsc::unbounded_channel().0,
+            out: Out::new((mpsc::unbounded_channel().0, mpsc::unbounded_channel().0)),
         }
     }
 
@@ -3282,6 +3547,7 @@ HELP",
                 Box::new(|_| {}),
                 false,
                 hooks::REGISTERED_EVENTS,
+                None,
             )
             .await;
         assert!(gate.is_none());
@@ -3317,6 +3583,7 @@ HELP",
                 Box::new(|_| {}),
                 false,
                 hooks::REGISTERED_EVENTS,
+                None,
             )
             .await;
         assert!(gate.is_none());
@@ -3388,15 +3655,15 @@ HELP",
         )));
         let (events_tx, mut events_rx) = mpsc::unbounded_channel();
         let (raws_tx, mut raws_rx) = mpsc::unbounded_channel();
+        let sent = Out::new((events_tx, raws_tx));
         let (held_tx, held_rx) = std::sync::mpsc::channel();
         let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
 
         let stream = std::thread::spawn({
-            let (normalizer, events_tx, raws_tx) =
-                (normalizer.clone(), events_tx.clone(), raws_tx.clone());
+            let (normalizer, sent) = (normalizer.clone(), sent.clone());
             let line = line.clone();
             move || {
-                publish(&normalizer, &events_tx, &raws_tx, |n| {
+                publish(&normalizer, &sent, |n| {
                     let out = n.ingest(&line);
                     held_tx.send(()).unwrap();
                     go_rx.recv().unwrap();
@@ -3410,7 +3677,7 @@ HELP",
         // what the sink and the consumer hold then is what the review's observer found.
         let observer = std::thread::spawn(move || {
             let mut found = None;
-            publish(&normalizer, &events_tx, &raws_tx, |n| {
+            publish(&normalizer, &sent, |n| {
                 found = Some((n.raw_sink.clone(), consume(&mut events_rx, &mut raws_rx)));
                 n.hook_event(&hook)
             });

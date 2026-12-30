@@ -4069,19 +4069,13 @@ export const LINES: LanguageFile["LINES"] = {
     "A shell-aliasaidból és konfigurációs könyvtáraidból olvasva; semmit nem vesz át automatikusan.",
   "settings.agentProfiles.hint":
     "Egy profil telepítésenként vagy fiókonként, és teljesen meghatározza, melyik fiók fut: a shell-aliasok nem érvényesek, a környezetben lévő CLAUDE_CONFIG_DIR pedig törlődik, soha nem öröklődik.",
-  "settings.keepRunning.hint":
-    "Ki van kapcsolva, amíg be nem kapcsolod. Egy saját worktreeben indított új Codex Thread ezután a Tervinből való kilépés után is tovább fut, amíg újra meg nem nyitod, vagy el nem telik egy nap. Minden más Thread a Tervinnel együtt ér véget, ahogy most.",
   "settings.keepRunning.asks":
     "Amíg a Tervin be van zárva, semmire nem válaszol: amit az agent kérdez, vár, és a Tervin megnyitásakor eléd kerül. Amit a Codex kérdés nélkül csinál, felügyelet nélkül folytatódik: a sandboxa által engedett parancsok és a saját MCP-szervereid eszközei, amelyek azon a sandboxon kívül futnak.",
   "settings.keepRunning.risk":
     "A kockázat: a nevedben futó bármely program lehet, hogy eléri az agentet, amíg a Tervin be van zárva, és jóváhagyhatja, amit kér. A Tervin ellenőrzései ezt megnehezítik, de nem akadályozzák meg.",
-  "settings.keepRunning.limits":
-    "A Tervin még nem látta, hogy ezt egy valódi Codex-körrel vagy egy telepített alkalmazás frissítésén át megtenné. Az e helyére tett újabb Tervin folytatja az agenttel. A másik mappában lévő nem tudja folytatni, sem leállítani. Ne nyiss meg régebbit, amíg egy agent meg van tartva: lehet, hogy csak leállítani tudja, vagy nem is tud róla.",
   "settings.keepRunning.switch": "{name} fusson tovább, amikor a Tervin bezárul",
   "settings.keepRunning.secret":
     "Ez a profil egy helyi címen keresztül használ titkot, és az a cím a Tervinnel együtt bezárul.",
-  "settings.keepRunning.none":
-    "Egyik agentprofilod sem tartható meg: erre csak a Codex képes, az app-serverén keresztül.",
   "settings.secretAddress.hint":
     "Lehetővé teszi, hogy egy agent titokkal olvasson egy webhelyről úgy, hogy a Tervin nem adja át neki a titkot. Minden titok egy webhelyhez tartozik. Ki van kapcsolva, amíg itt be nem állítasz egyet.",
   "settings.secretAddress.route":

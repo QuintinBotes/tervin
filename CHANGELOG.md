@@ -102,6 +102,14 @@ marked superseded. Each entry below says what a person who used one of them does
 - Both sides need the same version of Claude Code. Ignored files such as `.env` stay here. There is no move back yet; Fetch
   brings the work.
 
+### A Claude Code Thread can go on when Tervin closes
+
+- "Keep running when Tervin closes" in Settings, Agent tools is there for Claude Code profiles too, on 2.1.295 or later. It is off until you turn it
+  on, and holds for a new Thread you start in a worktree of its own (#911). This was tried with a stand-in for Claude Code and not with a real one.
+- **With Tervin closed Claude Code waits at its next tool call**, also at one your rules allow. Codex goes on inside its sandbox; Claude Code asks
+  Tervin about every call, so it gets less far. When you open Tervin the waiting calls meet your rules, and it goes on.
+- A Claude Code that has not made a tool call yet when you quit ends with Tervin, as before. `tervin agent start` still takes Codex alone.
+
 ### Start a Codex agent with Tervin closed
 
 - `tervin agent start --profile <id> "<prompt>"` starts a Codex agent in a worktree of its own, prints its Thread's id and leaves it

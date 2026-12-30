@@ -4013,19 +4013,13 @@ export const LINES: LanguageFile["LINES"] = {
     "Lästa ur dina skalalias och konfigurationskataloger, och ingenting antas automatiskt.",
   "settings.agentProfiles.hint":
     "En profil per installation eller konto, och den avgör helt vilket konto som körs: skalalias gäller inte, och en omgivande CLAUDE_CONFIG_DIR rensas, ärvs aldrig.",
-  "settings.keepRunning.hint":
-    "Av tills du slår på det. En ny Codex-Thread som du startar i en egen worktree fortsätter då efter att du avslutat Tervin, tills du öppnar det igen eller ett dygn har gått. Alla andra Threads slutar med Tervin, som nu.",
   "settings.keepRunning.asks":
     "Medan Tervin är stängt svarar det på ingenting: det agenten frågar väntar och läggs fram för dig när du öppnar Tervin. Det Codex gör utan att fråga fortsätter utan att någon tittar: kommandon som dess sandlåda tillåter, och verktyg från dina egna MCP-servrar, som körs utanför den sandlådan.",
   "settings.keepRunning.risk":
     "Risken: varje program som körs som du kan kanske nå agenten medan Tervin är stängt, och godkänna det den frågar. Tervins kontroller gör det svårare och förhindrar det inte.",
-  "settings.keepRunning.limits":
-    "Tervin har inte setts göra det här med en riktig Codex-tur, eller över en uppdatering av en installerad app. Ett nyare Tervin som läggs där det här finns fortsätter med agenten. Ett i en annan mapp kan varken fortsätta med den eller stoppa den. Öppna inte ett äldre medan en agent hålls kvar: det kanske bara kan stoppa den, eller inte vet att den finns där.",
   "settings.keepRunning.switch": "Håll {name} igång när Tervin stängs",
   "settings.keepRunning.secret":
     "Profilen använder en hemlighet via en lokal adress, och den adressen stängs med Tervin.",
-  "settings.keepRunning.none":
-    "Ingen av dina agentprofiler kan hållas kvar: bara Codex, genom sin app-server, kan det.",
   "settings.secretAddress.hint":
     "Låter en agent läsa från en webbplats med en hemlighet, utan att Tervin ger den hemligheten. Varje hemlighet gäller en webbplats. Av tills du ställer in en här.",
   "settings.secretAddress.route":
