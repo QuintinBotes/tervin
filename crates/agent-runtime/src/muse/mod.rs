@@ -18,7 +18,7 @@ use crate::path::Located;
 use crate::runtime::{
     AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession, OneText,
     PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
-    SessionMetadata,
+    SessionMetadata, TakenAnswer,
 };
 use async_trait::async_trait;
 use normalize::MuseNormalizer;
@@ -846,6 +846,12 @@ struct Prompt {
 /// A question's id as events and the window carry it: the prompt's id, then the question's.
 fn question_id(prompt: &str, question: &str) -> String {
     format!("{prompt}/{question}")
+}
+
+fn never_asked(question_id: &str) -> RuntimeError {
+    MuseRuntime::refuse(format!(
+        "answering `{question_id}`: Muse asked no such question in this Thread"
+    ))
 }
 
 /// What a press after a known settlement is told; its words depend on the ending.
@@ -1994,14 +2000,32 @@ impl AgentSession for MuseSession {
         self.raws.lock().take()
     }
 
-    async fn answer_question(&self, question_id: &str, answers: Vec<String>) -> Result<()> {
+    fn open_question(&self, question_id: &str) -> Result<String> {
+        let shared = &self.shared;
+        // A prompt nobody settled outlives the process that asked it here, and takes no answer.
+        if shared.stopped.load(Ordering::SeqCst) || !shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::SessionEnded);
+        }
+        let (prompt_id, question) = question_id.split_once('/').unwrap_or((question_id, ""));
+        let prompts = shared.prompts.lock();
+        let prompt = prompts.get(prompt_id);
+        if let Some(outcome) = prompt.and_then(|p| p.settled.as_ref()) {
+            return Err(RuntimeError::Protocol(too_late(outcome)));
+        }
+        prompt
+            .and_then(|p| p.questions.iter().find(|(id, _, _)| id == question))
+            .map(|(_, text, _)| text.clone())
+            .ok_or_else(|| never_asked(question_id))
+    }
+
+    async fn answer_question(
+        &self,
+        question_id: &str,
+        answers: Vec<String>,
+    ) -> Result<Vec<TakenAnswer>> {
         let shared = &self.shared;
         let (prompt_id, question) = question_id.split_once('/').unwrap_or((question_id, ""));
-        let unknown = || {
-            MuseRuntime::refuse(format!(
-                "answering `{question_id}`: Muse asked no such question in this Thread"
-            ))
-        };
+        let unknown = || never_asked(question_id);
         let complete = {
             let mut prompts = shared.prompts.lock();
             let prompt = prompts.get_mut(prompt_id).ok_or_else(unknown)?;
@@ -2043,15 +2067,29 @@ impl AgentSession for MuseSession {
                 let command = uuid7();
                 // Kept rather than refused in flight: smaller, and a failed press can be retried.
                 prompt.commands.push(command.clone());
-                (command, all)
+                let taken = prompt
+                    .questions
+                    .iter()
+                    .map(|(id, text, _)| TakenAnswer {
+                        question_id: self::question_id(prompt_id, id),
+                        question: text.clone(),
+                        answers: prompt.answers.get(id).cloned().unwrap_or_default(),
+                    })
+                    .collect();
+                (command, all, taken)
             })
         };
-        let Some((command, all)) = complete else {
-            return Ok(());
+        let Some((command, all, taken)) = complete else {
+            return Ok(Vec::new());
         };
         let params = json!({"commandId": command, "sessionId": shared.session()?, "userInputId": prompt_id, "answers": all});
         match shared.call("userInput/answer", params, REQUEST_TIMEOUT).await? {
-            Ok(_) => Ok(()),
+            // A decision is recorded on this word, so no other one is read as it.
+            Ok(said) if said["status"] == "accepted" => Ok(taken),
+            Ok(said) => Err(RuntimeError::Protocol(format!(
+                "Muse did not say that it accepted this answer; it said {}.",
+                said["status"]
+            ))),
             Err((-32056, _)) => Err(RuntimeError::Protocol(match shared.prompts.lock().get(prompt_id).and_then(|p| p.settled.clone()) {
                 Some(outcome) => too_late(&outcome),
                 None => "This question was already settled before your answer arrived; Muse did not receive it.".into(),

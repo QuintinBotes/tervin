@@ -28,6 +28,7 @@ fn resolve(
         board,
         root,
         &work::QuestionAnswer {
+            labels: Vec::new(),
             expected_project: None,
             source: tervin_work::DecisionSource::TervinSpec,
             question_ref: question.to_string(),

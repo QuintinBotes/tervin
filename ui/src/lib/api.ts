@@ -5418,12 +5418,15 @@ export const threadsRecent = (limit?: number) =>
 export const threadSetPermissionMode = (threadId: string, mode: string) =>
   invoke<void>("thread_set_permission_mode", { threadId, mode });
 
+/** A question an agent's runtime asked, named as `question_resolve` takes it (spec 032). */
+export const agentQuestionRef = (threadId: string, questionId: string) => `${threadId}#${questionId}`;
+
 /**
- * Answer a question the Thread's runtime asked, with the labels the person chose (spec 003
- * FR-010). Only a press calls this: the window answers nothing on anyone's behalf.
+ * Whether an agent's question can be answered now, from the session that asked it. Rejects with
+ * why not; what it answers with is the digest {@link questionResolve} takes back.
  */
-export const threadAnswerQuestion = (threadId: string, questionId: string, answers: string[]) =>
-  invoke<void>("thread_answer_question", { threadId, questionId, answers });
+export const agentQuestion = (questionRef: string) =>
+  invoke<{ text_sha256: string }>("agent_question", { questionRef });
 
 /**
  * The person started interacting with a question's card: focus moved into it, or a key or a
@@ -8483,7 +8486,7 @@ export interface SpecCriterion {
  * Who asked a question a person answers here (spec 032). Bound to `DecisionSource` in
  * `crates/tervin-work/src/model.rs` by `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
  */
-export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit", "clarify"] as const;
+export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit", "clarify", "agent"] as const;
 export type DecisionSource = (typeof DECISION_SOURCES)[number];
 
 /** A recorded answer, as a row draws it. */
@@ -8543,7 +8546,8 @@ export interface GrillView {
 
 /** What a Resolve recorded, and the Spec read again after it (null, and why, where that read failed). */
 export interface QuestionResolved {
-  decision: DecisionView;
+  /** Null only for an agent's question asked with others: held, unsent, until each has an answer. */
+  decision: DecisionView | null;
   spec: SpecDetail | null;
   reread_problem: string | null;
 }
@@ -8754,6 +8758,8 @@ export const questionResolve = (answer: {
   shownSha256: string;
   chosenOption?: string | null;
   answer: string;
+  /** The labels picked, exactly as offered: an agent's question only, which can take several. */
+  labels?: string[];
 }) => invoke<QuestionResolved>("question_resolve", { answer });
 
 /**

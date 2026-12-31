@@ -1764,6 +1764,7 @@ export const STRINGS = {
   "agents.question.pickSeveral": "More than one can be picked, then sent together.",
   "agents.question.send": "Send answer",
   "agents.question.sent": "Picked: {answer}. {agent} has not confirmed it yet.",
+  "agents.question.held": "Picked: {answer}. Nothing is sent until the other questions have an answer.",
   "agents.question.together": "Questions asked together are answered together, once each has an answer.",
   "agents.question.timedOut": "timed out, unanswered",
   "agents.approval.elsewhere":
@@ -10150,6 +10151,7 @@ export const STRINGS = {
   "specs.nothingIsOpen": "{did} Nothing is open.",
   "specs.stillOpen": "{did} {open} still open.",
   "specs.decidedHereAt": "Decided here at {at}: {answer}",
+  "specs.askedByTheAgent": "asked by the agent while it worked",
   "specs.recordedByOrbitAs": "recorded by orbit as {foreignId}",
   "specs.on": "on {taskKey}",
   "specs.unblocks": "unblocks {unblocks}",

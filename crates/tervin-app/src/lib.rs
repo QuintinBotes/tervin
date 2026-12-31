@@ -26,6 +26,7 @@ pub mod acp_version;
 pub mod agent_blocks;
 pub mod agent_cli;
 pub mod agent_pause;
+pub mod agent_questions;
 pub mod argument_choices;
 pub mod assistant;
 pub mod attach;
@@ -1821,7 +1822,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::drive_grant,
             commands::drive_stop,
             commands::thread_set_permission_mode,
-            commands::thread_answer_question,
+            agent_questions::agent_question,
             commands::thread_question_engaged,
             commands::thread_info,
             commands::thread_events,

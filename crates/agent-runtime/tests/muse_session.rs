@@ -2215,21 +2215,32 @@ async fn a_prompt_of_two_questions_is_answered_once_both_are() {
     config.env.push(("PEER_SETTLE".into(), "1".into()));
     let mut session = runtime(Arc::default()).launch(config).await.unwrap();
     events_until(&mut session, |e| matches!(&e.payload, EventPayload::QuestionAsked { question_id, .. } if question_id == "u-2/q-2")).await;
-    session
+    let held = session
         .session
         .answer_question("u-2/q-1", vec!["main".into()])
         .await
         .unwrap();
+    assert!(held.is_empty(), "a held answer was reported as taken");
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert!(
         peer.calls("userInput/answer").is_empty(),
         "MSP answers every question of a prompt at once"
     );
-    session
+    let taken = session
         .session
         .answer_question("u-2/q-2", vec!["lint".into(), "test".into()])
         .await
         .unwrap();
+    let taken: Vec<_> = (taken.iter())
+        .map(|one| (one.question_id.as_str(), one.answers.join(", ")))
+        .collect();
+    assert_eq!(
+        taken,
+        [
+            ("u-2/q-1", "main".to_string()),
+            ("u-2/q-2", "lint, test".to_string())
+        ]
+    );
     events_until(&mut session, |e| matches!(&e.payload, EventPayload::QuestionAnswered { question_id, .. } if question_id == "u-2/q-2")).await;
     assert_eq!(
         peer.calls("userInput/answer")[0]["params"]["answers"],

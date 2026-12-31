@@ -80,6 +80,7 @@ impl Fixture {
             &self.board,
             self.root(),
             &QuestionAnswer {
+                labels: Vec::new(),
                 expected_project: None,
                 source: DecisionSource::TervinSpec,
                 question_ref: detail.questions[index].id.clone(),
@@ -120,7 +121,7 @@ fn one_resolve_writes_one_decision_and_leaves_the_spec_file_byte_identical() {
     assert_eq!(detail.summary.open_questions, 2);
 
     let resolved = f.answer(&detail, 0, "  Amber  ").expect("answered");
-    assert_eq!(resolved.decision.answer, "Amber");
+    assert_eq!(resolved.decision.as_ref().unwrap().answer, "Amber");
     let spec = resolved.spec.expect("read again");
     assert_eq!(spec.summary.open_questions, 1);
     assert_eq!(spec.summary.status, SpecStatus::Clarifying);
@@ -397,6 +398,7 @@ fn a_question_from_another_project_is_refused_and_records_nothing() {
         &other.board,
         f.root(),
         &QuestionAnswer {
+            labels: Vec::new(),
             expected_project: None,
             source: DecisionSource::TervinSpec,
             question_ref: detail.questions[0].id.clone(),
@@ -479,6 +481,7 @@ impl Fixture {
             &self.board,
             self.root(),
             &QuestionAnswer {
+                labels: Vec::new(),
                 expected_project: Some(self.key()),
                 source: DecisionSource::SpeckitMarker,
                 question_ref: shown.questions[index].id.clone(),
@@ -860,6 +863,7 @@ fn an_answer_for_the_project_that_was_open_is_not_recorded_on_another() {
     f.feature(SPEC_MD);
     let shown = f.read_feature();
     let mut request = QuestionAnswer {
+        labels: Vec::new(),
         expected_project: Some("/another/checkout".into()),
         source: DecisionSource::SpeckitMarker,
         question_ref: shown.questions[0].id.clone(),

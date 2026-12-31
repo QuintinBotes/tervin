@@ -1486,6 +1486,16 @@ pub(crate) fn no_gate_for_the_limit(runtime: &str, why: &str) -> RuntimeError {
     }
 }
 
+/// One answer a runtime took, as it was sent (spec 032 US5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenAnswer {
+    pub question_id: String,
+    /// The question's words, as they were asked.
+    pub question: String,
+    /// The labels chosen.
+    pub answers: Vec<String>,
+}
+
 fn no_questions(what: &str) -> RuntimeError {
     RuntimeError::Unsupported {
         runtime: "This runtime".into(),
@@ -1677,11 +1687,23 @@ pub trait AgentSession: Send + Sync {
         None
     }
 
+    /// The words of a question this session can still pass an answer to, or why it cannot. The
+    /// default refuses, so a runtime that takes no answer is never drawn as taking one.
+    fn open_question(&self, _question_id: &str) -> Result<String> {
+        Err(no_questions("answering a question"))
+    }
+
     /// Answer one question the runtime asked, from a person's press (spec 003 FR-010).
     ///
-    /// `answers` are the labels of the options chosen, as the question offered them. The
-    /// default refuses: a runtime that asks nothing has nothing to answer.
-    async fn answer_question(&self, _question_id: &str, _answers: Vec<String>) -> Result<()> {
+    /// `answers` are the labels of the options chosen, as the question offered them. What comes
+    /// back is every answer the runtime took by this call, which can be none, where it takes the
+    /// questions it asked together only together, or more than this one. The default refuses: a
+    /// runtime that asks nothing has nothing to answer.
+    async fn answer_question(
+        &self,
+        _question_id: &str,
+        _answers: Vec<String>,
+    ) -> Result<Vec<TakenAnswer>> {
         Err(no_questions("answering a question"))
     }
 
@@ -2034,7 +2056,11 @@ mod tests {
     #[tokio::test]
     async fn a_runtime_without_questions_refuses_an_answer_and_an_engagement_and_says_so() {
         for refused in [
-            Silent.answer_question("u-1/q-1", vec!["yes".into()]).await,
+            Silent.open_question("u-1/q-1").map(drop),
+            Silent
+                .answer_question("u-1/q-1", vec!["yes".into()])
+                .await
+                .map(drop),
             Silent.question_engaged("u-1/q-1").await,
         ] {
             let said = refused.unwrap_err().to_string();

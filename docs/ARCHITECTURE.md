@@ -2035,8 +2035,16 @@ it. A timed-out question is never an answer and never consent, whether the windo
 card not yet drawn, or drawn and untouched. Engagement (`userInput/engaged`, which stops Muse's
 countdown) is sent on the person's first interaction with the card and never on its display,
 because Muse's schema defines it as "the user started interacting"; `thread_question_engaged` is
-the window's report of that, and `thread_answer_question` is a press. Both refuse for a runtime
-that asks nothing.
+the window's report of that, and an answer is a press, passed on by `question_resolve`. Both refuse for
+a runtime that asks nothing.
+
+`tervin-app/src/agent_questions.rs` (spec 032 US5) passes that press on and keeps it as one `agent`
+decision. The running session is asked whether the question can still be answered (`open_question`)
+before the card draws an option, so one whose agent has gone, or that a restart left behind, says why and
+offers nothing. The answer goes to the adapter first, and a row is written only for what
+`answer_question` says the runtime took: Muse takes a prompt whole, so an answer held for the
+prompt's other question is no decision yet, and one Muse did not say it accepted is none at all. The row
+is on the Thread's Task and never its Spec, and no open count reads it, as with an Orbit run's.
 
 ### ACP 2 is one file beside the first version, and never claims a refusal held
 

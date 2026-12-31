@@ -31,12 +31,13 @@ afterEach(() => {
 
 describe("answering a question an agent asked", () => {
   it("sends_the_question_and_the_chosen_labels_and_nothing_else", async () => {
-    await api.threadAnswerQuestion("thr_1", "u-1/q-1", ["dev"]);
+    const questionRef = api.agentQuestionRef("thr_1", "u-1/q-1");
+    await api.agentQuestion(questionRef);
+    const answer = { source: "agent", questionRef, shownSha256: "ab", answer: "dev", labels: ["dev"] } as const;
+    await api.questionResolve({ ...answer, labels: ["dev"] });
     expect(invoked).toEqual([
-      {
-        command: "thread_answer_question",
-        args: { threadId: "thr_1", questionId: "u-1/q-1", answers: ["dev"] },
-      },
+      { command: "agent_question", args: { questionRef: "thr_1#u-1/q-1" } },
+      { command: "question_resolve", args: { answer } },
     ]);
   });
 

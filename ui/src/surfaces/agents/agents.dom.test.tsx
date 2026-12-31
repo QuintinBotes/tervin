@@ -864,38 +864,97 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
   const branch = { type: "question.asked", question_id: "u-1/q-1", header: "Branch", question: "Which branch should I use?", options: ["main", "dev"], selection: "single" };
   const cardOf = (view: HTMLElement) => view.querySelector<HTMLElement>('[data-testid="agents-question"]')!;
 
+  const DIGEST = "ab".repeat(32);
+  const decided = (answer: string): api.QuestionResolved => ({
+    decision: { answer, chosen_option: answer, decided_at: "2026-12-31T10:00:00Z", foreign_id: null, unblocks: [], written_to_file: false },
+    spec: null,
+    reread_problem: null,
+  });
+  /** What `question_resolve` is sent for `labels` picked on `question`. */
+  const reply = (question: string, ...labels: string[]) => ({
+    source: "agent", questionRef: `muse#${question}`, shownSha256: DIGEST, answer: labels.join(", "), labels,
+  });
+  /** The card once the host said whether each question can be answered. */
+  const drawn = async (view: ThreadView) => {
+    const card = cardOf(show([view]));
+    await act(async () => {});
+    return card;
+  };
+  beforeEach(() => {
+    vi.spyOn(api, "agentQuestion").mockResolvedValue({ text_sha256: DIGEST });
+  });
+
   it("a_muse_question_offers_its_options_and_a_press_answers_it", async () => {
-    const answer = vi.spyOn(api, "threadAnswerQuestion").mockRejectedValueOnce(new Error("Muse refused the answer")).mockResolvedValue();
+    const answer = vi.spyOn(api, "questionResolve").mockRejectedValueOnce(new Error("Muse refused the answer")).mockResolvedValue(decided("main"));
     vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
-    const card = cardOf(show([askedBy(branch)]));
+    const card = await drawn(askedBy(branch));
+    expect(api.agentQuestion).toHaveBeenCalledExactlyOnceWith("muse#u-1/q-1");
     expect(card.textContent).toContain("Which branch should I use?");
+    expect(within(card).getByTestId("agents-asked").textContent).toMatch(/^muse/);
     expect(card.textContent).not.toContain("holds no open question");
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "dev" })));
-    expect(answer).toHaveBeenCalledExactlyOnceWith("muse", "u-1/q-1", ["dev"]);
+    expect(answer).toHaveBeenCalledExactlyOnceWith(reply("u-1/q-1", "dev"));
     expect(within(card).getByRole("alert").textContent).toContain("Muse refused the answer");
     // Not taken, so it can be pressed again; and what was sent is never called an answer Muse has.
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "main" })));
-    expect(answer).toHaveBeenLastCalledWith("muse", "u-1/q-1", ["main"]);
+    expect(answer).toHaveBeenLastCalledWith(reply("u-1/q-1", "main"));
     expect(within(card).getByRole("status").textContent).toContain("has not confirmed it yet");
     expect((within(card).getByRole("button", { name: "dev" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("a_question_that_takes_several_is_sent_once_with_every_label_picked", async () => {
-    const answer = vi.spyOn(api, "threadAnswerQuestion").mockResolvedValue();
+  it("a_question_the_host_says_nobody_can_answer_draws_why_and_no_option", async () => {
+    vi.mocked(api.agentQuestion).mockRejectedValue({ code: "no_thread", message: "The agent that asked this is no longer running here, so it cannot be answered." });
+    const engaged = vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
+    const card = await drawn(askedBy(branch));
+    expect(card.textContent).toContain("Which branch should I use?");
+    expect(within(card).getByRole("status").textContent).toContain("no longer running here");
+    expect(within(card).queryByRole("button", { name: "main" })).toBeNull();
+    expect(card.textContent).not.toContain("may end it unanswered");
+    expect(card.textContent).not.toContain("Waiting for an answer");
+    fireEvent.pointerDown(within(card).getByRole("group"));
+    expect(engaged).not.toHaveBeenCalled();
+  });
+
+  it("a_question_is_asked_about_again_when_its_session_goes_and_its_options_go_with_it", async () => {
+    const running = { ...askedBy(branch), info: {} as api.ThreadInfo };
+    const card = await drawn(running);
+    expect(within(card).getByRole("button", { name: "main" })).toBeTruthy();
+    vi.mocked(api.agentQuestion).mockRejectedValue(new Error("no longer running here"));
+    await act(async () => useWorkspace.setState({ threads: { muse: { ...running, info: null } } }));
+    expect(within(card).queryByRole("button", { name: "main" })).toBeNull();
+    expect(card.textContent).toContain("no longer running here");
+  });
+
+  it("no_option_can_be_pressed_before_the_host_said_the_question_is_open", () => {
+    vi.mocked(api.agentQuestion).mockReturnValue(new Promise(() => {}));
+    const card = cardOf(show([askedBy(branch)]));
+    expect((within(card).getByRole("button", { name: "main" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("an_answer_held_for_the_other_question_says_nothing_was_sent", async () => {
+    vi.spyOn(api, "questionResolve").mockResolvedValue({ decision: null, spec: null, reread_problem: null });
     vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
-    const card = cardOf(show([askedBy({ ...branch, options: ["a", "b", "c"], selection: "multiple" })]));
+    const card = await drawn(askedBy(branch, { ...branch, question_id: "u-1/q-2", question: "Which name?", options: ["x"] }));
+    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "dev" })));
+    expect(within(card).getByRole("status").textContent).toBe("Picked: dev. Nothing is sent until the other questions have an answer.");
+  });
+
+  it("a_question_that_takes_several_is_sent_once_with_every_label_picked", async () => {
+    const answer = vi.spyOn(api, "questionResolve").mockResolvedValue(decided("a, c"));
+    vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
+    const card = await drawn(askedBy({ ...branch, options: ["a", "b", "c"], selection: "multiple" }));
     const send = within(card).getByRole("button", { name: "Send answer" }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
     for (const label of ["c", "a", "b", "b"]) fireEvent.click(within(card).getByRole("button", { name: label }));
     expect(answer).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(send));
-    expect(answer).toHaveBeenCalledExactlyOnceWith("muse", "u-1/q-1", ["a", "c"]);
+    expect(answer).toHaveBeenCalledExactlyOnceWith(reply("u-1/q-1", "a", "c"));
   });
 
-  it("a_question_is_engaged_once_on_the_first_press_in_its_card_and_never_on_display", () => {
+  it("a_question_is_engaged_once_on_the_first_press_in_its_card_and_never_on_display", async () => {
     const engaged = vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
     for (const start of [fireEvent.focus, fireEvent.keyDown, fireEvent.pointerDown]) {
-      const card = cardOf(show([askedBy(branch)]));
+      const card = await drawn(askedBy(branch));
       expect(engaged, "a card nobody touched reported an interaction").not.toHaveBeenCalled();
       start(within(card).getByRole("button", { name: "main" }));
       fireEvent.pointerDown(within(card).getByRole("button", { name: "dev" }));
@@ -905,9 +964,9 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     }
   });
 
-  it("a_timed_out_question_says_timed_out_unanswered_and_offers_no_answer", () => {
+  it("a_timed_out_question_says_timed_out_unanswered_and_offers_no_answer", async () => {
     const engaged = vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
-    const card = cardOf(show([askedBy(branch, { type: "question.closed", question_id: "u-1/q-1", outcome: "timedOut" })]));
+    const card = await drawn(askedBy(branch, { type: "question.closed", question_id: "u-1/q-1", outcome: "timedOut" }));
     expect(card.textContent).toContain("Which branch should I use?");
     expect(card.textContent).toContain("timed out, unanswered");
     expect(within(card).queryByRole("button", { name: "main" })).toBeNull();
@@ -915,9 +974,9 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     expect(engaged, "a settled question has no countdown left to stop").not.toHaveBeenCalled();
   });
 
-  it("starting_on_one_question_leaves_the_clock_of_another_running", () => {
+  it("starting_on_one_question_leaves_the_clock_of_another_running", async () => {
     const engaged = vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
-    const card = cardOf(show([askedBy(branch, { ...branch, question_id: "u-2/q-1", question: "Which name?", options: ["x"] })]));
+    const card = await drawn(askedBy(branch, { ...branch, question_id: "u-2/q-1", question: "Which name?", options: ["x"] }));
     expect(card.textContent).toContain("answered together, once each has an answer");
     fireEvent.pointerDown(within(card).getByRole("button", { name: "x" }));
     expect(engaged).toHaveBeenCalledExactlyOnceWith("muse", "u-2/q-1");
