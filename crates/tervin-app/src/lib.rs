@@ -125,6 +125,8 @@ pub mod providers;
 pub mod publish_guard;
 pub mod pull_request;
 pub mod quick;
+#[cfg(target_os = "macos")]
+pub mod quick_panel;
 pub mod quit;
 pub mod recorder;
 pub mod remote;

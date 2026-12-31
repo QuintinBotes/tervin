@@ -5352,8 +5352,12 @@ nothing told to the host. With none stored it is the top 40% of the pointer's sc
 one's pixels are multiplied by its own factor, so positions in pixels cannot be compared between a 2x
 laptop and a 1x display. The window keeps to the part the menu bar and the Dock leave free, with a floor
 of ten rows or forty columns. Losing focus does not hide it while its pane has a question on screen,
-which the page tells the host with `quick_terminal_hold`. Where the window server actually puts it, over
-a full-screen application or on which space, is unobserved; those two functions are the tested half.
+which the page tells the host with `quick_terminal_hold`. Where the window server actually puts it is
+seen by a person or not at all; those two functions are the tested half.
+
+**On macOS that window is made into a panel** (`tervin-app/src/quick_panel.rs`), because a plain window
+did not open over a full-screen application. The panel takes the keyboard and Tervin does not become the
+application in front, so macOS has no reason to leave that space.
 
 **The window model has two windows, and every decision that names one says which.** The close
 handler decides on the label and never on a count of windows: it used to let `main` close
