@@ -3341,6 +3341,8 @@ impl Store {
     }
 
     /// Keep which circuit-breaker session was open while `run` went on. The first word stands.
+    /// An error through [`Store::open_current`] on a database no app of this version has opened
+    /// yet, which has no such table: the caller then keeps nothing and the Run claims nothing.
     pub fn keep_breaker_session(&self, run: &tervin_core::RunId, session: &str) -> Result<()> {
         let conn = self.conn.lock();
         conn.execute(

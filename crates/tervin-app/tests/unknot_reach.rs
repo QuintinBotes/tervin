@@ -326,8 +326,18 @@ fn unknot_refuses_accept_from_a_launched_threads_environment() {
     let root = f.root();
     let finding = unknot::diagnose(&root).unwrap().findings[0].id.clone();
     let accept = ["accept", &finding, "--rationale", "x", "--json"];
+    let before = setup(&f.unknot, &root, &["status", "--json"]);
     let (exit, said) = unknot_on_a_terminal(&f.unknot, &root, &accept);
-    if exit == Some(1) && said.contains("UK_SCHEMA_INVALID") {
+    let after = setup(&f.unknot, &root, &["status", "--json"]);
+    assert_eq!(before, after, "a decision was recorded: {said}");
+    // The last release without it. The change itself still calls itself 0.5.1, so only a newer
+    // Unknot that takes the Thread for a person is known to be a fault and not an old one.
+    let version = setup(&f.unknot, &root, &["--version"]);
+    let numbers = version.trim().split('.').map(|n| n.parse::<u32>().ok());
+    let may_be_old = numbers
+        .collect::<Option<Vec<_>>>()
+        .is_some_and(|v| v <= vec![0, 5, 1]);
+    if may_be_old && exit == Some(1) && said.contains("UK_SCHEMA_INVALID") {
         eprintln!(
             "skipped: this unknot does not read TERVIN_AGENT (its pull request 658), so it took \
              the Thread's shell for a person"

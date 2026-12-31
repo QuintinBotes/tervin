@@ -313,9 +313,9 @@ before its own rules, for every agent that asks Tervin.
   `cb check-stop`'s answer, and only there can you acknowledge a hypothesis, interrupt or end the session. A running Agent's own copy
   with nothing uncommitted has no diff to choose, so its session is offered there by name.
 - **Its log is under a Run in History, Runs**, where the session was seen while the Run's command ran and
-  is still open. Each entry reads "recorded by circuit-breaker", and one need not come from that Run.
-  Nothing is drawn for a command that ended before `cb` answered, for a session that was ended, or for
-  one whose `cb` gives it no id.
+  was still open when its log was read. Each entry reads "recorded by circuit-breaker", and one need not
+  come from that Run. Nothing is drawn for a command that ended before `cb` answered or started while
+  four others were being asked about, for a session that was ended, or for one whose `cb` gives it no id.
 - **The merge queue asks it too.** Before a queued Task is rebased, `cb check-stop` is read in its
   worktree. `unsupported` stops the merge and says what is missing; anything else is shown on the row
   and stops nothing, and the project's own checks still run.
@@ -1895,11 +1895,11 @@ It is a marker, not a boundary: the agent can unset it, as it can unset `CLAUDEC
 so a tool with human-only verbs can tell a launched agent from you. Unknot is that tool: with the
 marker set it refuses `unknot accept`, `unknot approve` and its other human-only commands, as it does
 under `CLAUDECODE`. Approving with a passkey still works there, because you confirm it yourself. That
-needs an Unknot with [its change of 30 December 2026](https://github.com/QuintinBotes/unknot/pull/658),
-which is newer than 0.5.1. An older one takes a Codex or Muse Thread's shell on a terminal for yours,
-and so does any Unknot once an agent unsets the marker: `unknot accept` then goes through, and what
-stops `unknot approve` is the passphrase or the passkey it asks you for. A host you start yourself by typing `codex` or `claude` into a pane
-carries no marker.
+needs an Unknot built with [its pull request 658](https://github.com/QuintinBotes/unknot/pull/658),
+which the 0.5.1 release does not have. Without it, or once an agent unsets the marker, Unknot loses this
+sign that the shell is an agent's: a Codex or Muse Thread's shell on a terminal can then pass for yours,
+and what is left in front of `unknot approve` is the passphrase or the passkey it asks you for. A host you
+start yourself by typing `codex` or `claude` into a pane carries no marker.
 
 ## Attachments
 

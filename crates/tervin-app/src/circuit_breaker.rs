@@ -9,9 +9,10 @@
 //! The session is read through `cb` and never parsed here, so the version `cb` speaks is checked
 //! in one place, by `cb`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
@@ -177,8 +178,12 @@ impl Breaker {
 
     /// `cb status --json` as it printed it.
     fn status(&self, dir: &Path) -> Result<Value, String> {
+        self.status_within(dir, READ_BOUND)
+    }
+
+    fn status_within(&self, dir: &Path, limit: Duration) -> Result<Value, String> {
         let args = ["status".to_string(), "--json".to_string()];
-        match self.run(dir, &args, READ_BOUND, READ_OUTPUT) {
+        match self.run(dir, &args, limit, READ_OUTPUT) {
             Ok((0, said, _)) => serde_json::from_str(&said)
                 .map_err(|_| "`cb status` printed something that is not its JSON.".to_string()),
             Ok((code, _, complaint)) => Err(format!("`cb status` exited {code}: {complaint}")),
@@ -460,56 +465,99 @@ pub struct Phase {
     pub problem: Option<String>,
 }
 
-/// What `cb` said of an open session: its phase, since when, and which session it is. A session
-/// opened by a `cb` from before the id has none.
-type Said = (String, Option<String>, Option<String>);
-type Read = (SystemTime, u64, Option<Said>);
+type Read = (SystemTime, u64, Option<(String, Option<String>)>);
 
 /// The last reading of each session file, kept while its size and time do not move, so asking
 /// every two seconds starts `cb` only when the session changed.
 static READ: Mutex<Option<HashMap<PathBuf, Read>>> = Mutex::new(None);
 
-/// `cb`'s word on the session `file` that `dir` is in, or `kept` where the file has not moved since.
-fn read_session(
-    dir: &Path,
-    file: &Path,
-    kept: Option<&Read>,
+/// The phase of every Thread in `threads` that has a session where it works. A Thread with none is
+/// not in the answer, and `cb` is not started for it.
+pub fn phases(
+    threads: &[(String, PathBuf)],
     find: &dyn Fn() -> Result<Breaker, String>,
-) -> Result<Read, String> {
-    let meta = std::fs::metadata(file).ok();
-    let stamp = meta.and_then(|m| Some((m.modified().ok()?, m.len())));
-    let Some((at, len)) = stamp else {
-        return Err("its session file could not be read.".to_string());
-    };
-    if let Some(same) = kept.filter(|(kept_at, kept_len, _)| (*kept_at, *kept_len) == (at, len)) {
-        return Ok(same.clone());
+) -> Vec<Phase> {
+    let kept = READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .unwrap_or_default();
+    let mut now: HashMap<PathBuf, Read> = HashMap::new();
+    let mut failed: HashMap<PathBuf, String> = HashMap::new();
+    let mut out = Vec::new();
+    for (thread_id, dir) in threads {
+        let Some(file) = session_file(dir) else {
+            continue;
+        };
+        // By directory and not by file: a linked worktree inside a checkout finds that checkout's
+        // file, and `cb` may say the session is not the worktree's.
+        let key = dir.clone();
+        let meta = std::fs::metadata(&file).ok();
+        let stamp = meta.and_then(|m| Some((m.modified().ok()?, m.len())));
+        if !now.contains_key(&key) && !failed.contains_key(&key) {
+            let same = kept
+                .get(&key)
+                .filter(|(at, len, _)| Some((*at, *len)) == stamp)
+                .cloned();
+            let read = match (same, stamp) {
+                (Some(same), _) => Ok(same),
+                (None, None) => Err("its session file could not be read.".to_string()),
+                (None, Some((at, len))) => find().and_then(|b| b.status(dir)).map(|status| {
+                    let word = |key: &str| status[key].as_str().map(str::to_string);
+                    let state = word("state").filter(|state| state != "INACTIVE");
+                    (at, len, state.map(|state| (state, word("since"))))
+                }),
+            };
+            match read {
+                Ok(read) => now.insert(key.clone(), read).map(|_| ()),
+                Err(why) => failed.insert(key.clone(), why).map(|_| ()),
+            };
+        }
+        let phase = |state, since, problem| Phase {
+            thread_id: thread_id.clone(),
+            state,
+            since,
+            problem,
+        };
+        if let Some(why) = failed.get(&key) {
+            out.push(phase(None, None, Some(why.clone())));
+        } else if let Some((_, _, Some((state, since)))) = now.get(&key) {
+            out.push(phase(Some(state.clone()), since.clone(), None));
+        }
     }
-    let status = find()?.status(dir)?;
-    let word = |key: &str| status[key].as_str().map(str::to_string);
-    let state = word("state").filter(|state| state != "INACTIVE");
-    Ok((
-        at,
-        len,
-        state.map(|state| (state, word("since"), session_id(&status))),
-    ))
+    *READ.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+    out
 }
 
-/// Which session `cb status --json` is about, where it says. An id is a UUID of 36 characters; the
-/// bound is on a file that came with a clone, whose text would otherwise be kept once per Run.
-fn session_id(status: &Value) -> Option<String> {
-    let id = status["id"].as_str()?;
-    (!id.is_empty() && id.len() <= 64).then(|| id.to_string())
+/// Which open session `cb status --json` is about, where it says. An id is a UUID of 36 characters;
+/// the bound is on a file that came with a clone, whose text would otherwise be kept once per Run.
+fn session_id(status: &Value) -> Option<&str> {
+    let id = status["id"]
+        .as_str()
+        .filter(|_| status["state"] != "INACTIVE")?;
+    (!id.is_empty() && id.len() <= 64).then_some(id)
 }
 
-/// The session each command that is still running was seen in, by its Block, and when that was
-/// known. `None` is a reading that is not back yet.
-static DURING: Mutex<BTreeMap<String, Option<(String, Timestamp)>>> = Mutex::new(BTreeMap::new());
+/// How long a command's reading of its session may take. A command can be over for a moment before
+/// its end is reported, so the shorter this is, the less a late answer can be about another session.
+const DURING_BOUND: Duration = Duration::from_secs(2);
 
-/// One reading at a time, so a burst of commands starts one `cb` and the rest find its answer.
-static READING: Mutex<()> = Mutex::new(());
+/// Readings under way at once, each a thread and a `cb`. A burst past this leaves some Runs with no
+/// claim, which is the safe side; four are answered in well under a second.
+const READINGS: usize = 4;
 
-/// Read which session a command that just started is in, off the caller's thread. `cb` is started
-/// only where a session file is there and moved since it was last read.
+/// Commands remembered at once. A pane that is closed reports no end for the command in it, so the
+/// oldest is dropped rather than kept for ever, and its Run then claims nothing.
+const REMEMBERED: usize = 256;
+
+/// One command: its Block, and the session it was seen in with when that was known. `None` is a
+/// reading that is not back yet, or that found no session with an id.
+type During = (String, Option<(String, Timestamp)>);
+static DURING: Mutex<VecDeque<During>> = Mutex::new(VecDeque::new());
+static UNDER_WAY: AtomicUsize = AtomicUsize::new(0);
+
+/// Read which session a command that just started is in, off the caller's thread. `cb` is asked
+/// each time: an answer kept from before the command would say nothing about it.
 pub fn command_started(block: &Block) {
     let _ = command_started_with(block, Breaker::find);
 }
@@ -519,52 +567,65 @@ pub fn command_started_with(
     block: &Block,
     find: impl Fn() -> Result<Breaker, String> + Send + 'static,
 ) -> Option<std::thread::JoinHandle<()>> {
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            UNDER_WAY.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
     let dir = PathBuf::from(&block.cwd);
     // Another machine's path is not this one's, and a relative one would be Tervin's own.
     if block.host != "local" || !dir.is_absolute() {
+        return None;
+    }
+    let before = UNDER_WAY.fetch_add(1, Ordering::AcqRel);
+    // Given back when the reading ends, or at once where none is started.
+    let slot = Slot;
+    if before >= READINGS {
         return None;
     }
     let key = block.id.to_string();
     {
         let mut during = DURING.lock().unwrap_or_else(|e| e.into_inner());
         // A call another hook rewrote is announced twice.
-        if during.contains_key(&key) {
+        if during.iter().any(|(id, _)| *id == key) {
             return None;
         }
-        during.insert(key.clone(), None);
+        if during.len() >= REMEMBERED {
+            during.pop_front();
+        }
+        during.push_back((key.clone(), None));
     }
-    Some(std::thread::spawn(move || {
-        let seen = session_file(&dir).and_then(|file| {
-            let _one = READING.lock().unwrap_or_else(|e| e.into_inner());
-            let kept = {
-                let read = READ.lock().unwrap_or_else(|e| e.into_inner());
-                read.as_ref().and_then(|kept| kept.get(&dir).cloned())
-            };
-            let read = read_session(&dir, &file, kept.as_ref(), &find).ok()?;
-            let id = read.2.as_ref().and_then(|(_, _, id)| id.clone());
-            let mut keep = READ.lock().unwrap_or_else(|e| e.into_inner());
-            keep.get_or_insert_default().insert(dir, read);
-            id
+    let read = move || {
+        let _slot = slot;
+        let id = session_file(&dir).and_then(|_| {
+            let status = find().ok()?.status_within(&dir, DURING_BOUND).ok()?;
+            session_id(&status).map(str::to_string)
         });
         // After `cb` answered: a reading back too late says nothing about the command.
         let at = tervin_core::now();
         let mut during = DURING.lock().unwrap_or_else(|e| e.into_inner());
-        match (seen, during.get_mut(&key)) {
-            (Some(id), Some(waiting)) => *waiting = Some((id, at)),
-            (None, Some(_)) => {
-                during.remove(&key);
-            }
-            (_, None) => {}
+        if let Some((_, seen)) = during.iter_mut().find(|(id, _)| *id == key) {
+            *seen = id.map(|id| (id, at));
         }
-    }))
+    };
+    let name = "circuit-breaker session".to_string();
+    std::thread::Builder::new().name(name).spawn(read).ok()
 }
 
 /// The session a command that ended was seen in while it ran, which is then forgotten. `None`
-/// where the reading came back after the end: the session read then may have opened since.
+/// where the reading came back after the end: the session read then may have opened since. The end
+/// is the earlier of the two Tervin holds, as a report can wait on output after the exit.
 pub fn session_during(block: &Block) -> Option<String> {
     let mut during = DURING.lock().unwrap_or_else(|e| e.into_inner());
-    let (id, at) = during.remove(block.id.as_str())??;
-    (at <= block.ended_at?).then_some(id)
+    let at = during.iter().position(|(id, _)| id == block.id.as_str())?;
+    let (id, seen) = during.remove(at)?.1?;
+    let mut ended = block.ended_at?;
+    if let Some(ran) = block.duration_ms {
+        let ran = jiff::SignedDuration::from_millis(i64::try_from(ran).ok()?);
+        ended = ended.min(block.started_at.checked_add(ran)?);
+    }
+    (seen <= ended).then_some(id)
 }
 
 /// Keep which session `run` went on in, beside the Run and outside its seal.
@@ -595,56 +656,14 @@ pub fn run_log(
         return Ok(None);
     }
     let mut status = find()?.status(dir)?;
-    if session_id(&status) != Some(session) {
+    if session_id(&status) != Some(session.as_str()) {
         return Ok(None);
     }
-    Ok(Some(match status["log"].take() {
-        Value::Array(log) => log,
-        _ => Vec::new(),
-    }))
-}
-
-/// The phase of every Thread in `threads` that has a session where it works. A Thread with none is
-/// not in the answer, and `cb` is not started for it.
-pub fn phases(
-    threads: &[(String, PathBuf)],
-    find: &dyn Fn() -> Result<Breaker, String>,
-) -> Vec<Phase> {
-    let kept = READ
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take()
-        .unwrap_or_default();
-    let mut now: HashMap<PathBuf, Read> = HashMap::new();
-    let mut failed: HashMap<PathBuf, String> = HashMap::new();
-    let mut out = Vec::new();
-    for (thread_id, dir) in threads {
-        let Some(file) = session_file(dir) else {
-            continue;
-        };
-        // By directory and not by file: a linked worktree inside a checkout finds that checkout's
-        // file, and `cb` may say the session is not the worktree's.
-        let key = dir.clone();
-        if !now.contains_key(&key) && !failed.contains_key(&key) {
-            match read_session(dir, &file, kept.get(&key), find) {
-                Ok(read) => now.insert(key.clone(), read).map(|_| ()),
-                Err(why) => failed.insert(key.clone(), why).map(|_| ()),
-            };
-        }
-        let phase = |state, since, problem| Phase {
-            thread_id: thread_id.clone(),
-            state,
-            since,
-            problem,
-        };
-        if let Some(why) = failed.get(&key) {
-            out.push(phase(None, None, Some(why.clone())));
-        } else if let Some((_, _, Some((state, since, _)))) = now.get(&key) {
-            out.push(phase(Some(state.clone()), since.clone(), None));
-        }
+    match status["log"].take() {
+        Value::Array(log) if log.iter().all(Value::is_object) => Ok(Some(log)),
+        // Not an empty log, which is an answer.
+        _ => Err("`cb status` printed a log Tervin cannot read.".to_string()),
     }
-    *READ.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
-    out
 }
 
 /// What only a person may tell the session, and `cb` refuses to the agent in every spelling.

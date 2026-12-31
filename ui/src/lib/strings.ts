@@ -7510,7 +7510,7 @@ export const STRINGS = {
   "runs.exit": "exit {exit}",
   "runs.circuitBreakerSession": "circuit-breaker session",
   "runs.circuitBreakerSessionWasOpen":
-    "This session was open during this Run and is still open. The log is the whole session's, so an entry need not come from this Run.",
+    "This session was open during this Run, and still open when its log was read. These are the entries circuit-breaker gave; one need not come from this Run.",
   "runs.circuitBreakerLogIsEmpty": "The session's log has no entries.",
   "runs.recordedByCircuitBreaker": "recorded by circuit-breaker",
   "runs.byScriptsWardenMjs": "by scripts/warden.mjs: {refusedBecause}",

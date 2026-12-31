@@ -575,8 +575,14 @@ impl Normalizer {
     }
 
     /// A command Tervin started for the agent, through `terminal/create`.
-    pub fn command_started(&mut self, command: &str, block: &BlockId) -> Vec<TervinEvent> {
-        let mut out = vec![self.event(
+    /// `cwd` is the terminal's own directory, which need not be the Thread's.
+    pub fn command_started(
+        &mut self,
+        command: &str,
+        block: &BlockId,
+        cwd: &str,
+    ) -> Vec<TervinEvent> {
+        let mut started = self.event(
             format!("$ {}", first_line(command, 120)),
             EventPayload::CommandStarted {
                 command: command.to_string(),
@@ -586,7 +592,9 @@ impl Normalizer {
                 call_id: None,
                 by_person: false,
             },
-        )];
+        );
+        started.cwd = Some(cwd.to_string());
+        let mut out = vec![started];
         self.transition(ThreadState::Executing, &mut out);
         out
     }
@@ -1199,7 +1207,8 @@ mod tests {
         // status is not reported at all.
         let mut n = normalizer();
         let block = BlockId::new();
-        let started = n.command_started("cargo test", &block);
+        let started = n.command_started("cargo test", &block, "/Users/dev/proj/sub");
+        assert_eq!(started[0].cwd.as_deref(), Some("/Users/dev/proj/sub"));
         assert!(started.iter().any(|e| matches!(
             &e.payload,
             EventPayload::CommandStarted { block_id: Some(b), allowed: true, .. } if *b == block

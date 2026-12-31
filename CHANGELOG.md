@@ -16,9 +16,11 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - An approval for a publish or a commit says when publish-guard is installed and has no config, in publish-guard's own words, marked
   Partial. When publish-guard says nothing, Tervin draws nothing: silence is not a clean scan (#828).
-- History, Runs draws circuit-breaker's log under a Run when the same debugging session was seen while its command ran and is still open.
+- History, Runs draws circuit-breaker's log under a Run when the same debugging session was seen while its command ran
+  and was still open when the log was read.
   Each entry reads "recorded by circuit-breaker". It needs a circuit-breaker whose sessions have an id (#828).
-- Unknot refuses `accept` and `approve` in the shell of any agent Tervin launched, once you have an Unknot newer than 0.5.1 (#828).
+- Unknot refuses `accept` and `approve` in the shell of any agent Tervin launched, for as long as the agent leaves
+  Tervin's marker in place. It needs an Unknot built with its pull request 658, which the 0.5.1 release does not have (#828).
 
 ### Warden's answers in Tervin
 

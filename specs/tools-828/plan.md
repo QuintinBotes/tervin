@@ -19,8 +19,8 @@ denial.
 ## 022 T025: a circuit-breaker session under a Run
 
 - When a command starts on this machine and a session file is at or above its directory, Tervin
-  reads the session's `id` off the caller's thread, through the reading `phases` already keeps by
-  the file's size and time. `cb` is started only where the file moved.
+  asks `cb` for the session's `id` off the caller's thread. Not through the reading `phases` keeps,
+  which could be from before the command (review round 1). At most four at once, two seconds each.
 - When that command's Run is sealed, the id is kept for it only if the reading was back at or
   before the Run's end. A quicker command, a Run with no Block, a null or missing id: nothing kept.
 - Kept in a new table, `run_breaker_sessions (run_id, session_id)`, outside the seal. A new table

@@ -726,7 +726,8 @@ verb and no MCP tool.
 A Run's trace draws that session's log only where the session was seen while the Run went on and is
 still the open one (`run_log`). `command_started` reads the session's `id` as a Block starts, and
 `session_during` gives it to the Block's Run only if the reading was back by the time the command ended.
-It is kept in `run_breaker_sessions`, beside the ledger and outside the seal. A command quicker than
+`cb` is asked each time and not `phases`' cache, whose answer could be from before the command; four
+readings at most are under way at once, each for two seconds at most, and a command past that has none. It is kept in `run_breaker_sessions`, beside the ledger and outside the seal. A command quicker than
 `cb`, a Run with no Block, a session with no `id` (a `cb` from before circuit-breaker's 63) and one that
 was ended draw nothing. Equal ids say that the session was open during the Run and never that an entry
 came from it, so each entry reads "recorded by circuit-breaker".

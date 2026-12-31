@@ -5695,9 +5695,9 @@ fn evaluate_action_on(
     let scanned = (may_be_here(host) && crate::publish_guard::scans(effective))
         .then(publish_guard)
         .flatten()
-        .and_then(|guard| {
+        .map(|guard| {
             let shown = serde_json::json!({ "command": effective });
-            Some(guard.check("Bash", &shown, cwd, crate::publish_guard::BUDGET))
+            guard.check("Bash", &shown, cwd, crate::publish_guard::BUDGET)
         })
         .unwrap_or(Ok(None));
     let refused_by = (scanned.as_ref().err()).map(|refused| refused.authority.clone());
