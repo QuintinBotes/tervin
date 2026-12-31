@@ -531,6 +531,8 @@ const OUTBOUND: &[Site] = &[
                   own `ssh` went to, once per press of Copy on the sheet for a pasted picture. \
                   And for `remote/read.rs` (spec 057), on that kind of connection, to a kept \
                   shell's host, once per press on a folder, a file, a change or a search, \
+                  and for `remote/line.rs` once before a line for that shell is put to the \
+                  person and once after their yes, \
                   only after a sheet showed every script it can send. \
                   And for `remote/board.rs` (spec 057), to that host, once per press of Launch \
                   or Reconnect on a Task of that shell's folder. \
@@ -550,9 +552,10 @@ const OUTBOUND: &[Site] = &[
                   showed, holding the folder and session name; then, and at Reconnect, the \
                   control-mode attach; at End, `tmux kill-session` on that name. At Ask, \
                   `tmux list-sessions`. For a pasted picture: the script its sheet showed, and \
-                  on standard input that one PNG or JPEG, of at most 20 MB. For a read: one of the six \
+                  on standard input that one PNG or JPEG, of at most 20 MB. For a read: one of the seven \
                   scripts of `remote/read.rs`, with the shell's folder and the path or words \
-                  pressed or typed, each as one quoted word. For a Task of that folder: that status \
+                  pressed or typed, each as one quoted word. For a line the person approved: that \
+                  line, on the connection the kept shell already has. For a Task of that folder: that status \
                   script, then what Launch and Reconnect carry above. \
                   Before every connection after a launch or an Open, the host keys held here \
                   are compared with those recorded, which is local. \

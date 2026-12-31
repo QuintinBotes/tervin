@@ -33,6 +33,7 @@ use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
 
 pub mod board;
+pub mod line;
 pub mod moving;
 pub mod picture;
 pub mod read;

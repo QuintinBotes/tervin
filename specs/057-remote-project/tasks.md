@@ -35,7 +35,7 @@ Left out of slice 2, or not tried:
 - [ ] T020 Measure one read over a real network, which the spec asks for first. No host other than loopback was tried.
 - [ ] T021 A host whose `sh`, `git` or `find` is not macOS's own: no Linux, BSD or busybox host was tried. A busybox `find` without
   `-print0` cannot search names outside a repository, and text is searched only where there is a Git.
-- [ ] T022 `.tervin/` there, its deny and ask rules: Tervin releases no line there yet, so they would judge nothing.
+- [x] T022 `.tervin/` there, its deny and ask rules. Built in slice 4, with the first line they can judge.
 - [ ] T023 Review's own surface, and panes that are not kept shells.
 
 ## Slice 3: the Tasks of that folder on the Board (plan: [remote-board-931](../remote-board-931/plan.md))
@@ -51,3 +51,21 @@ Left out of slice 3, or not tried:
 - [ ] T029 Specs, Roles, checks, Fetch, Resume, Archive and editing a filed Task there.
 - [ ] T030 One Board for one folder reached under two aliases or spelled two ways. Each has its own now.
 - [ ] T031 A launch on a host that is not this machine.
+
+## Slice 4: a line Tervin types there (plan: [host-lines-931](../host-lines-931/plan.md))
+
+- [x] T032 FR-010 in the rules engine: another machine, its folder as text, only a person and only once.
+- [x] T033 The deny and ask rules there, read by a seventh script on the sheet (T022).
+- [x] T034 `remote/line.rs`: a tool's submit and one step the person ran, found out twice, typed once.
+- [x] T035 `tests/host_line.rs` over the loopback `sshd` and a real tmux (FR-009, FR-010).
+- [x] T036 SECURITY.md, ARCHITECTURE.md, CHANGELOG, AGENT-GUIDE, `nothing_leaves_this_machine.rs`.
+- [ ] T037 One review of the built diff, and what it found in this change settled.
+
+Left out of slice 4, or not tried:
+
+- [ ] T038 A sequence of steps: the next one waits on how the last ended, and nothing there says that.
+- [ ] T039 A trigger: it runs with nobody at the window to answer, and every line there needs an answer.
+- [ ] T040 Editing a file, staging and committing there: each is a script that writes, needs its own question and its own
+  answer to a file that changed meanwhile, and the shell there does it now.
+- [ ] T041 An allow rule the person wrote for one machine: rules have no field for a machine.
+- [ ] T042 A host that is not this machine. One whose `ps` cannot tell the terminal's process, as busybox, gets no line.

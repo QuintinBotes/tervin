@@ -5,7 +5,8 @@
 **Status**: Approved by the owner on 2026-12-26 with the recommended answers to Q1 to Q9. Slice 1 is built, see
 [plan.md](plan.md) and [tasks.md](tasks.md); slice 2 is built for a kept shell, less what
 [its plan](../remote-read-931/plan.md) leaves out; slice 3 is built for the Board, less what
-[its plan](../remote-board-931/plan.md) leaves out; slices 4 and 5 are not.
+[its plan](../remote-board-931/plan.md) leaves out; slice 4 is built for one line at a time in a kept
+shell, less what [its plan](../host-lines-931/plan.md) leaves out; slice 5 is not.
 **Input**: issue #931: "Open a whole project on a remote machine." What cmux does is read from its shipped
 guide, not tried, and no code was copied.
 
@@ -139,6 +140,7 @@ leaves its shell running, as it does today (`tmux_cc.rs:517-535`), so there is a
   `tmux` ones (`state.rs:2190-2208`), a named pane the registry lacks is refused
   (`commands.rs:4342-4356`), and a pane with no Blocks takes no steps (`ui/src/lib/steprunner.ts:52-60`). It
   needs a test that holds it, not three accidents.
+  Since slice 4: a line is refused unless it went through FR-010, by `remote/line.rs`. A trigger is still refused.
 - **FR-010** When Tervin runs or releases a line there, it is judged on the Mac, for that machine:
   - the machine is the alias, from FR-002; the folder is the one `tmux` reports there;
   - project, worktree and home are paths **there**, compared as text. The Mac's disk is never asked about

@@ -1,12 +1,13 @@
 //! Files, Git and text on a host, read only (spec 057, slice 2).
 //!
-//! The six scripts here are everything Tervin reads there with, and the person is shown all of them
-//! before the first. Each goes on standard input to `'sh' '-s'`, on a kept shell's kind of
-//! connection ([`super::shell::ssh`]), once per press. What is not constant is one quoted word in
+//! The seven scripts here are everything Tervin reads there with, and the person is shown all of
+//! them before the first. Each goes on standard input to `'sh' '-s'`, on a kept shell's kind of
+//! connection ([`super::shell::ssh`]), six of them once per press and the seventh for each line
+//! Tervin is asked to type there ([`super::line`]). What is not constant is one quoted word in
 //! an assignment above the script ([`script`]). They write nothing there.
 //!
-//! What comes back is that machine's report. It is handed to the window and kept nowhere here: no
-//! store, no index, no embedder and no agent is given it. A path in it is text about the host, and
+//! What comes back is that machine's report. It is handed to the window, or for the seventh to
+//! Tervin Rules, and kept nowhere here: no store, no index, no embedder and no agent is given it. A path in it is text about the host, and
 //! nothing on this Mac is opened by it.
 
 use std::collections::BTreeMap;
@@ -264,14 +265,41 @@ else run 0 find . -name .git -prune -o -type f -print0
 fi
 "#;
 
+/// Whether the shell itself has the terminal, and the rules files from its folder up. A program in
+/// front, a `sudo` shell among them, would read the line as another account or not at all. What
+/// cannot be looked at is said and never passed over: a rule in it may deny the line.
+const RULES: &str = r#"cd "$folder" || end 'no folder'
+front=$(ps -o tpgid= -p "$shell" | tr -d ' ')
+[ "$front" = "$shell" ] || end 'not in front'
+dir=$folder
+while :; do
+  here=${dir%/}/.tervin
+  [ ! -e "${dir%/}/.git" ] || printf 'root\0%s\0' "$dir"
+  if [ -e "$here" ] || [ -L "$here" ]; then
+    { [ -d "$here" ] && [ -x "$here" ]; } || end 'not readable'
+    rules=$here/policy.yaml
+    if [ -e "$rules" ] || [ -L "$rules" ]; then
+      { [ -f "$rules" ] && [ -r "$rules" ]; } || end 'not readable'
+      printf 'rules\0%s\0' "$dir"
+      cat "$rules" || end failed
+      printf '\0'
+    fi
+  fi
+  [ "$dir" != / ] || end done
+  dir=${dir%/*}
+  [ -n "$dir" ] || dir=/
+done
+"#;
+
 /// What each script reads, in the sheet's order.
-const READS: [(&str, &str); 6] = [
+const READS: [(&str, &str); 7] = [
     ("Lists one folder", FOLDER),
     ("Reads one file", FILE),
     ("Git status", STATUS),
     ("One changed file's diff", DIFF),
     ("Searches the text of files", TEXT),
     ("Searches the names of files", NAMES),
+    ("Tervin's rules for a line it types there", RULES),
 ];
 
 /// What a read of `session`'s folder can send. Reads this machine's ssh config and known-hosts
@@ -283,12 +311,15 @@ pub fn sheet(store: &Store, session: &str, ssh: &Ssh) -> Result<ReadSheet> {
     let way = way(alias, ssh)?;
     let mut crosses = vec![
         format!(
-            "Runs only these six scripts on {alias}, one for each press. They read and write \
-             nothing, and nothing is installed."
+            "Runs only these seven scripts on {alias}: six of them once for each press. The seventh \
+             runs for a line that you or a tool ask Tervin to type in this shell, before you are \
+             asked about it and again once you approve. They read and write nothing, and nothing is \
+             installed."
         ),
-        "Above each script Tervin writes up to five lines: mark, a random word; folder, as above; \
-         path, from and words, which are what you press or type; and side, which half of a change. \
-         Each is one quoted word."
+        "Above each script Tervin writes up to five lines: mark, a random word; folder, as above, \
+         or for the seventh the one that shell is in; path, from and words, which are what you \
+         press or type; side, which half of a change; and shell, the number of that shell's \
+         process. Each is one quoted word."
             .to_string(),
         format!(
             "Git runs there, as your account. It starts no pager, no outside diff program, no file \
@@ -431,14 +462,96 @@ fn script(folder: &str, mark: &str, ask: &Ask) -> Result<String> {
             ));
         }
     }
+    Ok(whole_script(folder, mark, &given, body))
+}
+
+fn whole_script(folder: &str, mark: &str, given: &[(&str, &str)], body: &str) -> String {
     let mut script = String::new();
-    for (name, value) in [("mark", mark), ("folder", folder)].iter().chain(&given) {
+    for (name, value) in [("mark", mark), ("folder", folder)].iter().chain(given) {
         script.push_str(&format!("{name}={}\n", sh_quote(value)));
     }
     script.push_str(START);
     script.push_str(body);
     script.push_str(FINISH);
-    Ok(script)
+    script
+}
+
+/// The rules files that speak for a line in one folder there, as text: held only while the line is.
+pub(super) struct RulesThere {
+    /// The nearest folder up that holds a `.git`.
+    pub root: Option<String>,
+    /// Each file's folder and its text, nearest first.
+    pub files: Vec<(String, String)>,
+}
+
+/// More than any rules file: Tervin reads 64 rules from one.
+const MOST_RULES: usize = 256 * 1024;
+
+/// Read the rules files for `folder` there, if process `shell` has its terminal. The person agreed
+/// to the sheet since Tervin started, or this refuses. No word of the host's is in a refusal, which
+/// a tool can be handed.
+pub(super) fn rules_there(
+    store: &Store,
+    session: &str,
+    folder: &str,
+    shell: u32,
+    ssh: &Ssh,
+    limit: Duration,
+) -> Result<RulesThere> {
+    let deadline = Instant::now() + limit;
+    let agreement = AGREED.lock().get(session).map(|(name, _)| name.clone());
+    let alias = &still_agreed(store, session, &agreement.unwrap_or_default(), ssh)?.alias;
+    word("folder", folder)?;
+    let mark = format!("tervin-{}", uuid::Uuid::new_v4().simple());
+    let script = whole_script(folder, &mark, &[("shell", &shell.to_string())], RULES);
+    let unread = |why: &str| {
+        CommandError::new(
+            "host_rules",
+            format!("Tervin could not read the rules of that folder on {alias}: {why}."),
+        )
+    };
+    let left = deadline.saturating_duration_since(Instant::now());
+    let heard = hear(alias, &script, ssh, MOST_RULES, left)
+        .map_err(|_| unread("the host did not answer in time, or not at all"))?;
+    let (body, word) = between(alias, &mark, MOST_RULES, &heard)
+        .map_err(|_| unread("its answer did not arrive whole"))?;
+    match word.as_deref() {
+        Some("done") => {}
+        Some("not in front") => {
+            return Err(CommandError::new(
+                "host_shell_busy",
+                format!(
+                "Something other than that shell itself has its terminal on {alias}: a program, \
+                     or another shell started in it. Tervin types only at the shell it opened."
+            ),
+            ))
+        }
+        Some("not readable") => return Err(unread("your account there may not read a file of it")),
+        None => return Err(unread("they are larger than Tervin reads")),
+        _ => return Err(unread("the folder or a file in it is gone")),
+    }
+    let malformed = || unread("its answer was not one Tervin knows");
+    let mut found = RulesThere {
+        root: None,
+        files: Vec::new(),
+    };
+    let mut fields = body.split(|b| *b == 0).map(std::str::from_utf8);
+    let mut next = || fields.next().map(|field| field.map_err(|_| malformed()));
+    loop {
+        match next().transpose()? {
+            Some("root") => {
+                let dir = next().ok_or_else(malformed)??.to_string();
+                found.root.get_or_insert(dir);
+            }
+            Some("rules") => {
+                let dir = next().ok_or_else(malformed)??.to_string();
+                let text = next().ok_or_else(malformed)??.to_string();
+                found.files.push((dir, text));
+            }
+            Some("") if next().is_none() => return Ok(found),
+            _ => return Err(malformed()),
+        }
+    }
 }
 
 /// What a host said to one script.

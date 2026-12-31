@@ -154,6 +154,8 @@ struct Connection {
     follow: Option<Arc<Follow>>,
     /// The host alias the session is on, or none for this machine ([`Attach::via`]).
     via: Option<String>,
+    /// The session it was opened for. None for a followed one, which can be another by now.
+    session: Option<String>,
     /// What waits to be typed out of tmux's message log.
     unlogged: unlogged::Waiting,
     events: CcEventSink,
@@ -529,6 +531,7 @@ impl TmuxCc {
                 redraw: AtomicBool::new(false),
                 follow: Some(Arc::clone(&follow)),
                 via: spec.via.clone(),
+                session: None,
                 unlogged: Default::default(),
                 id: connection_id.clone(),
                 binary: spec.binary.clone(),
@@ -589,6 +592,7 @@ impl TmuxCc {
                 redraw: AtomicBool::new(false),
                 follow: None,
                 via: spec.via.clone(),
+                session: Some(spec.session.clone()),
                 unlogged: Default::default(),
                 id: connection_id.clone(),
                 binary: spec.binary.clone(),
@@ -857,6 +861,32 @@ impl TmuxCc {
         let connection = routes.get(pane)?.connection.clone();
         drop(routes);
         Some(lock(&self.connections).get(&connection)?.via.clone())
+    }
+
+    /// The panes here that draw a session on a host, and which: its pane, the alias, the session.
+    pub fn on_hosts(&self) -> Vec<(String, String, String)> {
+        let routes: Vec<(String, String)> = {
+            let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
+            (routes.iter())
+                .map(|(pane, route)| (pane.clone(), route.connection.clone()))
+                .collect()
+        };
+        let connections = lock(&self.connections);
+        let mut all: Vec<_> = routes
+            .into_iter()
+            .filter_map(|(pane, connection)| {
+                let conn = connections.get(&connection)?;
+                Some((pane, conn.via.clone()?, conn.session.clone()?))
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    /// The process of `pane`'s own shell and the folder it is in, as tmux reports both.
+    pub fn stands_in(&self, pane: &str) -> Option<(u32, String)> {
+        let (conn, tmux_pane) = self.reach(pane)?;
+        cards::stands_in(&conn.control, &tmux_pane)
     }
 
     /// Paint each pane opened on this connection from now on with tmux's history and

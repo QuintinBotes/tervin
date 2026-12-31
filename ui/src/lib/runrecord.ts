@@ -80,6 +80,7 @@ export interface LastRun {
 /** Every `StepRunOutcome.kind` this build knows how to write a sentence about. */
 const OUTCOME_KINDS: ReadonlySet<string> = new Set<StepRunOutcome["kind"]>([
   "completed",
+  "typed",
   "refused",
   "denied",
   "failed",
@@ -128,6 +129,10 @@ export function describeLastRun(record: LastRun | null): string {
   switch (outcome.kind) {
     case "completed":
       return t("runrecord.succeeded", { took });
+    case "typed":
+      return t(outcome.heard ? "runrecord.typedOnHost" : "runrecord.maybeTypedOnHost", {
+        host: outcome.host,
+      });
     case "refused":
       // No duration: nothing was submitted, so the elapsed time is how long it took to
       // decide not to start, which is not a fact about the sequence.

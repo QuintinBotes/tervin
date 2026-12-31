@@ -2458,8 +2458,9 @@ fn no_shell_known(state: &AppState, pane: &PaneId) -> CommandError {
     }
 }
 
-/// Tervin puts no line of its own in a tmux pane (spec 057, FR-009): which machine and directory
-/// it would run in is not known, so no rule can be asked about it.
+/// No step is written to a tmux pane by the window (spec 057, FR-009): which machine and directory
+/// it would run in is not known here, so no rule can be asked about it. A shell kept on a host takes
+/// one line through [`remote_shell_line`], which finds that out.
 fn tmux_pane() -> CommandError {
     CommandError::new(
         "step_tmux_pane",
@@ -2787,6 +2788,24 @@ pub async fn remote_shell_end(state: State<'_, Arc<AppState>>, session: String) 
 pub async fn remote_shell_forget(state: State<'_, Arc<AppState>>, session: String) -> Result<()> {
     let state = state.inner().clone();
     blocking(move || shell::forget(&state.store, &session)).await
+}
+
+/// One line the person asked for in a kept shell on a host (spec 057, `remote/line.rs`): it is put
+/// to them, and typed there from here if they approve it. `held` is told the request's id once it
+/// waits. The window can write nothing there itself: [`pty_write`] refuses a step in such a pane.
+#[tauri::command]
+pub async fn remote_shell_line(
+    state: State<'_, Arc<AppState>>,
+    pane: String,
+    command: String,
+    held: Channel<String>,
+) -> Result<crate::remote::line::Released> {
+    let state = state.inner().clone();
+    let tell = move |id: &str| {
+        // A window that has gone asks for nothing more; the request still waits for an answer.
+        let _ = held.send(id.to_string());
+    };
+    crate::remote::line::release(state, pane, command, shell::ssh(), tell).await
 }
 
 /// Everything a read of a kept shell's folder can send its host (spec 057, `remote/read.rs`), and
@@ -5490,6 +5509,12 @@ pub fn preview_line(
     line: &str,
     ctx: &ActionContext,
 ) -> RulePreview {
+    // This Mac's aliases are not another machine's (spec 057 FR-010).
+    let none = ShellAliases::default();
+    let aliases = match may_be_here(&ctx.host) {
+        true => aliases,
+        false => &none,
+    };
     let inspection = inspect_line(line, &ctx.cwd, aliases, None);
     let effective = inspection
         .expansion
@@ -5650,11 +5675,11 @@ fn evaluate_action_on(
     ground: rules_engine::Ground,
     publish_guard: &dyn Fn() -> Option<crate::publish_guard::Guard>,
 ) -> EvaluationResult {
-    let expansion = aliases.expand_command_line(command);
-    let effective = if expansion.changed() {
-        expansion.expanded.as_str()
-    } else {
-        command
+    // This Mac's aliases are not another machine's (spec 057 FR-010).
+    let expansion = may_be_here(host).then(|| aliases.expand_command_line(command));
+    let effective = match &expansion {
+        Some(expansion) if expansion.changed() => expansion.expanded.as_str(),
+        _ => command,
     };
 
     // Two of the three arms are the user, and that is the settled answer rather than a
@@ -5838,7 +5863,7 @@ fn evaluate_action_on(
 
     EvaluationResult {
         decision,
-        expansion: expansion.changed().then_some(expansion),
+        expansion: expansion.filter(|expansion| expansion.changed()),
         origin,
     }
 }

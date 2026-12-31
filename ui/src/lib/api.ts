@@ -7854,6 +7854,25 @@ export const remoteReadAgree = (shown: HostReadSheet) => invoke<string>("remote_
 export const remoteRead = (session: string, agreement: string, ask: HostAsk) =>
   invoke<HostReadAnswer>("remote_read", { session, agreement, ask });
 
+/** How a line for a kept shell ended. `typed` is not that it ran: nothing sees that there. */
+export type HostLineEnd =
+  | { kind: "typed" | "unknown"; host: string }
+  | { kind: "denied" | "not_typed"; reason: string };
+
+/**
+ * One line the person ran, for a shell kept on a host: the host puts it to them and types it there
+ * itself on approval (spec 057, slice 4). `held` hears the request's id once it waits.
+ */
+export function remoteShellLine(
+  pane: string,
+  command: string,
+  held: (requestId: string) => void,
+): Promise<HostLineEnd> {
+  const channel = new Channel<string>();
+  channel.onmessage = held;
+  return invoke<HostLineEnd>("remote_shell_line", { pane, command, held: channel });
+}
+
 /** The Tasks of a kept shell's folder, and which folder on which machine (spec 057, slice 3). */
 export interface HostBoard {
   alias: string;

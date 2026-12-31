@@ -3397,7 +3397,7 @@ changes and the prompt would otherwise stay above the replay's marker. A typed `
 connection until Reconnect asks, because tmux ends the stream without saying why.
 
 `tervin-app/src/remote/read.rs` reads that shell's folder on its host (spec 057, slice 2): a folder, a file, Git
-status, one file's diff, text, file names. Six scripts in that one file are all there is. What is not constant is an
+status, one file's diff, text, file names. Seven scripts in that one file are all there is. What is not constant is an
 assignment above the script of one quoted word, so a name with a quote or a line break in it is only ever a name.
 The window names a session and never a host, and `read` refuses unless the sheet composed now is the one agreed to
 since Tervin started, by the name of that yes, which each read sends: another window that agrees to another machine
@@ -3406,6 +3406,19 @@ and short of the limit, the connection was lost and none of it is shown. The lim
 say anything for ever. `git diff` writes the index whatever `GIT_OPTIONAL_LOCKS` says, hence
 `diff.autoRefreshIndex=false`, and a longer `diff.submodule` starts a second `git diff` without the options that keep
 programs off, hence `--submodule=short`. A path from there is relative to that folder and is never joined to `project_root`.
+
+`tervin-app/src/remote/line.rs` is the only way Tervin runs a line in that shell (spec 057, slice 4), for a tool's
+submit (`tervin-app/src/ctl/kept.rs`) and for one step the person ran. `place` finds out where the shell is: tmux
+says what is in front, the shell's process and its folder, and the seventh script says whether that process has the terminal
+and what the `.tervin/policy.yaml` files from that folder upwards hold. `send` calls `place` again after the yes and types
+only where the two are equal, through the write tmux itself makes conditional on the cursor. A second look is
+cheaper than keeping the first one true, and it is why an approval costs a second connection.
+FR-010 is in the engine and not here: `ActionContext::elsewhere` is a machine that is not `local`, the empty
+name of an unknown one included, and it takes away every way to a yes but a person's, once. So a caller that
+forgets to ask is still asked about. `ActionContext::there` carries the deny and ask rules read there; they are met again at the approval, and are told
+as "Rule 2 of the `.tervin/policy.yaml` in that folder", because an audit row and a tool's answer are both places
+where that machine's text may not go. One step and not a sequence: the next step would wait on a Block, and no
+hook there makes one.
 
 `tervin-app/src/remote/board.rs` is the Board of that shell's folder (spec 057, slice 3). Its Tasks are rows of the same
 board, and the column that names a project holds `host:` and a SHA-256 of the alias and the folder. That is not a path, so every

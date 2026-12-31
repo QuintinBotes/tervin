@@ -485,6 +485,7 @@ const STANDS: &str = "#{session_attached}.#{session_grouped}.#{window_linked}.\
     #{pane_synchronized}.#{pane_in_mode}.#{cursor_x}.#{cursor_y}";
 
 /// A pane that nothing but this window is attached to, and what is in front in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Front {
     pub command: String,
     stands: String,
@@ -512,6 +513,19 @@ pub(super) fn front(control: &ControlMode, pane: &str) -> Result<Front, NotAlone
         command: command.to_string(),
         stands: stands.to_string(),
     })
+}
+
+/// [`super::TmuxCc::stands_in`]. `None` where tmux names no folder: it is empty for one it cannot
+/// read, and one that is not text or holds a line break could not be named again.
+pub(super) fn stands_in(control: &ControlMode, pane: &str) -> Option<(u32, String)> {
+    let ask = format!("display-message -p -t {pane} '#{{pane_pid}} #{{pane_current_path}}'");
+    let reply = control.command(&ask).ok()?;
+    let text = reply.text();
+    let (pid, folder) = text.trim_end_matches('\n').split_once(' ')?;
+    let named = folder.starts_with('/')
+        && !folder.contains(|c: char| c.is_control() || c == char::REPLACEMENT_CHARACTER);
+    named.then_some(())?;
+    Some((pid.parse().ok()?, folder.to_string()))
 }
 
 /// [`super::TmuxCc::write_if`].

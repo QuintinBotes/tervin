@@ -134,12 +134,13 @@ use crate::state::{AppState, CTL_KEY};
 
 mod acting;
 pub mod agents;
-mod ask;
+pub(crate) mod ask;
 mod browse;
 pub mod command_line;
 pub use ask::{Asks, News, Notify, Withdraw};
 pub(crate) use browse::SHOWN_NOT_KEPT;
 pub mod discovery;
+pub mod kept;
 mod keys;
 pub mod parity;
 pub mod screen;
@@ -559,6 +560,10 @@ fn pane_names(deps: &CtlDeps, pane: &PaneRow, text: &str) -> (ShellAliases, Opti
             let unread = names.unread_in(text);
             (names, unread)
         }
+        // This Mac's names are not that machine's (spec 057 FR-010).
+        None if !crate::commands::may_be_here(&pane.host) => {
+            (ShellAliases::default(), Some(NAMES_UNKNOWN.to_string()))
+        }
         None => ((deps.aliases)(), Some(NAMES_UNKNOWN.to_string())),
     }
 }
@@ -828,6 +833,8 @@ pub struct CtlDeps {
     pub driver: Driver,
     /// What one agent leaves for another, and the person's assistant (#1034).
     pub agents: agents::Agents,
+    /// The shells kept on a host, for a `submit` to one (spec 057). None without a window's state.
+    pub kept: Option<kept::KeptShells>,
 }
 
 /// Every live pane's child, or why they could not be listed.
@@ -1005,6 +1012,7 @@ impl CtlDeps {
                 Arc::new(move |thread, actor| state.drive_context(thread, actor))
             },
             agents: agents::Agents::for_state(state),
+            kept: Some(kept::KeptShells::new(state, crate::remote::shell::ssh())),
             nonces: {
                 let sidecars = Arc::clone(state);
                 let mut nonces =
@@ -3208,6 +3216,7 @@ fn list_panes(deps: &CtlDeps) -> Value {
         })
         .collect();
     rows.extend((deps.files)());
+    rows.extend(kept::rows(deps));
     json!({ "ok": true, "panes": rows })
 }
 
@@ -3222,6 +3231,13 @@ pub(crate) fn no_terminal(deps: &CtlDeps, pane_id: &str) -> String {
         return format!(
             "Pane {pane_id} shows {shows} and not a terminal: there is no shell to send to and no \
              screen to read."
+        );
+    }
+    if let Some(alias) = kept::alias_of(deps, pane_id) {
+        return format!(
+            "Pane {pane_id} shows a shell kept on {alias}, which Tervin sees nothing of. It takes \
+             `send-text --submit` of one line, which the person is asked about every time, and \
+             nothing else."
         );
     }
     format!("No pane {pane_id} in this window.")
@@ -3263,6 +3279,9 @@ fn typed(
     submit: Option<(tervin_core::Answering, &str)>,
 ) -> Value {
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        if let (Some((_, note)), Some(_)) = (submit, kept::alias_of(deps, pane_id)) {
+            return kept::submit(deps, pane_id, text, tool, note);
+        }
         return refused_unread(deps, tool, text, no_terminal(deps, pane_id));
     };
     // The actor string and the audit rows are the same for both forms: filling a
@@ -4830,6 +4849,7 @@ mod tests {
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
             agents: Default::default(),
+            kept: None,
             driver: Arc::new(|_, _| None),
             previews: Arc::new(crate::drive::Previews::new(
                 PathBuf::new(),
