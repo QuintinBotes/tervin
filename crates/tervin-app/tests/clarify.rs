@@ -243,6 +243,7 @@ impl Bench {
             &self.state.work,
             &self.project,
             &QuestionAnswer {
+                labels: Vec::new(),
                 source: row.source,
                 question_ref: row.id.clone(),
                 expected_project: Some(work::project_key(&self.project)),

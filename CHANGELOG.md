@@ -19,6 +19,12 @@ marked superseded. Each entry below says what a person who used one of them does
 - It also names the skills Codex finds in the open project, as Codex lists them, beside Muse's. Codex is started for that answer and
   ended; no agent runs (#99).
 
+### An agent's question is a decision
+
+- A question Muse asks names its runtime on the card, and your answer is kept as a decision once Muse has accepted it: on the Spec's Decided
+  list and in the Task's next launch prompt. An answer Muse did not accept is not kept (#828).
+- A question whose agent is gone, also after a restart, says why it cannot be answered and offers no option.
+
 ### Warden's answers in Tervin
 
 - **Ask Warden** on a Spec's Traceability adds what the project's Warden store holds for each named test: passing, failed with its first

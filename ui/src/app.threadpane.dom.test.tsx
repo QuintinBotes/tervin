@@ -285,16 +285,17 @@ describe("answering there", () => {
   it("a_question_the_agent_asked_is_answered_in_the_pane", async () => {
     await open();
     const { id } = await split();
-    const answer = vi.spyOn(api, "threadAnswerQuestion").mockResolvedValue(undefined as never);
+    const answer = vi.spyOn(api, "questionResolve").mockResolvedValue({ decision: null, spec: null, reread_problem: null });
+    vi.spyOn(api, "agentQuestion").mockResolvedValue({ text_sha256: "ab" });
     vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue(undefined as never);
     const asked = { type: "question.asked", question_id: "q", header: "Branch", question: "Which?", options: ["main", "dev"], selection: "single" };
-    act(() =>
+    await act(async () =>
       useWorkspace.setState((s) => ({
         threads: { ...s.threads, [T]: { ...s.threads[T]!, state: "awaiting_input", events: [...s.threads[T]!.events, { ...said("e9", ""), payload: asked } as never] } },
       })),
     );
     fireEvent.click(within(within(paneBox(id)).getByTestId("agents-asked")).getByText("dev"));
-    expect(answer).toHaveBeenCalledWith(T, "q", ["dev"]);
+    expect(answer).toHaveBeenCalledWith({ source: "agent", questionRef: `${T}#q`, shownSha256: "ab", answer: "dev", labels: ["dev"] });
   });
 
   it("a_waiting_thread_marks_its_pane_and_the_waiting_slot_leads_there", async () => {

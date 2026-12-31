@@ -542,8 +542,7 @@ pub struct Role {
 /// `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
 ///
 /// Only the producers this build answers: Utopia and Stint are not wanted (owner,
-/// 2026-12-18) and a host's `question.asked` waits on a runtime that answers one (Muse is
-/// paused), so a word for any of them would be a source nothing writes.
+/// 2026-12-18), so a word for either would be a source nothing writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DecisionSource {
@@ -555,14 +554,18 @@ pub enum DecisionSource {
     Clarify,
     /// A pending question of an Orbit run, answered through `orbit decide`.
     Orbit,
+    /// A question a running agent's own runtime asked (`question.asked`), answered through its
+    /// adapter.
+    Agent,
 }
 
 impl DecisionSource {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::TervinSpec,
         Self::SpeckitMarker,
         Self::Clarify,
         Self::Orbit,
+        Self::Agent,
     ];
 
     /// The stored word, which is the serde word.
@@ -572,6 +575,7 @@ impl DecisionSource {
             Self::SpeckitMarker => "speckit-marker",
             Self::Clarify => "clarify",
             Self::Orbit => "orbit",
+            Self::Agent => "agent",
         }
     }
 
@@ -593,7 +597,7 @@ pub struct Decision {
     pub source: DecisionSource,
     /// The question's key within its source: a `spec_questions` id, `<feature dir>#<digest>`
     /// for a spec-kit marker, `<feature dir>#clarify:<digest>` for a Clarify's question,
-    /// `<run>#<question>` for Orbit.
+    /// `<run>#<question>` for Orbit, `<thread>#<question>` for an agent.
     pub question_ref: String,
     /// The text as it was shown when the person answered it.
     pub question: String,

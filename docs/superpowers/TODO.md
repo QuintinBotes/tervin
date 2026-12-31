@@ -162,7 +162,9 @@ its own `tasks.md`:
   is answered in the Specs view, stays open on the row, the card and the launch until Save writes it
   into `spec.md`'s Clarifications, and a refused Save says why beside it. US4 (`clarify-849`, 2026-12-23):
   "Clarify this spec" asks a read-only Claude Code or Codex what a feature leaves open, claiming no
-  Task, which is recommended and **not confirmed by the owner**; no real agent has been asked. Utopia and Stint are not wanted. The Decided section is built to decision 3's recommendation, which the
+  Task, which is recommended and **not confirmed by the owner**; no real agent has been asked. US5 (`agent-questions-032`,
+  2026-12-31): a question Muse asks is answered on its card and kept as one `agent` decision after Muse accepted it; no
+  real Muse question was answered this way. Utopia and Stint are not wanted. The Decided section is built to decision 3's recommendation, which the
   owner has not confirmed. The rest is carried by
   `specs/032-decisions/tasks.md`. Not observed in the real window.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter

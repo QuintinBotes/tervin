@@ -26,6 +26,7 @@ pub mod acp_version;
 pub mod agent_blocks;
 pub mod agent_cli;
 pub mod agent_pause;
+pub mod agent_questions;
 pub mod argument_choices;
 pub mod assistant;
 pub mod attach;
@@ -1821,7 +1822,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::drive_grant,
             commands::drive_stop,
             commands::thread_set_permission_mode,
-            commands::thread_answer_question,
+            agent_questions::agent_question,
             commands::thread_question_engaged,
             commands::thread_info,
             commands::thread_events,
@@ -2200,6 +2201,11 @@ pub fn run() -> anyhow::Result<()> {
                 tauri::async_runtime::block_on(holds::quit(&link_state, recorder::QUIT_WAIT));
             if going_on > 0 {
                 tracing::info!("left {going_on} agent(s) running on the way out");
+            }
+            // An answer an agent has already taken is on the board before the process goes (#828).
+            let answers = agent_questions::quit(&link_state, recorder::QUIT_WAIT);
+            if !tauri::async_runtime::block_on(answers) {
+                tracing::warn!("Tervin quit with an answer to an agent still unrecorded");
             }
             // Before anything is ended, so what is ended can clean up (#1006).
             link_state.agent_pause.go_on_all();

@@ -382,6 +382,9 @@ in, whatever the resume asks for, so Tervin sets the mode again and opens the Th
 answers that it asks (`a_session_left_in_allow_all_is_put_back_to_asking_before_it_is_handed_over`).
 A request shows how Muse split the command and the rule it suggests, as text: Tervin writes no rule
 from it. A question is answered on its card in Agents; one nobody touches can time out, and says so.
+The answer is kept as a decision once Muse has accepted it, and not before. A question whose agent is no longer
+running here says so and offers no option. Muse is the only agent whose own questions Tervin answers: Codex's and
+Claude Code's are refused, and the agent is told so.
 Every `muse` Tervin starts runs with `MUSE_NO_AUTO_UPDATE=1`, because the launcher otherwise
 checks for an update with `curl` on every invocation.
 

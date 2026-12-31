@@ -25,6 +25,7 @@ import { leavesTheWorktree, REACH_LABEL, riskTone } from "../../lib/api";
 import {
   answerStillReaches,
   describeError,
+  errorCode,
   pendingDecisions,
   paneForRequest,
   sheetRequest,
@@ -388,11 +389,19 @@ export interface QuestionRow {
   answer: (() => void) | null;
   /** The questions its runtime put to the person itself, which are answered on the card. */
   asked: AskedQuestion[];
-  /** Sends one question's labels. Answers with why it was not taken, or null. */
-  send: (questionId: string, labels: string[]) => Promise<string | null>;
+  /** The runtime that asked, which is each question's tag (spec 032 FR-008). */
+  runtime: string;
+  /** Whether its session was last seen running: a change of it is a reason to {@link check} again. */
+  running: boolean;
+  /** Asks the host whether a question can be answered now: the digest to answer with, or why not. */
+  check: (questionId: string) => Promise<QuestionCheck>;
+  /** Sends one question's labels, or keeps them until the ones asked with it have an answer. */
+  send: (questionId: string, digest: string, labels: string[]) => Promise<"sent" | "held" | { why: string }>;
   /** The person started on that question, which stops the runtime's own countdown (spec 003). */
   engage: (questionId: string) => void;
 }
+
+export type QuestionCheck = { digest: string } | { why: string };
 
 /** One question a runtime asked, still open, or ended by its own clock. */
 export interface AskedQuestion {
@@ -553,8 +562,30 @@ export function questionRow(view: ThreadView, profiles: readonly api.AgentProfil
     title: view.title,
     message: lastMessage(view),
     asked: view.state === "awaiting_input" ? askedQuestions(view) : [],
-    send: (questionId, labels) =>
-      api.threadAnswerQuestion(view.id, questionId, labels).then(() => null, describeError),
+    runtime: view.runtimeId,
+    running: view.info?.running ?? false,
+    check: (questionId) =>
+      api.agentQuestion(api.agentQuestionRef(view.id, questionId)).then(
+        ({ text_sha256 }) => ({ digest: text_sha256 }),
+        (e: unknown) => ({ why: describeError(e) }),
+      ),
+    send: (questionId, digest, labels) =>
+      api
+        .questionResolve({
+          source: "agent",
+          questionRef: api.agentQuestionRef(view.id, questionId),
+          shownSha256: digest,
+          answer: labels.join(", "),
+          labels,
+        })
+        .then(
+          ({ decision }) => (decision ? ("sent" as const) : ("held" as const)),
+          (e: unknown) => {
+            // The agent took it, so its settlement can take the card away before this is read.
+            if (errorCode(e) === "board_unwritable") useWorkspace.getState().pushNotice(describeError(e));
+            return { why: describeError(e) };
+          },
+        ),
     // Not said: the countdown runs on, and an answer that came too late says so itself.
     engage: (questionId) => void api.threadQuestionEngaged(view.id, questionId).catch(() => undefined),
   };

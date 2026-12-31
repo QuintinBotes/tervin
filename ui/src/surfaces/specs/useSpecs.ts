@@ -850,6 +850,7 @@ export function decidedLine({ source, decision, task_key, asked }: api.DecidedRo
   return [
     t("specs.decidedHereAt", { at, answer: decision.answer }),
     source === "orbit" && decision.foreign_id ? t("specs.recordedByOrbitAs", { foreignId: decision.foreign_id }) : null,
+    source === "agent" ? t("specs.askedByTheAgent") : null,
     task_key ? t("specs.on", { taskKey: task_key }) : null,
     decision.unblocks.length > 0 ? t("specs.unblocks", { unblocks: decision.unblocks.join(", ") }) : null,
     asked === false ? t("specs.theFileNoLongerAsks") : null,
