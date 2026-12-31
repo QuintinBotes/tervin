@@ -517,6 +517,8 @@ export interface ApprovalRequest {
   call_id?: string;
   /** How the runtime split the command (spec 003). Text for the person: it decided nothing. */
   stages?: CommandStage[];
+  /** What publish-guard said without refusing (spec 026). Absent is not "checked and clean". */
+  scan_notice?: string;
 }
 
 /** Mirrors `CommandStage` in `crates/rules-engine/src/policy.rs`. */
@@ -3500,6 +3502,13 @@ export interface BreakerPhase {
 }
 
 export const circuitBreakerPhases = () => invoke<BreakerPhase[]>("circuit_breaker_phases");
+
+/** One entry of circuit-breaker's own log. Every field but these two depends on the event. */
+export type BreakerLogEntry = { at?: unknown; event?: unknown } & Record<string, unknown>;
+
+/** The log of the session that was open during a Run, or null where Tervin cannot say one was. */
+export const circuitBreakerRunLog = (runId: string) =>
+  invoke<BreakerLogEntry[] | null>("circuit_breaker_run_log", { runId });
 
 /** What only a person may tell the session. Answers with what `cb` said. */
 export const circuitBreakerVerb = (project: string, root: string | null, verb: "acknowledge" | "interrupt" | "end", hypothesis: string | null) =>

@@ -693,7 +693,10 @@ budget. A deny refuses before any sheet opens, with the plugin's reason, which n
 and its audit row's authority is `publish-guard <version>` with the report's first line; past the
 budget, with an answer it cannot read, or with no `node` to run it, Tervin refuses under its own
 name. A clean scan, a missing config or a missing plugin leaves the decision
-to the rules. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
+to the rules. With no config the plugin says so in one sentence, which the request carries as
+`scan_notice` and the approval draws as `Partial`. It prints nothing for a clean scan and nothing for an
+owner it does not protect, so its silence is drawn as nothing. A finding never reaches an approval,
+because its refusal opens none. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
 typed in a pane is not scanned.
 
 `tervin-app/src/circuit_breaker.rs` (spec 022) asks circuit-breaker, a separate program that keeps a
@@ -719,6 +722,14 @@ phase the record was made in; anything less stays "reported by the agent". `tell
 `cb acknowledge`, `cb interrupt` and `cb end`, which `cb` refuses to an agent: its command answers a
 press in Review in a workspace window, writes one Ledger row as the person's, and has no `tervin ctl`
 verb and no MCP tool.
+
+A Run's trace draws that session's log only where the session was seen while the Run went on and is
+still the open one (`run_log`). `command_started` reads the session's `id` as a Block starts, and
+`session_during` gives it to the Block's Run only if the reading was back by the time the command ended.
+It is kept in `run_breaker_sessions`, beside the ledger and outside the seal. A command quicker than
+`cb`, a Run with no Block, a session with no `id` (a `cb` from before circuit-breaker's 63) and one that
+was ended draw nothing. Equal ids say that the session was open during the Run and never that an entry
+came from it, so each entry reads "recorded by circuit-breaker".
 
 A refusal's Run is named after the audit row that says who refused and why: `refused-<audit id>`, set by
 the recorder, which writes the two in order. The id is inside the seal, so what joins them is too; the
@@ -4357,7 +4368,7 @@ caching its answer included.
 
 Every Thread Tervin launches carries `TERVIN_AGENT=<runtime id>` (`LaunchConfig::with_agent_marker`),
 written last so a profile cannot clear it, and a pane removes it. It is a marker for tools such as
-Unknot, not a boundary: the agent can unset it.
+Unknot, not a boundary: the agent can unset it. Unknot reads it from its pull request 658 on.
 
 ## The ledger is a table nothing may change
 

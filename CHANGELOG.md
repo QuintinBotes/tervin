@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### What your other tools say, where you look for it
+
+- An approval for a publish or a commit says when publish-guard is installed and has no config, in publish-guard's own words, marked
+  Partial. When publish-guard says nothing, Tervin draws nothing: silence is not a clean scan (#828).
+- History, Runs draws circuit-breaker's log under a Run when the same debugging session was seen while its command ran and is still open.
+  Each entry reads "recorded by circuit-breaker". It needs a circuit-breaker whose sessions have an id (#828).
+- Unknot refuses `accept` and `approve` in the shell of any agent Tervin launched, once you have an Unknot newer than 0.5.1 (#828).
+
 ### Warden's answers in Tervin
 
 - **Ask Warden** on a Spec's Traceability adds what the project's Warden store holds for each named test: passing, failed with its first

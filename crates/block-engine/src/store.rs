@@ -777,6 +777,14 @@ impl Store {
                 SELECT RAISE(ABORT, 'the ledger is append-only: a sealed run cannot be removed');
             END;
 
+            -- Which circuit-breaker session was open while a Run went on (spec 022 T025).
+            -- Beside the ledger and outside its seal: it is what another program printed
+            -- and not part of what Tervin observed the Run do.
+            CREATE TABLE IF NOT EXISTS run_breaker_sessions (
+                run_id      TEXT PRIMARY KEY,
+                session_id  TEXT NOT NULL
+            );
+
             -- The row the ledger recorded as its last (#155). A chain cut at its tail
             -- still agrees with itself, so the end is kept beside it. One row, or none
             -- before the first append.
@@ -3330,6 +3338,28 @@ impl Store {
         )
         .optional()
         .map_err(Into::into)
+    }
+
+    /// Keep which circuit-breaker session was open while `run` went on. The first word stands.
+    pub fn keep_breaker_session(&self, run: &tervin_core::RunId, session: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "INSERT OR IGNORE INTO run_breaker_sessions (run_id, session_id) VALUES (?1, ?2)",
+            params![run.as_str(), session],
+        )?;
+        Ok(())
+    }
+
+    /// The circuit-breaker session kept for `run`, where one was seen while it went on.
+    pub fn breaker_session_of(&self, run: &tervin_core::RunId) -> Result<Option<String>> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT session_id FROM run_breaker_sessions WHERE run_id = ?1",
+                params![run.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     /// A bounded newest-first page, optionally restricted to a Task and Spec hash.

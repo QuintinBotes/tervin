@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
-import type { KeptFinding, LedgerVerification, RunFilter, SealedRun, ThreadCheckpoints, Trace, TraceBlock, TervinEvent } from "../../lib/api";
+import type { BreakerLogEntry, KeptFinding, LedgerVerification, RunFilter, SealedRun, ThreadCheckpoints, Trace, TraceBlock, TervinEvent } from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import * as pasteboard from "../../lib/pasteboard";
 import { RunsSurface } from "./RunsSurface";
@@ -55,6 +55,7 @@ let traces: Record<string, Trace | Promise<Trace>>;
 let listing: (filter: RunFilter) => SealedRun[] | Promise<SealedRun[]>;
 let markdown: string | Promise<string>;
 let checkpoints: ThreadCheckpoints;
+let breakerLogs: Record<string, BreakerLogEntry[] | null>;
 const STATEMENT = '{"_type":"https://in-toto.io/Statement/v1"}';
 let verification: LedgerVerification | Promise<LedgerVerification>;
 let calls: { command: string; args: Record<string, unknown> }[];
@@ -64,6 +65,7 @@ beforeEach(() => {
   traces = { alpha: trace("alpha", 2), beta: trace("beta", 1) };
   listing = () => [run("alpha", 2), run("beta", 1)];
   checkpoints = { root: null, rows: [] };
+  breakerLogs = {};
   useWorkspace.setState({ blockCheckpoints: {} });
   markdown = "# alpha trace\ncommand alpha";
   verification = { result: "intact", checked: 2 };
@@ -82,6 +84,7 @@ beforeEach(() => {
       if (command === "run_trace_markdown") return Promise.resolve(markdown);
       if (command === "run_trace_statement") return Promise.resolve(STATEMENT);
       if (command === "checkpoint_blocks") return Promise.resolve(checkpoints);
+      if (command === "circuit_breaker_run_log") return Promise.resolve(breakerLogs[String(args.runId)] ?? null);
       if (command === "ledger_verify") return Promise.resolve(verification);
       throw new Error(`unstubbed command ${command}`);
     },
@@ -135,6 +138,37 @@ describe("an Orbit run's trace (spec 018)", () => {
 });
 
 describe("Runs and the observed trace", () => {
+  it("cb_log_rows_say_recorded_by_circuit_breaker_and_never_observed", async () => {
+    // Spec 022 T025. The shapes are the ones `cb` 0.2.0 writes at 89ec3b1.
+    breakerLogs.alpha = [
+      { at: "2026-09-18T08:59:00Z", event: "transition", from: "OBSERVE", to: "EXPERIMENT" },
+      { at: "2026-09-18T09:00:30Z", event: "observation", state: "EXPERIMENT", tool: "Bash", command: "npm test", exit: 1, tail: "1 failing" },
+    ];
+    const view = await show();
+    await select(view);
+    const section = await view.findByTestId("run-breaker");
+    expect(section.getAttribute("aria-label")).toBe("circuit-breaker session");
+    expect(section.textContent).toContain("open during this Run");
+    expect(section.textContent).toContain("need not come from this Run");
+    const rows = within(section).getAllByTestId("run-breaker-entry");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain("transition");
+    expect(rows[0]!.textContent).toContain("OBSERVE → EXPERIMENT");
+    expect(rows[1]!.textContent).toContain("npm test; exit 1");
+    for (const row of rows) {
+      expect(row.textContent).toContain("recorded by circuit-breaker");
+      expect(row.textContent).not.toMatch(/observed/i);
+    }
+  });
+
+  it("a_run_no_session_is_known_for_draws_no_circuit_breaker_section", async () => {
+    const view = await show();
+    await select(view);
+    await act(async () => { await Promise.resolve(); });
+    expect(calls.some((call) => call.command === "circuit_breaker_run_log" && call.args.runId === "alpha")).toBe(true);
+    expect(view.queryByTestId("run-breaker")).toBeNull();
+  });
+
   it("a_sidecars_run_names_the_findings_it_left_and_what_became_of_each", async () => {
     const kept = (id: string, state: KeptFinding["state"]): KeptFinding => ({
       id, task_id: "tsk_1", run_id: "alpha", reviewer: "sidecar “lint”", head: null, patch: null, diff_mark: "", not_drawn: 0,

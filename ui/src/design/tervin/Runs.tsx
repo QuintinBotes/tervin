@@ -126,6 +126,7 @@ export function RunsView({
                   </div>
                   {runs.copyResult && <p className={MUTED} role="status">{runs.copyResult}</p>}
                   <RunTrace trace={runs.trace} />
+                  {runs.breaker && <Breaker breaker={runs.breaker} />}
                   {runs.checkpoints && <Checkpoints checkpoints={runs.checkpoints} />}
                   {runs.trace.run.thread_id !== null && (
                     <Replay thread={runs.trace.run.thread_id} onReplay={runs.replay} />
@@ -183,6 +184,38 @@ function Checkpoints({ checkpoints }: { checkpoints: NonNullable<Runs["checkpoin
             </li>
           ))}
         </ol>
+      )}
+    </section>
+  );
+}
+
+/**
+ * circuit-breaker's own log under a Run its session was open during (spec 022 T025). The rows are
+ * that program's record: never "observed", which is Tervin's word, and never the Run's own.
+ */
+function Breaker({ breaker }: { breaker: NonNullable<Runs["breaker"]> }) {
+  return (
+    <section
+      data-testid="run-breaker"
+      aria-label={t("runs.circuitBreakerSession")}
+      className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card px-4 py-3.5"
+    >
+      <h2 className="m-0 text-sm font-semibold">{t("runs.circuitBreakerSession")}</h2>
+      {breaker.problem ? <p role="alert" className="m-0 text-xs">{breaker.problem}</p> : (
+        <>
+          <p className={MUTED}>{t("runs.circuitBreakerSessionWasOpen")}</p>
+          {breaker.rows.length === 0 && <p className={MUTED}>{t("runs.circuitBreakerLogIsEmpty")}</p>}
+          <ol className="m-0 flex max-h-96 list-none flex-col gap-2 overflow-auto pl-0">
+            {breaker.rows.map((row) => (
+              <li key={row.key} data-testid="run-breaker-entry" className="flex flex-wrap items-baseline gap-x-2.5 text-xs">
+                <span className="rounded border px-1.5 font-mono">{row.event}</span>
+                <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]"><CoveredText text={row.text} /></span>
+                <span className="text-muted-foreground tabular-nums">{row.at}</span>
+                <span className="w-full text-muted-foreground">{t("runs.recordedByCircuitBreaker")}</span>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </section>
   );

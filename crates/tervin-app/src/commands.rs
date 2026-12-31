@@ -1615,6 +1615,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
         match event {
             BlockEvent::Started(block) => {
                 state.blocks.started(&block);
+                crate::circuit_breaker::command_started(&block);
                 let _ = app.emit("block://started", BlockSummary::from(&block));
             }
             BlockEvent::Progress {
@@ -1649,6 +1650,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // fails was still that Block's dispatch.
                 let reserved = block.ended_at.and_then(|_| state.origins.reserve(&block));
                 let origins = Arc::clone(&state.origins);
+                let session = crate::circuit_breaker::session_during(&block);
                 std::thread::spawn(move || {
                     match store.upsert_block(&block) {
                         Ok(()) => {
@@ -1666,13 +1668,14 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             // thread with nobody to return to. It is logged at `warn`
                             // rather than `debug` because a ledger that silently stopped
                             // recording is the one failure this feature cannot tolerate.
-                            if let Err(e) =
-                                crate::ledger::record_claimed_block(&store, claimed, &block)
-                            {
-                                tracing::warn!(
+                            match crate::ledger::record_claimed_block(&store, claimed, &block) {
+                                Ok(run) => {
+                                    crate::circuit_breaker::keep_session(&store, run, session);
+                                }
+                                Err(e) => tracing::warn!(
                                     "block {} ran but could not be recorded in the ledger: {e}",
                                     block.id
-                                );
+                                ),
                             }
                             // Before the emit, not after: the panel reads the
                             // annotations when a Block appears, and a capture written a
@@ -3801,6 +3804,23 @@ pub async fn circuit_breaker_phases(
     .await
 }
 
+/// The log of the circuit-breaker session that was open during one Run, where it is still the open
+/// one (spec 022 T025). The directory is the sealed Run's own, and `cb` is asked only where an id
+/// was kept for that Run.
+#[tauri::command]
+pub async fn circuit_breaker_run_log(
+    state: State<'_, Arc<AppState>>,
+    run_id: String,
+) -> Result<Option<Vec<serde_json::Value>>> {
+    let store = state.store.clone();
+    blocking(move || {
+        let run = tervin_core::RunId::from_external(run_id);
+        let find = crate::circuit_breaker::Breaker::find;
+        Ok(crate::circuit_breaker::run_log(&store, &run, &find)?)
+    })
+    .await
+}
+
 /// What only a person may tell the session: acknowledge, interrupt or end, from a press in Review
 /// and from nowhere else (spec 022 FR-006). No `tervin ctl` verb or MCP tool calls it.
 #[tauri::command]
@@ -5677,16 +5697,16 @@ fn evaluate_action_on(
         .flatten()
         .and_then(|guard| {
             let shown = serde_json::json!({ "command": effective });
-            guard.check("Bash", &shown, cwd, crate::publish_guard::BUDGET)
-        });
-    let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
-    let mut decision = if let Some(refused) = scanned {
+            Some(guard.check("Bash", &shown, cwd, crate::publish_guard::BUDGET))
+        })
+        .unwrap_or(Ok(None));
+    let refused_by = (scanned.as_ref().err()).map(|refused| refused.authority.clone());
+    let noted = scanned.as_ref().ok().cloned().flatten();
+    let mut decision = if let Err(refused) = scanned {
         Decision::Deny {
             reason: refused.reason,
             matched_rule: None,
         }
-    } else if matches!(asker, Asker::Person) {
-        rules.evaluate(effective, ActionKind::Command, &ctx)
     } else {
         rules.evaluate_waiting(
             effective,
@@ -5695,9 +5715,13 @@ fn evaluate_action_on(
             &ctx,
             tervin_core::Answering::Policy,
             |request| {
-                origins.park(request.id.as_str(), trigger, command, (host, cwd), |id| {
-                    rules.is_pending(&tervin_core::RequestId::from_external(id))
-                })
+                request.scan_notice = noted;
+                // A person's own line leaves no origin: nothing follows from its answer here.
+                if !matches!(asker, Asker::Person) {
+                    origins.park(request.id.as_str(), trigger, command, (host, cwd), |id| {
+                        rules.is_pending(&tervin_core::RequestId::from_external(id))
+                    });
+                }
             },
         )
     };
@@ -22637,6 +22661,44 @@ mod tests {
                 .find(|r| r.decision.as_deref() == Some("denied"))
                 .expect("the refusal is recorded");
             assert_eq!(denied.authority.as_deref(), Some("publish-guard"));
+        }
+
+        #[test]
+        fn a_missing_scan_config_is_said_on_the_request_whoever_asked() {
+            // Spec 026 T013.
+            let dir = tempfile::tempdir().unwrap();
+            let script = dir.path().join("guard");
+            let said = r#"cat >/dev/null; printf '{"systemMessage":"has no config"}'"#;
+            std::fs::write(&script, said).unwrap();
+            let guard = || {
+                Some(crate::publish_guard::Guard {
+                    node: "/bin/sh".into(),
+                    script: script.clone(),
+                    env: Vec::new(),
+                })
+            };
+            for asker in [Asker::Trigger("Release"), Asker::Step, Asker::Person] {
+                let (rules, store, origins) = gate();
+                let result = evaluate_action_on(
+                    LOCAL_HOST,
+                    &rules,
+                    &store,
+                    &origins,
+                    &aliases(),
+                    "git push origin main",
+                    "/Users/dev/proj",
+                    asker,
+                    rules_engine::Ground::default(),
+                    &guard,
+                );
+                let Decision::RequireApproval { request } = result.decision else {
+                    panic!("{:?}", result.decision);
+                };
+                assert_eq!(request.scan_notice.as_deref(), Some("has no config"));
+                let pending = rules.pending_requests();
+                assert_eq!(pending.len(), 1);
+                assert_eq!(pending[0].scan_notice.as_deref(), Some("has no config"));
+            }
         }
 
         #[test]

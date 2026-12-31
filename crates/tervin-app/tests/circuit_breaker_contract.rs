@@ -12,7 +12,8 @@ use block_engine::run::{Actor, Gate, Outcome};
 use block_engine::{Block, BlockStatus, Store};
 use rules_engine::ActionKind;
 use tervin_app::circuit_breaker::{
-    check_args, found, phases, read, tell, Answer, Breaker, Reading, Session, Verb,
+    check_args, command_started_with, found, keep_session, phases, read, run_log, session_during,
+    tell, Answer, Breaker, Reading, Session, Verb,
 };
 use tervin_core::{PaneId, SessionId, ThreadId};
 
@@ -451,5 +452,116 @@ fn the_person_only_verbs_are_absent_from_ctl_and_the_mcp_server() {
     for file in ["ctl.rs", "mcp_server.rs", "cli.rs", "peer.rs"] {
         let text = std::fs::read_to_string(src.join(file)).unwrap();
         assert!(!text.contains("circuit_breaker"), "{file}");
+    }
+}
+
+/// A Block that started now in `root`.
+fn command_in(root: &Path) -> Block {
+    let mut block = Block::new(
+        PaneId::new(),
+        SessionId::new(),
+        "npm test".to_string(),
+        root.display().to_string(),
+        "local".to_string(),
+    );
+    block.started_at = tervin_core::now();
+    block
+}
+
+/// End `block` and record its Run as the pane's path does, with what was seen while it ran.
+fn end_and_record(store: &Store, block: &mut Block) -> tervin_core::RunId {
+    block.ended_at = Some(tervin_core::now());
+    block.status = BlockStatus::Succeeded;
+    let session = session_during(block);
+    let run = tervin_app::ledger::record_claimed_block(store, None, block)
+        .unwrap()
+        .unwrap();
+    keep_session(store, Some(run.clone()), session);
+    run
+}
+
+#[test]
+fn a_runs_session_log_is_drawn_only_while_the_session_seen_during_it_is_the_open_one() {
+    // Spec 022 T025.
+    let Some((_dir, root, cb)) = session() else {
+        return;
+    };
+    let (_, said) = by_hand(&root, &cb, &["status", "--json"]);
+    let status: serde_json::Value = serde_json::from_str(&said).unwrap();
+    if status["id"].as_str().is_none() {
+        eprintln!("this `cb` gives a session no id (circuit-breaker's 63), so this did not run");
+        return;
+    }
+    let store = Store::open_in_memory().unwrap();
+    let at = cb.clone();
+    let find = move || Breaker::at(&at);
+    let log = |run| run_log(&store, run, &find).unwrap();
+
+    // Seen while the command ran.
+    let mut seen = command_in(&root);
+    let reading = command_started_with(&seen, find.clone()).unwrap();
+    reading.join().unwrap();
+    let seen = end_and_record(&store, &mut seen);
+    assert_eq!(by_hand(&root, &cb, &["transition", "hypothesize"]).0, 0);
+    let drawn = log(&seen).expect("the same session is open");
+    assert!(
+        drawn.iter().any(|entry| entry["event"] == "transition"),
+        "{drawn:?}"
+    );
+
+    // Over before `cb` answered: the session read then may have opened since.
+    let mut quick = command_in(&root);
+    quick.ended_at = Some(tervin_core::now());
+    let reading = command_started_with(&quick, find.clone()).unwrap();
+    reading.join().unwrap();
+    assert_eq!(session_during(&quick), None);
+
+    // Never looked at.
+    let unseen = end_and_record(&store, &mut command_in(&root));
+    assert_eq!(log(&unseen), None);
+
+    // Ended, and then another one opened in the same place.
+    assert_eq!(by_hand(&root, &cb, &["end"]).0, 0);
+    assert_eq!(log(&seen), None);
+    assert_eq!(by_hand(&root, &cb, &["init"]).0, 0);
+    assert_eq!(log(&seen), None, "another session's log is not this Run's");
+}
+
+#[test]
+fn a_session_with_no_id_is_claimed_for_no_run() {
+    // What a `cb` from before the id prints, and what one prints of a session such a `cb` opened.
+    // The last one has an id, so that what the others are missing is known to be the id.
+    for (id, drawn) in [
+        ("", false),
+        (r#""id": null,"#, false),
+        (r#""id": "s-1","#, true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".claude/circuit-breaker")).unwrap();
+        std::fs::write(root.join(".claude/circuit-breaker/state.json"), "{}").unwrap();
+        std::fs::create_dir_all(root.join("tool/bin")).unwrap();
+        let name = r#"{"name":"circuit-breaker"}"#;
+        std::fs::write(root.join("tool/package.json"), name).unwrap();
+        let cb = root.join("tool/bin/cb");
+        let said = format!(r#"{{ {id} "state": "OBSERVE", "log": [{{ "event": "x" }}] }}"#);
+        std::fs::write(&cb, format!("#!/bin/sh\necho '{said}'\n")).unwrap();
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&cb, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let find = move || Breaker::at(&cb);
+        let store = Store::open_in_memory().unwrap();
+
+        let mut block = command_in(&root);
+        let reading = command_started_with(&block, find.clone()).unwrap();
+        reading.join().unwrap();
+        let run = end_and_record(&store, &mut block);
+        let log = run_log(&store, &run, &find).unwrap();
+        assert_eq!(log.is_some(), drawn, "{said}");
+        if drawn {
+            continue;
+        }
+        // Nor where an id was kept and the one printed now is missing.
+        keep_session(&store, Some(run.clone()), Some("a-session".to_string()));
+        assert_eq!(run_log(&store, &run, &find).unwrap(), None, "{said}");
     }
 }
