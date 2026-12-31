@@ -71,3 +71,14 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | ocjena | |
 | waiting on you | čeka vas | |
 | window | prozor | |
+| exit code | izlazni kod | izlaz is output |
+| handoff | primopredaja | |
+| completion | dopuna | |
+| effort | napor | |
+| well | terminal | |
+| conflict | sukob | |
+| file (a Task) | upisati | |
+| flaky | nestabilan | |
+| directory | direktorij | |
+| folder | mapa | |
+| circuit-breaker | circuit-breaker | a program name |

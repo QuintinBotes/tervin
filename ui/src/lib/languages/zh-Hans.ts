@@ -4627,7 +4627,7 @@ export const LINES: LanguageFile["LINES"] = {
   "blocksPanel.theProgramReportsItIs2": "程序上报它在 {percent}% 时暂停",
   "blocksPanel.theProgramReportsActivityAnd": "程序上报有活动但未说明数量，因此无法显示百分比",
   "codeBlock.thisFenceIsNotClosed": "此代码围栏在文件中未闭合，因此其后的所有内容都按代码显示。",
-  "commandHistory.moreLines": "{n, plural, other {…… 另有 # 行}}",
+  "commandHistory.moreLines": "… {n, plural, other {另有 # 行}}",
   "commandHistory.thereIsNoPaneTo": "没有可发送命令的窗格。",
   "commandHistory.theFocusedPaneHasNo": "聚焦的窗格没有此窗口可访问的 shell，因此没有键入任何内容。",
   "commandHistory.commandHistory": "命令历史",

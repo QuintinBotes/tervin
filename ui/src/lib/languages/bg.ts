@@ -10,7 +10,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.tabClose.running":
     "{n, plural, one {Една команда е стартирана в този раздел и не е приключила:} other {# команди са стартирани в този раздел и не са приключили:}}",
   "app.tabClose.conversation":
-    "{n, plural, one {Един панел тук показва разговор.} other {# панела тук показват разговор.}} Затварянето му не спира агент и не премахва Thread.",
+    "{n, plural, one {Един панел тук показва разговор.} other {# панела тук показват разговор.}} Затварянето на такъв панел не спира агент и не премахва Thread.",
   "app.tabClose.endsInTmux":
     "tmux прекратява изпълняваното в него. За да продължи да работи, вместо това откачете сесията във Връзки.",
   "tmux.new": "Нова сесия",
@@ -62,7 +62,7 @@ export const LINES: LanguageFile["LINES"] = {
   "aside.dock": "Закачени",
   "aside.bar":
     "Плъзнете, за да го преместите. До левия, десния или долния ръб се закача; над името на раздел се присъединява към раздела.",
-  "aside.toFloat": "Плаващ",
+  "aside.toFloat": "Отделяне като плаващ",
   "aside.toDock": "Закачане отдясно",
   "aside.back": "Връщане в раздела",
   "aside.resize": "Преоразмеряване на този панел",
@@ -226,7 +226,7 @@ export const LINES: LanguageFile["LINES"] = {
   "farshell.history.zsh":
     "zsh пази реда в историята си, която може да запише във файла си с история там, освен ако не е зададено HIST_IGNORE_SPACE.",
   "farshell.history.unknown":
-    "На bash се казва да махне реда от историята си. zsh го пази и може да го запише въвъв файла си с история там, освен ако не е зададено HIST_IGNORE_SPACE.",
+    "На bash се казва да махне реда от историята си. zsh го пази и може да го запише във файла си с история там, освен ако не е зададено HIST_IGNORE_SPACE.",
   "farshell.word":
     "Тогава картите показват каквото този shell съобщава. Tervin не може да го провери и не изпълнява стъпки там.",
   "farshell.send": "Изпращане на този ред",
@@ -276,7 +276,7 @@ export const LINES: LanguageFile["LINES"] = {
   "checks.sends":
     "Стартира Claude Code под {profile}, със собствените аргументи и акаунт на този профил, и му изпраща това съобщение. Променени файлове в него: {count}. Това е платено изпълнение на агент.",
   "checks.held":
-    "Задържан в {cwd}, стартиран без собствените инструменти на Claude Code за редактиране, изпълнение на команда или стартиране на друг агент. Може да чете файлове, а инструментите на MCP сървър не са изключени: Tervin Rules решава за тях само докато неговият hook е на място, което Thread казва.",
+    "В {cwd} е стартиран без собствените инструменти на Claude Code за редактиране, изпълнение на команда или стартиране на друг агент. Може да чете файлове, а инструментите на MCP сървър не са изключени: Tervin Rules решава за тях само докато неговият hook е на място, което Thread казва.",
   "checks.held.ponytail":
     "Ponytail беше намерен в списъка с плъгини, който `claude` дава, а не търсен под профил със собствени настройки.",
   "checks.held.tool":
@@ -408,7 +408,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.approval.missing":
     "SCF няма това, за което е това одобрение, затова „Одобряване“ не се предлага: {why}",
   "scf.approval.runHeld": "SCF казва, че никой агент не може да работи дори след одобрение: {why}",
-  "scf.approval.cannot": "SCF не би приел отговора ви: {why}",
+  "scf.approval.cannot": "SCF не прие отговора ви: {why}",
   "scf.approval.needsToken":
     "Само за четене. Дръжте по-горе token за вземане на решения, за да отговорите тук, или отговорете в SCF.",
   "scf.approval.whose":
@@ -564,7 +564,7 @@ export const LINES: LanguageFile["LINES"] = {
   "grill.assumed.line": "Разпитването на {task} само отговори на това: {option}. {reason}",
   "grill.overturn": "Отмяна на приетото",
   "grill.overturn.why":
-    "Записва го като отворен въпрос. Под този Spec не стартира запуск или изпълнение, докато не му се отговори.",
+    "Записва го като отворен въпрос. Под този Spec не започва нито стартиране, нито изпълнение за реализация, докато не му се отговори.",
   "grill.overturned": "Записано като отворен въпрос.",
   "grill.busy": "Нещо друго по този Spec все още работи.",
   "grill.raw": "останалото от отговора на разпитването, както е написано",
@@ -677,7 +677,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.rail.back": "Връща към повърхността, Thread-а и панела, от които сте дошли.",
   "app.rail.decisions": "{n, plural, one {# решение} other {# решения}}",
   "app.remote.ended": "Сесията на този хост приключи. „Свързване отново“ в панела стартира нова.",
-  "app.remote.pending": "Tervin поиска сесия на този хост и не получи отговор.",
+  "app.remote.pending": "Tervin поиска сесия на този хост и още не е получил отговор.",
   "app.remote.other": "Този панел работи на друга машина.",
   "app.remote.noHost":
     "За този панел не беше съобщен друг хост. ssh, стартиран от скрипт или shell вътре в този, не се вижда, затова се брои като тази машина.",
@@ -723,6 +723,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.toast.storedCommand.type": "Написване",
   "app.toast.resumeAgent":
     "В „{title}“ беше видяна сесия на Claude Code, преди Tervin да се рестартира. „Написване“ поставя в подканата на панела командата, която я продължава. Заедно с нея не се изпраща Return; важат клавишните обвързвания на вашия shell. Изпълнението ѝ може да изразходва tokens. Командата: {command}",
+  "app.toast.resumeCodex":
+    "Codex имаше отворена сесия в „{title}“, преди Tervin да се рестартира. „Написване“ поставя в подканата на панела командата, която я продължава. Заедно с нея не се изпраща Return; важат клавишните обвързвания на вашия shell. Изпълнението ѝ може да изразходва tokens. Командата: {command}",
   "app.toast.heldCommand":
     "„{title}“ беше отворен с команда, която може да стартира агент, затова Tervin не я стартира сам. „Написване“ я поставя в подканата на панела. Заедно с нея не се изпраща Return; важат клавишните обвързвания на вашия shell. Изпълнението ѝ може да изразходва tokens. Командата: {command}",
   "app.notice.noThreadToInterrupt": "Не е избран Thread, затова няма ход за прекъсване.",
@@ -1132,7 +1134,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.scope.terminal": "В терминален панел",
   "keymap.scope.terminal.hint":
     "Сравнява се преди глобалните обвързвания, докато панел е на фокус, затова обвързване тук засенчва глобално със същата форма, вместо да се сблъсква с него.",
-  "keymap.scope.overlay": "Докато е отворен наслагващ прозорец",
+  "keymap.scope.overlay": "Докато е отворено наслагване",
   "keymap.scope.overlay.hint":
     "Палитрата, търсенето, „Настройки“ и останалите. Те вече държат клавиатурата, затова Escape тук е обвързване, а самостоятелна буква пак не е.",
   "keymap.scope.composer": "В полето за съобщения на агент",
@@ -1336,6 +1338,9 @@ export const LINES: LanguageFile["LINES"] = {
     "За този Block не е записан хост. Tervin не знае на коя машина се е изпълнил и не приема, че е тази.",
   "gate.stoppable": "може да бъде спряно",
   "gate.unstoppable": "не може да бъде спряно",
+  "gate.unconfirmed": "не е потвърдено",
+  "gate.unconfirmed.why":
+    "Агентът чака отговора ви и след това действа сам. Tervin му предава отказ, но нищо не потвърждава, че отказът е спрял нещо.",
   "inbox.label": "Решения, чакащи вас",
   "inbox.count": "{n, plural, one {# решение чака вас} other {# решения чакат вас}}",
   "inbox.order": "подредени по това докъде достигат",
@@ -1369,7 +1374,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin не прие този отговор, затова нищо не беше решено и заявката все още чака.",
   "approval.onceOnly":
     "Този агент действа пряко по отговора на Tervin, затова тази единствена заявка може да бъде разрешена веднъж или забранена и от нея не се прави нищо постоянно.",
-  "approval.where.inspector": "инспекторът",
+  "approval.where.inspector": "инспектора",
   "approval.where.queue": "опашката",
   "approval.risk": "{level} риск",
   "approval.position": "1 от {n}",
@@ -1411,6 +1416,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.refusedVia.audit": "Одит",
   "approval.defer.held":
     "Нищо не е решено. Заявката остава чакаща, а действието остава блокирано; отговаряте в {where}.",
+  "approval.defer.waits": "Нищо не е решено. Заявката остава чакаща и агентът чака; отговаряте в {where}.",
   "approval.defer.observed":
     "Нищо не е решено. Заявката остава чакаща и се премества в {where}. Tervin и без това не можеше да спре това действие.",
   "approval.defer.label": "Отговор в {where}",
@@ -1672,7 +1678,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.kebab.split": "Отваряне в разделяне",
   "threads.kebab.resume": "Продължаване",
   "threads.kept.back":
-    "{n, plural, one {# агент продължи} other {# агента продължиха}} да работят, докато Tervin беше затворен. Това, което {n, plural, one {той е питал} other {те са питали}} междувременно, не получи отговор и се пита сега.",
+    "{n, plural, one {# агент продължи да работи} other {# агента продължиха да работят}}, докато Tervin беше затворен. Това, което {n, plural, one {той е питал} other {те са питали}} междувременно, не получи отговор и се пита сега.",
   "threads.kept.unread":
     "Tervin не можа да потърси агенти, оставени да работят, докато беше затворен, затова някой може все още да работи: {reason}",
   "threads.resume.offer":
@@ -1712,7 +1718,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.kebab.reason.window":
     "Tervin няма команда, която отваря втори прозорец върху Thread, затова „Отваряне в нов прозорец“ още не прави нищо.",
   "threads.pause.none":
-    "Докато „Пауза“ беше натиснато, вече не течеше ход, затова нищо не беше поставено на пауза.",
+    "Към момента на натискане на „Пауза“ вече не течеше ход, затова нищо не беше поставено на пауза.",
   "threads.kebab.reason.idle":
     "Не тече ход, затова няма какво да се постави на пауза. Tervin няма и команда, която отваря втори прозорец върху Thread.",
   "threads.kebab.reason.both":
@@ -1821,7 +1827,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.hook.events": "Hook на Tervin",
   "thread.hook.event.fired": "задействан",
   "thread.hook.event.registered": "регистриран, още не е консултиран",
-  "thread.hook.blocked": "{n} блокира действие",
+  "thread.hook.blocked": "блокирали действие: {n}",
   "thread.diagnostics.undrawn":
     "{n, plural, one {Още # проблем, съобщен от този runtime.} other {Още # проблема, съобщени от този runtime.}}",
   "thread.diagnostics.quiet":
@@ -1899,7 +1905,7 @@ export const LINES: LanguageFile["LINES"] = {
   "picture.hostKeys": "Ключ на хоста",
   "picture.file": "Нов файл",
   "picture.size": "Размер",
-  "picture.runs": "Изпълнява там",
+  "picture.runs": "Изпълнява се там",
   "picture.host.known":
     "Този панел е отишъл на своя хост с ssh и името {alias}, а хостът по-горе е това, което ssh конфигурацията ви прави от това име сега. Ако конфигурацията се е променила оттогава, това е друга машина. Tervin не вижда и дали програмата работи по-нататък, на трета машина или в контейнер.",
   "picture.then":
@@ -1995,7 +2001,7 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.limit": "Само",
   "palette.limit.short": "Текстът във файловете се търси от три знака нагоре.",
   "palette.limit.empty":
-    "Никой ред {kind} не съвпада с „{words}“. Търси се само в този вид, докато името му и двоеточие започват полето.",
+    "Никой ред от вид „{kind}“ не съвпада с „{words}“. Търси се само в този вид, докато името му и двоеточие започват полето.",
   "windowMove.tab.new": "Преместване на раздела в нов прозорец",
   "windowMove.tabs.new": "Преместване на {n} раздела в нов прозорец",
   "windowMove.tab.to": "Преместване на раздела в {window}",
@@ -2297,8 +2303,8 @@ export const LINES: LanguageFile["LINES"] = {
   "search.scrollback.closed": "Този панел е затворен, затова неговият scrollback вече не е там.",
   "search.scrollback.gone":
     "Този ред вече не е в панела: изчистен е или е излязъл от това, което панелът пази.",
-  "search.scrollback.find": "{chord} търси в панела пред вас и в целия.",
-  "search.scrollback.findUnbound": "„Търсене в терминала“ търси в панела пред вас и в целия.",
+  "search.scrollback.find": "{chord} търси в панела пред вас, и то в целия.",
+  "search.scrollback.findUnbound": "„Търсене в терминала“ търси в панела пред вас, и то в целия.",
   "search.prompt.noThread": "Това е записано без Thread, затова няма такъв за отваряне.",
   "keys.label": "Справка за клавиатурата",
   "keys.title": "Клавиши",
@@ -2619,12 +2625,12 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.language.none.why":
     "Tervin няма граматика за този вид файл, затова не е оцветен. Файлът и без това не е променен.",
   "viewer.language.why":
-    "Разчетен като {name}, избрано по името на този файл. Цветът е това разчитане и нищо друго не е проверено.",
+    "Разчетен като {name}; изборът е по името на този файл. Цветът е това разчитане и нищо друго не е проверено.",
   "viewer.footer.editor":
     "Незапазена редакция се пази, докато гледате други файлове и докато този панел е затворен, и се връща с файла. Цветът е разчитане: името на файла избира една граматика от фиксирана таблица, име, което не е в нея, не се оцветява, а Tervin не проверява дали файлът се компилира. Това, което казва включен от вас езиков сървър, е в лентата по-горе.",
   "viewer.footer.editor.press": "Нищо не се записва, докато не натиснете „Запазване“.",
   "viewer.footer.editor.autosave":
-    "Редакция се записва секунда след като спрете да пишете, докато този файл е на екрана. Не се записва там, където файлът се е променил на диска.",
+    "Редакция се записва секунда след като спрете да пишете, докато този файл е на екрана. Не се записва, ако файлът се е променил на диска.",
   "viewer.footer.picture":
     "Прочетено при отварянето. Промяна във файла се показва, когато го отворите отново.",
   "viewer.footer.svg":
@@ -2910,7 +2916,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.clean": "Git там не съобщава за променен файл.",
   "hostRead.unopened": "файл, който Tervin не може да прочете",
   "hostRead.link": "връзка",
-  "hostRead.words": "Търсене на {host}",
+  "hostRead.words": "Търсене в {host}",
   "hostRead.inText": "В текста",
   "hostRead.inNames": "В имената",
   "hostRead.none": "Нищо не е намерено на {host}, в папката, в която е отворен този shell.",
@@ -2977,8 +2983,8 @@ export const LINES: LanguageFile["LINES"] = {
   "keptShell.reaches": "Достига",
   "keptShell.key": "Ключ на хоста",
   "keptShell.options": "ssh опции",
-  "keptShell.runs": "Изпълнява там",
-  "keptShell.script": "Който чете",
+  "keptShell.runs": "Изпълнява се там",
+  "keptShell.script": "Който гласи",
   "keptShell.attach": "После и при всяко „Свързване отново“",
   "keptShell.agree": "С натискане на „Отваряне“ се съгласявате това да бъде поставено на {host}.",
   "keptShell.press": "Отваряне на {host}",
@@ -2986,7 +2992,8 @@ export const LINES: LanguageFile["LINES"] = {
   "keptShell.connected": "свързан",
   "keptShell.heard": "последно чут в {at}",
   "keptShell.unconfirmed": "Tervin не можа да потвърди, че е създаден",
-  "keptShell.missing": "вече го нямаше на {host}, когато беше попитано в {at}; изход не беше наблюдаван",
+  "keptShell.missing":
+    "вече го нямаше на {host}, когато беше попитано в {at}; приключването му не беше наблюдавано",
   "keptShell.end": "Приключване на shell на {host}",
   "keptShell.end.sure": "Приключване на него и на изпълняваното в него",
   "keptShell.keep": "Запазване",
@@ -3000,7 +3007,7 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.background.hint":
     "Празно връща терминала към фона, текста и курсора на темата на прозореца. Текст, твърде близък до него, за да се чете, се изчертава по-светъл или по-тъмен.",
   "palette.background.own":
-    "С тези програмите се изчертават и върху това се изчертава терминалът зад тях. Нищо извън терминала не се променя.",
+    "С тези цветове програмите се изчертават и върху тях се изчертава терминалът зад тях. Нищо извън терминала не се променя.",
   "palette.background.theme": "С тези програмите се изчертават. Фонът зад тях е този на темата на прозореца.",
   "settings.field.action": "Действие",
   "settings.field.argument": "Аргумент",
@@ -3072,13 +3079,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.variable.notSet": "{name} не е зададена в средата на Tervin{namedBy}.",
   "providers.variable.namedBy": ", посочена от профил {profiles}",
   "providers.result.answered":
-    "Свързване с {host}, {models, plural, one {# изброен модел} other {# изброени модела}}, {time}.",
+    "Установена връзка с {host}, {models, plural, one {# изброен модел} other {# изброени модела}}, {time}.",
   "providers.result.answeredMore":
-    "Свързване с {host}, {models, plural, one {# изброен модел} other {# изброени модела}} в този отговор, {time}; доставчикът казва, че има още.",
+    "Установена връзка с {host}, {models, plural, one {# изброен модел} other {# изброени модела}} в този отговор, {time}; доставчикът казва, че има още.",
   "providers.result.fromLoginShell": "Ключът беше прочетен от shell-а ви при вписване.",
   "providers.result.refused": "Нищо не отговаря на {host}. Проверено в {time}.",
   "providers.result.undecided": "Не можа да се установи какво има на {host}: {reason}. Проверено в {time}.",
-  "providers.result.signedIn": "{command} съобщава за вписване, {time}.",
+  "providers.result.signedIn": "{command} съобщава, че сте вписани, {time}.",
   "providers.result.notSignedIn": "{command} съобщава, че няма вписване, {time}.",
   "providers.result.noKey": "Не е зададен ключ. {binary} също не беше намерен в PATH.",
   "providers.result.unset":
@@ -3142,7 +3149,7 @@ export const LINES: LanguageFile["LINES"] = {
   "integrations.board.answered": "{name} отговори в {time}",
   "integrations.board.rest": "Несвързани: {trackers}",
   "integrations.board.scope":
-    "Тестът пита за вашия акаунт и пази името му и часа. Никоя задача не се чете или записва.",
+    "Тестът пита за вашия акаунт и пази името му и часа. Никое issue не се чете или записва.",
   "integrations.host": "Хост на {name}",
   "integrations.hostFirst": "Запазете хоста на {name}, за да го тествате.",
   "integrations.mcp": "MCP конектори",
@@ -3453,12 +3460,12 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.skills": "{host} умения: {names}",
   "settings.hostPlugins.family": ", прочетен като {family}",
   "settings.hostPlugins.codexRemote":
-    "Codex се пита без отдалечения си каталог, което може да отнеме минути: плъгин, който пази при OpenAI, не е изброен.",
+    "Codex се пита без отдалечения си каталог, чието четене може да отнеме минути: плъгин, който пази при OpenAI, не е изброен.",
   "settings.hostPlugins.museSkills": "Умения на Muse в този проект: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse не изброява умения в този проект.",
   "settings.hostPlugins.museSaid": "Muse казва: {said}",
   "settings.hostPlugins.held": "Muse задържа това, докато не го одобрите.",
-  "settings.hostPlugins.activate": "Активиране на Muse",
+  "settings.hostPlugins.activate": "Активиране в Muse",
   "settings.hostPlugins.museMarketplaces":
     "Muse не каза кои marketplaces има, затова не се предлага инсталиране на него.",
   "settings.hostPlugins.museTrust":
@@ -3466,7 +3473,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museActivate":
     "Всеки ред за одобрение позволява на Muse да изпълни едно от изброените по-горе. Редът преди него спира изпълнението, ако това се е променило оттогава.",
   "settings.hostPlugins.disabled": "Изключен",
-  "settings.hostPlugins.install": "Инсталиране на {host}",
+  "settings.hostPlugins.install": "Инсталиране в {host}",
   "settings.hostPlugins.consent":
     "„Изпълнение“ написва тези редове в панела на фокус един по един и всеки първо се поставя пред Tervin Rules. Нищо не се изпраща, преди да натиснете „Изпълнение“.",
   "settings.hostPlugins.codexTrust":
@@ -3618,6 +3625,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.addAnAcpAgent": "Добавяне на ACP агент",
   "settings.label.agentProfiles": "Профили на агенти",
   "settings.label.keepRunning": "Продължаване на работата, когато Tervin се затвори",
+  "settings.label.acpVersion": "Версия на ACP",
   "settings.label.secretAddress": "Тайни чрез локален адрес",
   "settings.label.mcpFile": "MCP сървъри за ACP агенти",
   "settings.label.routingRules": "Вашите правила за насочване",
@@ -3951,7 +3959,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.checks": "Проверки",
   "settings.checks.hint":
     "Изпълняват се в този ред в worktree-а на Task всеки път, когато агентът му приключи, до първата, която не мине. Rules прочита всяка команда първо, а такава, която изисква одобрение, чака вас.",
-  "settings.checks.noproject": "Отвореният проект още не е прочетен, затова проверките му не могат да бъдат.",
+  "settings.checks.noproject":
+    "Отвореният проект още не е прочетен, затова проверките му не могат да бъдат прочетени.",
   "settings.roleForm.instructions":
     "Съставя се в prompt-а за стартиране, за който давате съгласие; запечатаният prompt в Ledger е записът на изпълненото.",
   "settings.roleForm.skillsNoneLeft": "Не беше намерено друго ваше умение за добавяне.",
@@ -4057,13 +4066,46 @@ export const LINES: LanguageFile["LINES"] = {
     "Прочетено от псевдонимите на shell-а и директориите с настройки; нищо не се приема автоматично.",
   "settings.agentProfiles.hint":
     "По един профил на инсталация или акаунт и той напълно определя кой акаунт работи: псевдонимите на shell не важат, а наследена CLAUDE_CONFIG_DIR се изчиства и никога не се наследява.",
+  "settings.acpVersion.hint":
+    "Tervin иска от агент ACP 1, освен ако тук не заявите ACP 2. Всеки ред казва какво е показала сесия тук и не казва нищо, преди да е отворена такава.",
+  "settings.acpVersion.unverified": "Непроверено",
+  "settings.acpVersion.none": "Иска ACP {version}. За тази версия не е записана сесия.",
+  "settings.acpVersion.opened":
+    "Иска ACP {version}. Последно сесия е отворена на {date} и на нищо, което тя е попитала, не е отговорено.",
+  "settings.acpVersion.answered":
+    "Иска ACP {version}. Последно сесия е отворена на {date}, а на въпрос на агента е отговорено за първи път на {answered}.",
+  "settings.acpVersion.request": "Заявяване на ACP {version}",
+  "settings.acpVersion.requestFor": "Заявяване на ACP {version} за {name}",
+  "settings.acpVersion.covers":
+    "Тогава одобренията ви покриват само това, за което агентът пита. Той чака отговора ви и Tervin му го предава. Нищо не потвърждава, че отказ е спрял нещо.",
+  "settings.acpVersion.differs":
+    "При ACP 1 агентът може да предава командите и промените си по файлове на Tervin и ако откажете някоя от тях, тя се спира. При ACP 2 агентът сам изпълнява командите си и сам записва файловете си.",
+  "settings.acpVersion.once":
+    "Всяко „да“ е ваше и важи веднъж. Правило, което разрешава нещо, не отговаря вместо вас; правило, което забранява, все още отговаря.",
+  "settings.acpVersion.unasked":
+    "Това, което агентът прави, без да пита, се показва като наблюдавано, след като той го е съобщил.",
+  "settings.acpVersion.otherwise":
+    "Ако агентът отговори с друга версия, Tervin затваря връзката, преди да започне сесия, и не опитва отново.",
+  "settings.acpVersion.limits":
+    "ACP 2 не е окончателен и не е видяно Tervin да го използва с агент на който и да е производител. Работеща сесия запазва версията, която има. Рутините не стартират този профил, докато той иска ACP 2.",
+  "settings.acpVersion.program":
+    "Това важи за програмата по-долу. Промяна на програмата, аргументите ѝ или средата ѝ в „Настройки“ връща към ACP 1. Име без път се търси при всяко започване на сесия.",
+  "settings.acpVersion.keep": "Оставане при ACP 1",
+  "settings.keepRunning.hint":
+    "Изключено, докато не го включите. Тогава нов Thread на Codex или Claude Code, който стартирате в собствен worktree, продължава, след като затворите Tervin, докато не отворите Tervin отново или не мине един ден. Всеки друг приключва с Tervin.",
   "settings.keepRunning.asks":
     "Докато Tervin е затворен, той не отговаря на нищо: това, което агентът пита, чака и ви се поставя, когато отворите Tervin. Това, което Codex прави без да пита, продължава, без никой да гледа: команди, които неговият sandbox разрешава, и инструменти от вашите собствени MCP сървъри, които работят извън този sandbox.",
+  "settings.keepRunning.claude":
+    "Claude Code чака при следващото си извикване на инструмент, също и при такова, което правилата ви разрешават, защото правилата ви са в Tervin. Инструментът, който изпълнява, и това, което пише, продължават. Ако, когато затворите Tervin, той още не е питал Tervin за извикване на инструмент или не е отговорил на нещо, което Tervin му е изпратил, той приключва с Tervin.",
   "settings.keepRunning.risk":
     "Рискът: всяка програма, работеща от ваше име, може да успее да достигне агента, докато Tervin е затворен, и да одобри това, което пита. Проверките на Tervin правят това по-трудно и не го предотвратяват.",
+  "settings.keepRunning.limits":
+    "Видяно е Tervin да прави това с един истински Codex и един истински Claude Code, всеки за най-много една минута. Не е видяно да продължава с часове, нито през обновяване на инсталирано приложение. По-нов Tervin, поставен на мястото на този, продължава с агента. Tervin в друга папка не може нито да продължи с него, нито да го спре. Не отваряйте по-стар Tervin, докато агент продължава да работи: той може да е в състояние само да го спре или да не знае, че го има.",
   "settings.keepRunning.switch": "{name} да продължи да работи, когато Tervin се затвори",
   "settings.keepRunning.secret":
     "Този профил използва тайна чрез локален адрес, а този адрес се затваря с Tervin.",
+  "settings.keepRunning.none":
+    "Никой от профилите ви на агенти не може да продължи да работи: могат само Codex, чрез своя app-server, и Claude Code.",
   "settings.secretAddress.hint":
     "Позволява на агент да чете от сайт с тайна, без Tervin да му предава тайната. Всяка тайна е за един сайт. Изключено, докато не настроите някоя тук.",
   "settings.secretAddress.route":
@@ -4083,7 +4125,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin ще изпраща тайната само до {host}, през HTTPS, като Authorization: Bearer, и само за четене (GET и HEAD). Някои сайтове променят неща при четене и Tervin не може да разбере.",
   "settings.secretAddress.hold": "Задържане, докато Tervin се затвори",
   "settings.secretAddress.held":
-    "Tervin държи тайната в паметта. {n, plural, one {Един Thread} other {# Threads}} може да я използва сега.",
+    "Tervin държи тайната в паметта. {n, plural, one {Един Thread може да я използва сега.} other {# Threads могат да я използват сега.}}",
   "settings.secretAddress.forget": "Забравяне на тайната",
   "settings.secretAddress.remove": "Премахване",
   "settings.secretAddress.partial":
@@ -4170,7 +4212,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcp.use": "Използване",
   "settings.mcp.useNamed": "Използване на {name}",
   "settings.mcp.registry.address": "Адрес на регистъра",
-  "settings.mcp.registry.words": "Търсене на, ако искате",
+  "settings.mcp.registry.words": "Какво да се търси, ако искате",
   "settings.mcp.registry.read": "Прочитане на този регистър",
   "settings.mcp.registry.reading": "Чете се регистърът…",
   "settings.mcp.registry.head": "{n, plural, one {Един сървър} other {# сървъра}}, както са изброени на",
@@ -4205,7 +4247,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keepTerminals": "Терминали, които продължават да работят",
   "settings.label.keepTerminals": "Терминалите да продължават да работят, когато Tervin се затвори",
   "settings.keepTerminals.hint":
-    "Собствен процес на Tervin ги държи, затова продължават, когато затворите, обновите или той се срине. Стартира с Tervin и никога при вписване. Ако нищо не се свърже с него седем дни, той приключва с терминалите в него.",
+    "Собствен процес на Tervin ги държи, затова продължават, когато затворите или обновите Tervin или той се срине. Стартира с Tervin и никога при вписване. Ако нищо не се свърже с него седем дни, той приключва с терминалите в него.",
   "settings.keepTerminals.next":
     "Важи при следващото стартиране. Когато е изключено, новите терминали приключват с Tervin, а вече поддържаните остават, докато не ги спрете.",
   "settings.keepTerminals.needsRestore":
@@ -4292,7 +4334,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandField.refused.shell":
     "Вашият shell не е в подкана, която може да приеме това. Нищо не беше преместено.",
   "commandField.never.tmux":
-    "Няма текстово поле в този панел: Tervin не може да разбере на коя машина е tmux панел.",
+    "Няма текстово поле в този панел: Tervin не може да разбере на коя машина е tmux панелът.",
   "commandField.never.elsewhere": "Няма текстово поле в този панел: то е за shell на този Mac.",
   "commandField.never.otherShell":
     "Няма текстово поле в този панел: нужен му е zsh или bash на този Mac с интеграцията на Tervin с shell.",
@@ -4414,7 +4456,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{names} {n, plural, one {няма} other {нямат}} стойност и декларирана стойност по подразбиране, затова тази последователност не може да се стартира оттук.",
   "tasks.step.notClassified": "некласифицирана",
   "tasks.run.inFlight": "„{name}“ не е приключило.",
-  "tasks.run.unfilled": "Тази последователност има стойности без подразбираща се.",
+  "tasks.run.unfilled": "Тази последователност има стойности без стойност по подразбиране.",
   "tasks.run.unread": "Командите, които тази последователност би изпратила, не са прочетени.",
   "tasks.run.unobserved": "Този панел не може да съобщи какво е направила една стъпка.",
   "tasks.consent.noCommandLine":
@@ -4450,12 +4492,12 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# място зависи} other {# места зависят}} от {what}, в рамките на три стъпки.",
   "impact.dependents.atLeast": "Поне {n, plural, one {# място зависи} other {# места зависят}} от {what}.",
   "impact.dependents.inferred":
-    "{n, plural, one {# място може} other {# места може}} да зависи от {what}, някои намерени по съвпадение на име.",
+    "{n, plural, one {# място може да зависи} other {# места може да зависят}} от {what}, някои намерени по съвпадение на име.",
   "impact.dependents.none": "Не беше намерено нищо, което зависи от {what}.",
   "impact.tests": "{n, plural, one {# тест го изпълнява} other {# теста го изпълняват}}.",
   "impact.tests.atLeast": "Поне {n, plural, one {# тест го изпълнява} other {# теста го изпълняват}}.",
   "impact.tests.inferred":
-    "{n, plural, one {# тест може} other {# теста може}} да го изпълняват, някои намерени по съвпадение на име.",
+    "{n, plural, one {# тест може да го изпълнява} other {# теста може да го изпълняват}}, някои намерени по съвпадение на име.",
   "impact.tests.none": "Не беше намерен тест, който го изпълнява.",
   "impact.what.file": "този файл",
   "impact.what.one": "{name}",
@@ -4536,9 +4578,9 @@ export const LINES: LanguageFile["LINES"] = {
   "unknot.campaigns": "Кампании",
   "unknot.write": "Записване на файла на Spec",
   "unknot.file": "Записване на {n, plural, one {# предложен Task} other {# предложени Tasks}}",
-  "unknot.filed": "Планът е записан",
-  "unknot.replayed": "Този план вече беше записан. Неговите Tasks са в Board.",
-  "unknot.created": "{n, plural, one {# Task е записан} other {# Tasks са записани}} в Board.",
+  "unknot.filed": "Планът е заведен",
+  "unknot.replayed": "Този план вече беше заведен. Неговите Tasks са в Board.",
+  "unknot.created": "{n, plural, one {# Task е заведен} other {# Tasks са заведени}} в Board.",
   "unknot.diagnosing": "Изпълнява се unknot diagnose и се записва изпълнение в .unknot/…",
   "unknot.bundle.reading": "Чете се пакетът с доказателства на Unknot…",
   "unknot.specs.loading": "Четат се Spec файловете на проекта…",
@@ -4568,7 +4610,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tokenLimit.field": "Tokens",
   "tokenLimit.hint":
     "При толкова tokens агентът на Task-а спира на пауза и ви пита. Брои се всеки token, който неговият runtime съобщава, включително кешираните, а агент, който не съобщава никакви, никога не се спира. Оставете празно за без лимит.",
-  "tokenLimit.notANumber": "Цяло число над нула, например 50 000.",
+  "tokenLimit.notANumber": "Цяло число над нула, например 50,000.",
   "tokenLimit.save": "Запазване",
   "tokenLimit.raise": "Повишаване на лимита",
   "tokenLimit.raise.above": "Задайте го над вече използваните {used}.",
@@ -4663,7 +4705,7 @@ export const LINES: LanguageFile["LINES"] = {
   "card.filter.count": "{n, plural, one {# ред съвпада} other {# реда съвпадат}} от {total}, {hidden} скрити",
   "card.filter.at": "Съвпадение {at}:",
   "card.filter.unread":
-    "{n, plural, one {Първият ред не беше прочетен} other {Първите # реда не бяха прочетени}}, затова не са преброени.",
+    "{n, plural, one {Първият ред не беше прочетен, затова не е преброен} other {Първите # реда не бяха прочетени, затова не са преброени}}.",
   "card.filter.more":
     "{n, plural, one {Показване на още # съвпадащ ред} other {Показване на още # съвпадащи реда}}",
   "card.filter.window":
@@ -4698,7 +4740,7 @@ export const LINES: LanguageFile["LINES"] = {
   "card.stored.failed":
     "Запазеният изход не можа да бъде прочетен, затова това е каквото е държал екранът: {detail}",
   "card.stored.aboveFailed":
-    "{n, plural, one {# ред} other {# реда}} по-горе не можаха да бъдат прочетени от запазения изход: {detail}",
+    "{n, plural, one {# ред по-горе не можа да бъде прочетен} other {# реда по-горе не можаха да бъдат прочетени}} от запазения изход: {detail}",
   "card.ended": "Приключила, още не е съобщен статус",
   "card.stillRunning": "Все още се изпълнява",
   "card.interrupted": "Прекъсната",
@@ -4812,6 +4854,9 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Arena лента {lane}, избрана от вас. {then}",
   "mergeQueue.check": "{name}: {said}, както Tervin го наблюдава.",
+  "mergeQueue.warden": "warden: {said}",
+  "mergeQueue.warden.ran": "{ran}. Опашката не изпълнява стъпките e2e, agent и snapshot.",
+  "mergeQueue.warden.not": "Опашката не изпълнява стъпките e2e, agent и snapshot.",
   "mergeQueue.with": "Слива се заедно с {key}, всички или никой.",
   "mergeQueue.waits": "Одобрен. Чака {keys} от своя набор.",
   "mergeQueue.stopped.set":
@@ -5027,7 +5072,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.readFrom": "{name}, прочетено в {time} от {file}",
   "graph.code.notDrawn": "{n} {what}, не са изчертани",
   "graph.code.outside": "Назовани извън този проект и неотворени: {paths}",
-  "graph.code.external": "{n, plural, one {# зависимост} other {# зависимости}}, неизчертани",
+  "graph.code.external": "{n, plural, one {# неизчертана зависимост} other {# неизчертани зависимости}}",
   "graph.code.trail": "Къде сте в картата",
   "graph.code.up": "Нагоре към {name}",
   "graph.code.ignored": "игнорирано от git",
@@ -5059,7 +5104,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.overlay.outside":
     "{n, plural, one {# файл} other {# файла}} извън тази карта, поставени по пътя, който агентът е използвал.",
   "graph.code.overlay.offLevel":
-    "{n, plural, one {# файл} other {# файла}} в този проект не са на никой възел на това ниво.",
+    "{n, plural, one {# файл в този проект не е на никой възел} other {# файла в този проект не са на никой възел}} на това ниво.",
   "graph.code.overlay.unplaced":
     "{title} няма записано разположение, затова файл в свой собствен checkout не се поставя на тази карта.",
   "graph.code.overlay.notIncluded": "{title} не е включен: този прозорец не държи събитията му.",
@@ -5085,7 +5130,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Повторно възпроизвеждане от записаното проследяване. Не се вика модел и не се записва файл.",
   "graph.inspector.runtime": "Runtime",
   "graph.inspector.state": "Състояние",
-  "graph.inspector.role": "Роля",
+  "graph.inspector.role": "Role",
   "graph.inspector.role.none": "Няма записана роля",
   "graph.inspector.task": "Task",
   "graph.inspector.task.none": "Никой запечатан Run не назовава Task",
@@ -5131,9 +5176,9 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.agents": "Агенти",
   "graph.inspector.mode": "Режим по подразбиране",
   "graph.inspector.filter": "Филтриране на „Агенти“ по роля",
-  "graph.flag.stalled": "{name} не е извел нищо от {for}. Нищо не е пропаднало.",
+  "graph.flag.stalled": "{name} не е извел нищо от {for}. Нищо не се е провалило.",
   "graph.flag.stalled.tool":
-    "{name} не е извел нищо от {for}. Нищо не е пропаднало; чака инструмент, който не чака нищо.",
+    "{name} не е извел нищо от {for}. Нищо не се е провалило; чака инструмент, който не чака нищо.",
   "graph.flag.bottleneck": "{tag} е отворено от {for}, {n} пъти повече от най-дългото приключило извикване.",
   "graph.flag.bottleneck.only":
     "{tag} е отворено от {for} и никое извикване в този Thread не е приключило, за да се сравни.",
@@ -5207,9 +5252,9 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.work.shared":
     "{n, plural, one {# разговор е работил} other {# разговора са работили}} и извън този проект или където проектът не е записан, и {n, plural, one {не е преброен} other {не са преброени}} тук: съобщеното не може да се раздели.",
   "usage.work.forked":
-    "{n, plural, one {# разговор, преброен тук, е разклонен} other {# разговора, преброени тук, са разклонени}}, преместени в нова сесия или продължени от Thread, който вече не е в историята. Дали по-късният натрупан сбор включва по-ранния не се знае, затова двата не се събират: брои се само най-големият и стойността е отбелязана като непълна.",
+    "{n, plural, one {# разговор, преброен тук, е разклонен, преместен в нова сесия или продължен} other {# разговора, преброени тук, са разклонени, преместени в нова сесия или продължени}} от Thread, който вече не е в историята. Дали по-късният натрупан сбор включва по-ранния не се знае, затова двата не се събират: брои се само най-големият и стойността е отбелязана като непълна.",
   "usage.work.unreadable":
-    "{n, plural, one {# запазен Thread} other {# запазени Threads}} не можаха да бъдат прочетени.",
+    "{n, plural, one {# запазен Thread не можа да бъде прочетен} other {# запазени Threads не можаха да бъдат прочетени}}.",
   "usage.work.unreadableLinks":
     "{n, plural, one {# запис за Task или pull request не можа да бъде прочетен, затова тук нищо не е свързано с него} other {# записа за Task или pull request не можаха да бъдат прочетени, затова тук нищо не е свързано с тях}}.",
   "usage.gates": "Резултати от gate",
@@ -5245,7 +5290,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.waits.noMedian":
     "{requests, plural, one {# заявка за gate} other {# заявки за gate}}, направени в периода, нито една с отговорено чакане, затова няма медиана.",
   "usage.waits.none": "Не е поискан gate в периода.",
-  "usage.waits.open": "{n, plural, one {# е} other {# са}} още отворени.",
+  "usage.waits.open": "{n, plural, one {# е още отворен} other {# са още отворени}}.",
   "usage.waits.negative":
     "{n, plural, one {# получи отговор, преди да бъде поискан, и не е} other {# получиха отговор, преди да бъдат поискани, и не са}} в никоя медиана.",
   "usage.waits.unreadable":
@@ -5302,9 +5347,24 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.routines.count":
     "{fired} задействания, {missed} пропуснати; {launched} стартирани, от тях {held} задържани за вас и {failed} неуспешни; {refused} отказани, {notStarted} не стартираха",
   "usage.routines.unfinished":
-    "{n, plural, one {# задействане няма} other {# задействания нямат}} записан край и {n, plural, one {не се брои} other {не се броят}} като задействани.",
+    "{n, plural, one {# задействане няма записан край и не се брои като задействано} other {# задействания нямат записан край и не се броят като задействани}}.",
   "usage.routines.unread":
     "{n, plural, one {# стартиран Thread не можа да бъде прочетен, затова не се знае дали е задържан или неуспешен} other {# стартирани Threads не можаха да бъдат прочетени, затова не се знае дали са задържани или неуспешни}}.",
+  "warden.ask": "Запитване към Warden",
+  "warden.asking": "Запитва се Warden…",
+  "warden.asks": "Изпълнява {cli} върху {store}.",
+  "warden.asked": "Както {cli} отговори от {store}.",
+  "warden.noStore": "В {store} няма хранилище на Warden. `node scripts/warden.mjs` създава такова.",
+  "warden.openRun": "Отваряне на Run-а му",
+  "warden.coverage": "Покритие по изисквания, от Warden",
+  "warden.coverage.none": "Хранилището не съдържа изисквания.",
+  "warden.unlinked": "Никое изпълнение в хранилището не съдържа {keys}",
+  "warden.latest": "последен отговор от {execution}",
+  "warden.flaky": "Нестабилни тестове, от Warden",
+  "warden.flaky.none": "Warden не нарича нестабилен никой тест в хранилището.",
+  "warden.flaky.flaky": "Нестабилен",
+  "warden.flaky.quarantined": "Под карантина",
+  "warden.flaky.events": "{n, plural, one {# събитие за карантина} other {# събития за карантина}}",
   "usage.notDrawn": "Още не се изчертава",
   "usage.notDrawn.days": "Разход и tokens на ден",
   "usage.notDrawn.days.why":
@@ -5384,7 +5444,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.workingDirectory": "Работна директория",
   "approvalSheet.host": "Хост",
   "approvalSheet.yourDecisionIsLogged":
-    "Каквото и да изберете, отива в дневника за одит като ваше решение, а „Настройки“ изброява всичко, което не можа да запише. Разрешаването на това разрешава точно това действие и никое друго: „да“ за {asked} никога не е „да“ за {other}.",
+    "Каквото и да изберете, отива в дневника за одит като ваше решение, а „Настройки“ изброява всяко решение, което не можа да бъде записано в него. Разрешаването на това разрешава точно това действие и никое друго: „да“ за {asked} никога не е „да“ за {other}.",
   "approvalSheet.tervinDidNotWorkThis": "Tervin не е определил това: тази заявка не е команден ред.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin не можа да разбере. Редът е съставен от замествания, затова накъде сочи се решава, когато се изпълни.",
@@ -5447,7 +5507,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Програмата съобщава за дейност и не посочва количество, затова не може да се покаже процент",
   "codeBlock.thisFenceIsNotClosed":
     "Този блок с код не е затворен във файла, затова всичко след него се показва като код.",
-  "commandHistory.moreLines": "{n, plural, one {… още # ред} other {… още # реда}}",
+  "commandHistory.moreLines": "… {n, plural, one {още # ред} other {още # реда}}",
   "commandHistory.thereIsNoPaneTo": "Няма панел, към който да се изпрати команда.",
   "commandHistory.theFocusedPaneHasNo":
     "Панелът на фокус няма shell, до който този прозорец да стига, затова нищо не беше написано.",
@@ -5459,7 +5519,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandHistory.noCommandYouHaveRun": "Никоя изпълнена от вас команда не съвпада с „{query}“.",
   "commandHistory.commandsAppearHereAsYou":
     "Командите се появяват тук, докато ги изпълнявате, от всеки панел и проект.",
-  "commandHistory.closeBelow": "Затварянето отдолу",
+  "commandHistory.closeBelow": "Бутонът „Затваряне“ отдолу",
   "commandHistory.returnsToThePane": "връща към панела.",
   "commandHistory.commandHistoryResults": "Резултати от историята на командите",
   "commandHistory.thisFailedTheLastTime": "Това се провали последния път, когато го изпълнихте",
@@ -5810,7 +5870,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.efforts": "Усилия",
   "launchModal.conversationalThisRuntimeWritesNo": "Разговорен: този runtime не записва файлове.",
   "launchModal.permissionMode": "· режим на разрешения {permissionMode}",
-  "launchModal.everyCheckHeld": "всяка проверка се задържа",
+  "launchModal.everyCheckHeld": "всяка проверка мина",
   "launchModal.observedAtThrough": "{level}, наблюдавано в {evidence} през {destination}",
   "launchModal.configuredNotYetObserved": "конфигурирано, още не е наблюдавано: {note}",
   "launchModal.configuredNotYetObserved2": "конфигурирано, още не е наблюдавано",
@@ -6143,7 +6203,7 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands2": "Търсене в запазените команди",
   "savedCommands.nothingSavedMatches": "Нищо запазено не съвпада с „{query}“.",
   "savedCommands.nothingYetSaveOne":
-    "Все още нищо не е запазено. {control} по-долу записва такава, с назовани частите, които се променят: {example}.",
+    "Все още нищо не е запазено. {control} по-долу записва команда, с назовани частите, които се променят: {example}.",
   "savedCommands.toFill": "{n} за попълване",
   "savedCommands.forgetThisCommand": "Забравяне на тази команда",
   "savedCommands.forget": "Забравяне",
@@ -6232,7 +6292,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.shellIntegrationOn": "shell интеграцията е включена",
   "terminalPane.tervinsHookIsLoadedHere":
     "Hook-ът на Tervin е зареден тук, затова всяка команда, за която съобщи, става изпълнение.",
-  "terminalPane.running": "{running} се изпълнява",
+  "terminalPane.running": "изпълняват се: {running}",
   "terminalPane.thisPaneReachesBeyondThis":
     "Този панел достига отвъд тази машина. Tervin не е стартирал преноса, затова не може да го назове.",
   "terminalPane.isRunningInThisPane":
@@ -6352,7 +6412,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threadPanel.typesThisAtTheFocused":
     "Написва това в подканата на панела на фокус. Заедно с него не се изпраща Return; важат клавишните обвързвания на вашия shell.",
   "threadPanel.plan": "План",
-  "threadPanel.resume": "Възобновяване",
+  "threadPanel.resume": "Продължаване",
   "threadPanel.tools": "Инструменти",
   "threadPanel.edits": "Редакции",
   "threadPanel.gate": "Gate",
@@ -6361,7 +6421,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threadRecord.toDo": "за вършене",
   "tmuxSessions.detach": "Откачане",
   "tmuxSessions.cancel": "Отказ",
-  "tmuxSessions.attachAsTabs": "Закачане като раздели",
+  "tmuxSessions.attachAsTabs": "Прикачване като раздели",
   "triggers.newTrigger": "Нов trigger",
   "triggers.yourTriggersCouldNotBe": "Вашите triggers не можаха да бъдат прочетени: {unavailable}",
   "triggers.readingYourTriggers": "Четат се вашите triggers…",
@@ -6373,7 +6433,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.nothingWasSaved2": "Нищо не беше запазено. {reason}",
   "triggers.nothingWasSaved3": "Нищо не беше запазено. {aboutTrigger}",
   "triggers.savedTriggersMatchingOutputNow":
-    "Запазено. {n, plural, one {# trigger} other {# triggers}} сравняват изхода сега.",
+    "Запазено. {n, plural, one {# trigger сравнява} other {# triggers сравняват}} изхода сега.",
   "triggers.theListNowShowsTheirs":
     "{reason} Списъкът вече показва техните с вашите промени върху тях; проверете го, после „Запазване“.",
   "triggers.matchingOutputNowOfStored":
@@ -6448,13 +6508,13 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.theOutputItAttachesTo": "изходът, който прилага към Thread",
   "triggers.thePromptItWouldType": "подканата, в която щеше да напише командата си",
   "triggers.noOpenPaneIsForming2":
-    "Никой отворен панел не образува Blocks, затова {what} {n, plural, one {няма} other {нямат}} към какво да се закачи. Съвпадението все пак се съобщава.",
+    "Никой отворен панел не образува Blocks, затова {what} {n, plural, one {няма към какво да се закачи} other {нямат към какво да се закачат}}. Съвпадението все пак се съобщава.",
   "universalSearch.anyTime": "Всяко време",
   "universalSearch.pastDay": "Последното денонощие",
   "universalSearch.pastWeek": "Последната седмица",
   "universalSearch.pastMonth": "Последният месец",
   "universalSearch.theFiltersCouldNotBe":
-    "{n, plural, one {Филтърът} other {Филтрите}} {named} не можаха да бъдат изградени: {reasons} {n, plural, one {Той липсва} other {Те липсват}} тук, защото четене се провали, а не защото няма от какво да се избира.",
+    "{n, plural, one {Филтърът} other {Филтрите}} {named} не {n, plural, one {можа да бъде изграден} other {можаха да бъдат изградени}}: {reasons} {n, plural, one {Той липсва} other {Те липсват}} тук, защото четене се провали, а не защото няма от какво да се избира.",
   "universalSearch.blocks": "Blocks",
   "universalSearch.noBlockMatchesBlocksNeed":
     "Никой Block не съвпада с „{query}“. Blocks изискват shell интеграция: изпълнете команда в терминал и нейният текст, изход и изходен код се търсят тук.",
@@ -6464,7 +6524,7 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.files": "Файлове",
   "universalSearch.noFileMatchesTheIndex":
     "Никой файл не съвпада с „{query}“. Индексът обхожда отворения проект и спазва .gitignore, затова файл извън корена на проекта или игнориран от git не се претърсва.",
-  "universalSearch.commits": "Commits",
+  "universalSearch.commits": "Commit-и",
   "universalSearch.noCommitMatchesSubjectsAuthor":
     "Никой commit не съвпада с „{query}“. Търсят се заглавия, имена на автори и началото на sha в скорошната история на това хранилище.",
   "universalSearch.sessions": "Сесии",
@@ -6573,7 +6633,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.hasNotFinished": "„{name}“ не е приключил.",
   "workflows.thisPaneCannotReportWhat2": "Този панел не може да съобщи какво е направила стъпка.",
   "workflows.run": "Изпълнение",
-  "workflows.exit": "{status} · изход {exitCode}",
+  "workflows.exit": "{status} · изходен код {exitCode}",
   "workflows.inFlight": "в ход",
   "workflows.notSubmitted": "не е изпратена",
   "workflows.waitingItsTurn": "чака реда си",
@@ -6845,7 +6905,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.recordedRuns": "Записани Runs",
   "runs.run": "Run",
   "runs.actor": "Действащ",
-  "runs.outcome": "Изход",
+  "runs.outcome": "Резултат",
   "runs.gate": "Gate",
   "runs.started": "Начало",
   "runs.duration": "Продължителност",
@@ -6874,7 +6934,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.perRunJsonWrittenBy": "според run.json, записан от скрипта",
   "runs.refused": "отказана",
   "runs.ran": "изпълнена",
-  "runs.exit": "изход {exit}",
+  "runs.exit": "изходен код {exit}",
   "runs.byScriptsWardenMjs": "от scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Следа на избрания Run",
   "runs.run2": "Run {id}",
@@ -6903,7 +6963,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.onlyTheFirst200Are": "Прочитат се само първите 200.",
   "runs.onTask": "{path}:{line} ({side}){kept}: {text} {state}, по Task {taskId}.",
   "runs.namedBlock": "Назован Block",
-  "runs.blockExit": "Block {id} · {status} · изход",
+  "runs.blockExit": "Block {id} · {status} · изходен код",
   "runs.notRecorded": "не е записано",
   "runs.ms": "{durationMs} ms",
   "runs.durationNotRecorded": "продължителността не е записана",
@@ -7024,7 +7084,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.toDo": "За вършене",
   "board.inReview": "В преглед",
   "board.done": "Готово",
-  "board.workNobodyHasStartedHas": "работа, която никой не е започнал, няма какво да се преглежда",
+  "board.workNobodyHasStartedHas": "в работа, която никой не е започнал, няма какво да се преглежда",
   "board.aHeldCardHasNot": "по задържана карта не е работено, затова няма резултат за преценка",
   "board.queuedForAnAgentIs": "чакащо за агент не е същото като свършено от агент",
   "board.aBlockedCardIsUnblocked":
@@ -7074,7 +7134,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.itIsNotASize": "Не е размер.",
   "ghostty.itIsNotANumber": "Не е брой редове.",
   "ghostty.itIsNotAContrast": "Не е съотношение на контраст.",
-  "ghostty.itIsNotANumber2": "Не е брой точки, нито два.",
+  "ghostty.itIsNotANumber2": "Не е нито едно число точки, нито две.",
   "ghostty.theLeftAndTheRight": "лявата и дясната",
   "ghostty.theTopAndTheBottom": "горната и долната",
   "ghostty.usedAsForBothTervin": "Използва се като {space} и за двете: Tervin има едно число за {sides}.",
@@ -7111,8 +7171,8 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.theKeyItAddsAn": "Клавишът, към който добавя действие, не се използва.",
   "ghostty.tervinCannotGoOnIn": "Tervin не може да продължи в прозорец, който току-що е отворил.",
   "ghostty.aChainLineAddsAn":
-    "Ред chain добавя към него действие, което Tervin не може, а половината не е това, което казва конфигурацията ви.",
-  "ghostty.itActsOnThePane": "Действа върху панела, който дотогава има клавиатурата.",
+    "Ред chain добавя към него действие, което Tervin не може да добави, а половината не е това, което казва конфигурацията ви.",
+  "ghostty.itActsOnThePane": "Действа върху панела, който в този момент държи клавиатурата.",
   "ghostty.aKeyHeldSystemWide": "Клавиш за цялата система се задава в „Настройки“, „Клавиатура“.",
   "ghostty.tervinSendsAKeysAction": "Tervin изпраща действието на клавиш към един панел.",
   "ghostty.tervinDoesNotBothAct": "Tervin не прави и двете – да действа по клавиш и да го предаде нататък.",
@@ -7129,7 +7189,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.tervinCanUseYourGhostty":
     "Tervin може да използва конфигурацията ви за Ghostty: нейните шрифт, тема, курсор, scrollback и клавиши. Включете я в „Настройки“, „Изглед“.",
   "hostinstall.installOnMuse": "Инсталиране на {plugin} в Muse",
-  "hostinstall.installOn": "Инсталиране на {plugin} на {host}",
+  "hostinstall.installOn": "Инсталиране на {plugin} в {host}",
   "hostinstall.activateOnMuse": "Активиране на {plugin} в Muse",
   "keymap.newPane": "Нов панел",
   "keymap.splitRight": "Разделяне надясно",
@@ -7145,8 +7205,8 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.moveDividerRight": "Преместване на разделителя надясно",
   "keymap.moveDividerUp": "Преместване на разделителя нагоре",
   "keymap.moveDividerDown": "Преместване на разделителя надолу",
-  "keymap.undoLayoutChange": "Отмяна на промяна в подредбата",
-  "keymap.redoLayoutChange": "Повторение на промяна в подредбата",
+  "keymap.undoLayoutChange": "Отмяна на промяна в оформлението",
+  "keymap.redoLayoutChange": "Повтаряне на промяна в оформлението",
   "keymap.evenOutPanes": "Изравняване на панелите",
   "keymap.focusWaitingPane": "Фокус на чакащия панел",
   "keymap.swapPaneWithNext": "Размяна на панела със следващия",
@@ -7183,7 +7243,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.moveTabLater": "Преместване на раздела по-назад",
   "keymap.commandPalette": "Палитра с команди",
   "keymap.palettePreviousChord": "Палитра, предишна комбинация",
-  "keymap.findInTerminal": "Намиране в терминала",
+  "keymap.findInTerminal": "Търсене в терминала",
   "keymap.searchEverywhere": "Търсене навсякъде",
   "keymap.savedCommands": "Запазени команди",
   "keymap.jumpToADirectory": "Отиване в директория",
@@ -7194,7 +7254,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.findNext": "Намиране на следващото",
   "keymap.findPrevious": "Намиране на предишното",
   "keymap.keyboardReference": "Справочник за клавиатурата",
-  "keymap.closeOverlay": "Затваряне на прозореца отгоре",
+  "keymap.closeOverlay": "Затваряне на наслагването",
   "keymap.pinTheAgentsPanel": "Закачване на панела „Агенти“",
   "keymap.toggleFileExplorer": "Показване или скриване на файловия изследовател",
   "keymap.hideOrShowTabStrip": "Скриване или показване на лентата с раздели",
@@ -7261,7 +7321,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.killsTheLine": "изтрива реда",
   "keymap.deletesTheWordBeforeThe": "изтрива думата преди курсора",
   "keymap.suspendsTheRunningCommand": "спира временно изпълняваната команда",
-  "keymap.anOverlayIsAField": "наложеният прозорец е поле със списък под него",
+  "keymap.anOverlayIsAField": "наслагването е поле със списък под него",
   "keymap.theComposerIsABox": "полето за съобщения е кутия, в която пишете prompt",
   "keymap.aChordWithNoModifier":
     "Комбинация без клавиш модификатор е обикновено писане и {field}: клавишът щеше да отговаря на това действие, вместо да стигне до полето. {advice}",
@@ -7285,7 +7345,7 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.thisLayoutIsNotValid": "Това оформление не е валиден JSON, затова нищо в него не се отваря.",
   "layouts.thisLayoutDoesNotName":
     "Това оформление не назовава версия на оформление, която тази версия чете, затова нищо в него не се отваря.",
-  "layouts.thisLayoutsSoNothingIn": "{problem} на това оформление, затова нищо в него не се отваря.",
+  "layouts.thisLayoutsSoNothingIn": "В това оформление {problem}, затова нищо в него не се отваря.",
   "layouts.thisLayoutHasNoList": "Това оформление няма списък с панели, затова нищо в него не се отваря.",
   "layouts.thisLayoutDefinesMoreThan":
     "Това оформление дефинира повече от {mAXCOMMITTEDPANES} панела ({n}), затова нищо в него не се отваря: прегледът изброява всеки панел, а толкова дълъг списък никой не чете.",
@@ -7302,7 +7362,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Дървото на раздел {index} е вложено на повече от {mAXCOMMITTEDDEPTH} нива, затова нищо в това оформление не се отваря.",
   "layouts.thisTabHoldsNoOther": "Този раздел не съдържа друг панел, затова не се отваря.",
   "layouts.names": "назовава",
-  "layouts.andAnother": "; и още един",
+  "layouts.andAnother": "; и",
   "layouts.which": ", който",
   "layouts.holds": "съдържа",
   "layouts.aPaneOpensInOne": ". Панел се отваря само в един раздел, затова се отваря там.{notOpened}",
@@ -7423,7 +7483,7 @@ export const LINES: LanguageFile["LINES"] = {
   "blockStatus.interrupted": "прекъснато",
   "blockStatus.unknown": "неизвестно",
   "steprunner.tervinDidNotSayWhich":
-    "Tervin не каза за коя директория е решена тази стъпка. Стартирайте го отново.",
+    "Tervin не каза за коя директория е решена тази стъпка. Стартирайте я отново.",
   "steprunner.theStepsAfterItWere":
     "{n, plural, one {# стъпка след нея не беше изпратена} other {# стъпки след нея не бяха изпратени}}.",
   "steprunner.stepsRanAndEachOne":
@@ -7441,7 +7501,7 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.stoppedAt2": "{name} спря на {where}: {reason}{rest}",
   "steprunner.wasCancelledAtNothingAfter":
     "{name} беше отменен на {where}. Нищо след нея не беше изпратено; всичко, което вече върви в панела, продължава да върви.{rest}",
-  "steprunner.exit": "{status} · изход {exitCode}",
+  "steprunner.exit": "{status} · изходен код {exitCode}",
   "steprunner.beingChecked": "проверява се",
   "steprunner.waitingForPermission": "чака разрешение",
   "steprunner.waitingItsTurn": "чака реда си",
@@ -7607,7 +7667,7 @@ export const LINES: LanguageFile["LINES"] = {
   "templates.didNotSayWhatIt": "{silent} не каза какво съдържа.",
   "templates.aLayoutHoldsAtMost":
     "Едно оформление съдържа най-много {mAXLAYOUTWINDOWS} прозореца, затова не беше запазено.",
-  "templates.thisLayoutsSoItWas": "{problem} на това оформление, затова то не беше запазено.",
+  "templates.thisLayoutsSoItWas": "В това оформление {problem}, затова то не беше запазено.",
   "terminalimage.thePictureIsDamagedAnd": "Картината е повредена и не може да бъде изчертана.",
   "terminalimage.thisWindowCouldNotDraw": "Този прозорец не можа да изчертае картината.",
   "threadstate.tervinCanSeeWhatThis":
@@ -7740,7 +7800,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.agents": "Агенти",
   "phases.circuitBreaker": "{state}, circuit-breaker",
   "phases.sinceCircuitBreaker": "{state} от {day}{at}, circuit-breaker",
-  "phases.circuitBreakerSessionOpenCb": "сесия с отворен circuit-breaker; `cb` не можа да бъде попитан",
+  "phases.circuitBreakerSessionOpenCb": "отворена сесия на circuit-breaker; `cb` не можа да бъде попитан",
   "board.board": "Board",
   "board.newTask": "Нов Task",
   "board.theBoardCouldNotBe": "Board не можа да бъде прочетен",
@@ -7839,8 +7899,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.clarifying": "Изяснява се",
   "board.ofCriteriaMet": "Изпълнени са {met} от {n} критерия",
   "board.openQuestionsOn": "{n, plural, one {# отворен въпрос} other {# отворени въпроса}} по {spec}",
-  "board.issueOpen": "#{number} отворен в GitHub",
-  "board.issueClosed": "#{number} затворен в GitHub",
+  "board.issueOpen": "#{number} отворено в GitHub",
+  "board.issueClosed": "#{number} затворено в GitHub",
   "board.port": "Порт {port}",
   "board.on": "на {alias}",
   "board.noAgentIsOnThis": "Тук никой агент не работи по този Task; щракването го избира.",
@@ -7932,7 +7992,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.noRowsInTheLedger": "Няма редове в Ledger.",
   "ledger.you": "Вие",
   "ledger.notKnown": "Не е известно",
-  "ledger.exit": "изход {exitCode}",
+  "ledger.exit": "изходен код {exitCode}",
   "ledger.endedNoExitStatus": "приключило, без изходен статус",
   "ledger.failedNoExitStatus": "неуспешно, без изходен статус",
   "ledger.stoppedPartway": "спряно по средата",
@@ -7984,7 +8044,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdictBar.reading": "Чете се",
   "verdictBar.hide": "Скриване",
   "verdictBar.show": "Показване",
-  "verdictBar.whatCommitted": "{busy} какво е записал с commit {title}",
+  "verdictBar.whatCommitted": "{busy} какво е записал {title} с commit",
   "verdictBar.nothingIsCommittedOnThis": "По тази лента няма нищо с commit.",
   "verdictBar.notText": "Не е текст.",
   "verdictBar.pick": "Избиране на {title}",
@@ -8048,7 +8108,7 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.acknowledge": "Потвърждаване на получаването на {id}",
   "breaker.for": "за {hypothesis}",
   "breaker.notClassified": "не е класифицирано",
-  "breaker.exit": "{id}{hypothesis}: {command}; изход {exit}; {classification}",
+  "breaker.exit": "{id}{hypothesis}: {command}; изходен код {exit}; {classification}",
   "breaker.noEvidenceGiven": "не са дадени доказателства",
   "breaker.notRecorded": "не е записано",
   "breaker.interrupt": "Прекъсване",
@@ -8120,7 +8180,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commit.onNoBranch": ", без клон",
   "commit.as": ", като {author}",
   "commit.thisIsWhatTheCommit":
-    "Това взема commit{branch}{author}. Промените извън индекса остават както са.",
+    "Това е, което взема commit-ът{branch}{author}. Промените извън индекса остават както са.",
   "commit.noBranch": "няма клон",
   "commit.committing": "Прави се commit",
   "commit.commit": "Commit",
@@ -8178,7 +8238,7 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.conflict": "Конфликт",
   "conflicts.in": "{label} в {checkout}",
   "conflicts.noMergeOrRebaseIs":
-    "Тук не върви merge или rebase, затова няма какво да се продължи: щом всеки файл е решен, направете commit както обикновено.",
+    "Тук не върви сливане или rebase, затова няма какво да се продължи: щом всеки файл е решен, направете commit както обикновено.",
   "conflicts.tervinDoesNotFinishThis":
     "Tervin не довършва това: продължете го или го прекратете с git в панел.",
   "conflicts.nothingIsLeftToResolve": "Не остана нищо за решаване.",
@@ -8206,7 +8266,7 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.conflictsCouldNotBeRead": "Конфликтите не можаха да бъдат прочетени: {problem}",
   "conflicts.readingConflicts": "Четат се конфликтите.",
   "conflicts.noConflictInAnyCheckout": "Няма конфликт в никой checkout, който git можа да прочете.",
-  "conflicts.noConflictInAnyCheckout2": "Няма конфликт в никой checkout и не върви merge или rebase.",
+  "conflicts.noConflictInAnyCheckout2": "Няма конфликт в никой checkout и не върви сливане или rebase.",
   "conflicts.notRead": "Не е прочетено: {checkout}. {why}",
   "findings.theDiffHasChangedSince": "Diff се е променил след този преглед.",
   "findings.on": "{at} на {date}",
@@ -8223,12 +8283,12 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.itsOutputCouldNotBe":
     "Изходът му не можа да бъде прочетен, затова Tervin го спря и не прочете нищо. {a}",
   "findings.endedBySignalNoFinding": "Приключи по сигнал {signal}. От него не се извличат констатации.",
-  "findings.exitNoFindingIsDrawn": "изход {code}. От частичен изход не се извличат констатации.",
+  "findings.exitNoFindingIsDrawn": "изходен код {code}. От частичен изход не се извличат констатации.",
   "findings.itClosedItsInputAfter":
     "Затвори входа си, след като към него бяха записани {bytes} от {textEncoder} байта, затова от него не се извличат констатации.",
   "findings.itsLastErrorOutput": "Последният му изход за грешки: {stderrTail}",
   "findings.itsFindingsAreKeptOn":
-    "Констатациите му се пазят при Task-а, който държеше този набор от промени, когато то се изпълни, а той вече не го държи.",
+    "Констатациите му се пазят при Task-а, който държеше този набор от промени по време на изпълнението, но вече не го държи.",
   "findings.notTheFindingsShape": "Не е във формата на констатации: {reason}",
   "findings.thatWasNotRecorded": "Това не беше записано: {reason}",
   "findings.shortenedByTervin": "Съкратено от Tervin: {cut}.",
@@ -8429,17 +8489,17 @@ export const LINES: LanguageFile["LINES"] = {
   "rewrite.commitsOfOldestFirstOnto":
     "{n, plural, one {# commit} other {# commits}} от {branch}, най-старите първи, върху {target}, където е директорията на проекта ви.",
   "rewrite.thisCopyOfTheRepo":
-    "Това копие на хранилището или директорията на проекта ви се е преместило, откакто тези commits бяха прочетени. Опреснете, за да ги прочетете отново.",
+    "Това копие на хранилището или директорията на проекта ви са се преместили, откакто тези commits бяха прочетени. Опреснете, за да ги прочетете отново.",
   "rewrite.runTheRebase": "Изпълняване на rebase",
   "rewrite.andLeavesOut": "и пропуска {dropped}",
   "rewrite.tervinStoresEachNewMessage":
     "Tervin първо запазва всяко ново съобщение в git; командата го назовава по неговия id.",
   "rewrite.thisRewritesRunItWhen":
-    "Това пренаписва {branch}{dropped}. Изпълнете го, когато никой агент не работи в това копие на хранилището. git branch <name> {headSha} връща заменено от него.{steps}",
+    "Това пренаписва {branch}{dropped}. Изпълнете го, когато никой агент не работи в това копие на хранилището. git branch <name> {headSha} връща замененото от него.{steps}",
   "rewrite.theRebaseStoppedPartwaySettle": "Rebase спря по средата. Уредете го под „Конфликти“. {stopped}",
   "rewrite.theRebaseStoppedPartway": "Rebase спря по средата.",
   "rewrite.rebasedGitBranchNameBrings":
-    "Направен е rebase. git branch <name> {before} връща заменено от него.",
+    "Направен е rebase. git branch <name> {before} връща замененото от него.",
   "rewrite.chooseWhoseCopyOfThe2": "Изберете checkpoints на чие копие на хранилището да видите.",
   "rewrite.readingTheCheckpoints": "Четат се checkpoints.",
   "rewrite.noCheckpointYetOneIs":
@@ -8448,7 +8508,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Правени преди всеки prompt да отиде при агента и след всяка команда, приключила тук, най-новите първи. Файловете, игнорирани от git, и хранилищата, клонирани вътре в това, не са в тях и възстановяването не ги пипа. Спрете агента, преди да възстановявате.",
   "rewrite.restore": "Възстановяване",
   "rewrite.thisPutsTheFilesIn":
-    "Това връща файловете в това копие на хранилището такива, каквито са били тук. Commits остават както са. Tervin първо прави checkpoint на файлове в сегашния им вид, затова нищо не се губи.",
+    "Това връща файловете в това копие на хранилището такива, каквито са били тук. Commits остават както са. Tervin първо прави checkpoint на файловете в сегашния им вид, затова нищо не се губи.",
   "rewrite.restoredCheckpointHoldsTheFiles":
     "Възстановено. Checkpoint {before} съдържа файловете, каквито бяха, и възстановяването му ги връща.",
   "verdict.currentRole": "{roleName} (сегашна Role)",
@@ -8522,7 +8582,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.theCommitMessageUsesThe":
     "Commit съобщението използва ключа, заглавието и наличното авторство на Task-а; редактирането му тук още не е изградено.",
   "verdict.theLanesConvergedEveryOne":
-    "Лентите се сляха в едно: всяка изпълнена записа с commit едно и също съдържание",
+    "Лентите стигнаха до едно и също: всяка, която беше изпълнена, направи commit на едно и също съдържание",
   "verdict.taskAwaitingVerdict": "Task, чакащ присъда",
   "verdict.chooseATask": "Изберете Task",
   "verdict.tasksInReview": "Tasks в преглед",
@@ -8701,7 +8761,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Записът за резервния вариант е изчистен, но визуализаторът още е фиксиран на {renderer}. Изберете „Автоматично“ по-долу, за да позволите на Tervin да опита WebGL отново.",
   "appearance.tryTheFastRendererAgain": "Нов опит с бързия визуализатор",
   "appearance.use": "Използване на",
-  "appearance.untilTheyHaveBeenOut": "докато не са били извън екрана една минута",
+  "appearance.untilTheyHaveBeenOut": "докато не престоят една минута извън екрана",
   "appearance.rendererPinnedToPanesOpened":
     "Визуализаторът е фиксиран на {renderer}. Панелите, отворени от сега нататък, го използват; вече отворените запазват визуализатора, който са прикачили{mode}.",
   "boardrules.tervinCouldNotReadThis":
@@ -8888,7 +8948,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.savedNothingWasRun": "Запазено. Нищо не беше изпълнено.",
   "reviewvoice.bundle": "Пакет",
   "reviewvoice.thePathToReviewVoice":
-    "Пътят до review-voice.mjs. Ако остане празен, Tervin изпълнява приставката review-voice, която хост изброява като включена.",
+    "Пътят до review-voice.mjs. Ако остане празен, Tervin изпълнява плъгина review-voice, който хост изброява като включен.",
   "reviewvoice.pathToReviewVoiceMjs": "Път до review-voice.mjs",
   "reviewvoice.save": "Запазване",
   "reviewvoice.readingTheStore": "Хранилището се чете",
@@ -9013,7 +9073,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminal.thisWindow": "Този прозорец",
   "terminal.unreachable": "{socket}, недостъпен: {lost}",
   "terminal.aliasesFunctions": "{object} псевдонима · {env} функции",
-  "terminal.theLoginShellIsAnswering": "login shell отговаря",
+  "terminal.theLoginShellIsAnswering": "login shell-ът отговаря",
   "terminal.readingYourShell": "Чете се вашият shell…",
   "terminal.reloadFromShell": "Презареждане от shell",
   "terminal.tervinCouldNotReadYour":
@@ -9130,7 +9190,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Пази се така, както сте го написали, и нищо не го чете. Превключвателят за subagent под „Инструменти“ решава дали Thread на тази Role може да стартира такъв, когато агентът първо пита Tervin.",
   "settings.aRoleNeedsAName": "Role изисква име. То е това, което избирането при стартиране предлага.",
   "settings.pickATileARole":
-    "Изберете плочка. Role без плочка е начинът, по който тази версия записва написана, преди да пази форма, а „Собствена“ е изборът за Role, която другите четири не описват.",
+    "Изберете плочка. Role без плочка е начинът, по който тази версия записва Role, написана, преди да се пази форма, а „Собствена“ е изборът за Role, която другите четири не описват.",
   "settings.isNotAnEnvironmentVariable": "`{text}` не е променлива на средата. Всеки ред е NAME=стойност.",
   "settings.in": "в {cwd}",
   "settings.worktree": "Worktree",
@@ -9271,6 +9331,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.resolve": "Решаване",
   "specs.theRolesToolsRefusedIt": "инструментите на ролята {role} го отказаха",
   "specs.tervinRulesStoppedIt": "Tervin Rules го спряха",
+  "specs.refusalNotConfirmed": "Tervin предаде отказ; нищо не потвърждава, че той е спрял нещо",
   "specs.aStandingTervinRuleStopped": "постоянно правило на Tervin го спря, без някой да бъде питан",
   "specs.theRuntimeStoppedItTervin": "runtime го спря; Tervin само наблюдава",
   "specs.whoStoppedItWasNot": "не е записано кой го е спрял",
@@ -9280,8 +9341,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.theSurfaceSwitcherAbove": "Превключвателят на повърхности по-горе",
   "specs.opensAgentsWhereAThread": "отваря „Агенти“, където се стартира Thread и планът му се появява тук.",
   "specs.thisThreadHasNotProposed": "Този Thread не е предложил план.",
-  "specs.thisRuntimeSupportsPlanMode": "Този runtime поддържа режим на план, но само Thread",
-  "specs.started": ", стартиран",
+  "specs.thisRuntimeSupportsPlanMode": "Този runtime поддържа режим на план, но само Thread,",
+  "specs.started": "стартиран",
   "specs.inItProposesAPlan": "в него, предлага план.",
   "specs.newThreadOnTheAgents": "„Нов Thread“ на повърхността „Агенти“",
   "specs.startsOneSet": "стартира такъв; задайте",
@@ -9302,6 +9363,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.specs2": "Specs",
   "specs.noRequirementInThisFile":
     "Никое изискване в този файл няма id. Напишете `R1:` преди изискване и `(for: R1)` при критерия, който го доказва.",
+  "specs.noTestNamed":
+    "Никой критерий тук не посочва тест. Напишете `(test: <filePath>::<name>)` при някой и Warden може да отговори за него.",
   "specs.noCriterion": "няма критерий",
   "specs.task": "Task {taskKeys}",
   "specs.noTask": "няма Task",

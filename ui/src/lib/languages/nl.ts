@@ -4633,7 +4633,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tokenLimit.field": "Tokens",
   "tokenLimit.hint":
     "Bij dit aantal tokens pauzeert de agent van de Task en vraagt hij het jou. Elke token die zijn runtime meldt telt mee, ook die uit de cache, en een agent die er geen meldt wordt nooit gestopt. Laat het leeg voor geen limiet.",
-  "tokenLimit.notANumber": "Een heel getal boven nul, zoals 50.000.",
+  "tokenLimit.notANumber": "Een heel getal boven nul, zoals 50000.",
   "tokenLimit.save": "Bewaren",
   "tokenLimit.raise": "De limiet verhogen",
   "tokenLimit.raise.above": "Zet hem boven de {used} die al gebruikt zijn.",
@@ -5533,7 +5533,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Het programma meldt dat het bezig is en noemde geen hoeveelheid, dus er is geen percentage te tonen",
   "codeBlock.thisFenceIsNotClosed":
     "Dit codeblok is in het bestand niet afgesloten, dus alles erna wordt als code getoond.",
-  "commandHistory.moreLines": "{n, plural, one {… nog # regel} other {… nog # regels}}",
+  "commandHistory.moreLines": "… {n, plural, one {nog # regel} other {nog # regels}}",
   "commandHistory.thereIsNoPaneTo": "Er is geen paneel om een opdracht naartoe te sturen.",
   "commandHistory.theFocusedPaneHasNo":
     "Het paneel in focus heeft geen shell die dit venster kan bereiken, dus er is niets getypt.",

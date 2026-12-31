@@ -5556,7 +5556,7 @@ export const LINES: LanguageFile["LINES"] = {
   "codeBlock.thisFenceIsNotClosed":
     "Ten blok kodu nie jest zamknięty w pliku, więc wszystko po nim jest pokazane jako kod.",
   "commandHistory.moreLines":
-    "… {n, plural, one {jeszcze # wiersz} few {jeszcze # wiersze} many {jeszcze # wierszy} other {… jeszcze # wiersza}}",
+    "… {n, plural, one {jeszcze # wiersz} few {jeszcze # wiersze} many {jeszcze # wierszy} other {jeszcze # wiersza}}",
   "commandHistory.thereIsNoPaneTo": "Nie ma panelu, do którego wysłać polecenie.",
   "commandHistory.theFocusedPaneHasNo":
     "Panel z fokusem nie ma shella, do którego to okno może dotrzeć, więc niczego nie wpisano.",

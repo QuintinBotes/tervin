@@ -5580,7 +5580,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Il programma dichiara attività e non ha indicato alcuna quantità, quindi non si può mostrare una percentuale",
   "codeBlock.thisFenceIsNotClosed":
     "Questo blocco delimitato non è chiuso nel file, quindi tutto ciò che segue è mostrato come codice.",
-  "commandHistory.moreLines": "{n, plural, one {… # altra riga} other {… # altre righe}}",
+  "commandHistory.moreLines": "… {n, plural, one {# altra riga} other {# altre righe}}",
   "commandHistory.thereIsNoPaneTo": "Non c'è un riquadro a cui inviare un comando.",
   "commandHistory.theFocusedPaneHasNo":
     "Il riquadro con il focus non ha una shell raggiungibile da questa finestra, quindi non è stato digitato nulla.",

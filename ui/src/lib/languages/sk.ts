@@ -328,9 +328,9 @@ export const LINES: LanguageFile["LINES"] = {
   "judge.moved": "Dráha {letter} má teraz iné commity než tie, ktoré dostal.",
   "judge.unread": "Vetva dráhy {letter} sa nedala prečítať, takže nie je známe, či sa odvtedy zmenila.",
   "criterion.passed":
-    "{text}: test {test} tu bol videný prejsť, v {command} o {time}. Neskoršie zmeny sa voči nemu nekontrolujú.",
+    "{text}: tu sa videlo, že test {test} prešiel, v {command} o {time}. Neskoršie zmeny sa voči nemu nekontrolujú.",
   "criterion.failed":
-    "{text}: test {test} tu bol videný zlyhať, v {command} o {time}. Neskoršie zmeny sa voči nemu nekontrolujú.",
+    "{text}: tu sa videlo, že test {test} zlyhal, v {command} o {time}. Neskoršie zmeny sa voči nemu nekontrolujú.",
   "criterion.notSeen": "{text}: v najnovšom tunajšom výstupe testov sa nevidel žiadny výsledok testu {test}",
   "criterion.noTest": "{text}: nemenuje žiadny test, takže sa nič nehľadalo",
   "partner.review": "Partnerské review",
@@ -345,11 +345,11 @@ export const LINES: LanguageFile["LINES"] = {
   "partner.effort": "Úsilie",
   "partner.timeout": "Časový limit (sekundy)",
   "partner.optional": "Voliteľné; odovzdá sa len vtedy, keď sa napíše.",
-  "partner.reading": "Pýta sa stack-partner check…",
+  "partner.reading": "Otázka pre stack-partner check…",
   "partner.command": "Príkaz",
-  "partner.sendsTo": "Posiela komu",
+  "partner.sendsTo": "Príjemca",
   "partner.sends": "Posiela",
-  "partner.allowedBy": "Povolil",
+  "partner.allowedBy": "Povoľuje",
   "partner.requested": "Čo sa od partnera žiada",
   "partner.confirm": "Poslať partnerovi",
   "partner.launching": "Spúšťa sa stack-partner…",
@@ -366,7 +366,7 @@ export const LINES: LanguageFile["LINES"] = {
   "partner.stateDir":
     "Súbory: {path} (packet.md, events.jsonl, stderr.log; Tervin prečítal last.json, a ak last.json chýbal, koniec stderr.log)",
   "partner.looked": "stavový adresár stack-partner sa nenašiel; Tervin hľadal v {path}.",
-  "partner.sent": "Odoslané komu: {to}",
+  "partner.sent": "Odoslané príjemcovi: {to}",
   "settings.stack.title": "Stack",
   "settings.stack.reading": "Číta sa stack…",
   "settings.stack.graph": "Graf kódu podľa stack-graph",
@@ -390,17 +390,17 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.read.board": "Board",
   "scf.read.approvals": "Schválenia",
   "scf.read.specs": "Specy",
-  "scf.read.runs": "Run",
+  "scf.read.runs": "Beh",
   "scf.read.label": "Čo čítať zo SCF",
   "scf.project": "Projekt SCF",
   "scf.runId": "Id behu SCF",
-  "scf.reading": "Pýta sa {cli}…",
+  "scf.reading": "Otázka pre {cli}…",
   "scf.provenance": "Zo SCF na {server}, prečítané {at}, cez {cli}. Pozorované, nie z Tervinu.",
   "scf.none": "SCF odpovedal bez riadkov.",
   "scf.raw": "Surový JSON zo SCF",
   "scf.approval.open": "Otvoriť",
   "scf.approval.close": "Zavrieť",
-  "scf.approval.reading": "Pýta sa SCF na toto schválenie…",
+  "scf.approval.reading": "Otázka pre SCF o tomto schválení…",
   "scf.approval.from": "Schválenie {gate} v SCF, {status}. Zo {server}, prečítané {at}.",
   "scf.approval.missing": "SCF nemá to, čoho sa toto schválenie týka, takže Schváliť sa neponúka: {why}",
   "scf.approval.runHeld": "SCF hovorí, že ani po schválení by nemohol bežať žiadny agent: {why}",
@@ -524,7 +524,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.runner.holding":
     "Tervin drží beh SCF {id}. Kým si vezmete ďalší, pošlite ho alebo vráťte z jeho Tasku.",
   "scf.runner.runId": "Id behu SCF na prevzatie",
-  "scf.runner.asking": "Pýta sa SCF…",
+  "scf.runner.asking": "Otázka pre SCF…",
   "scf.runner.look": "Pozrieť si tento beh",
   "scf.runner.says": "SCF hovorí",
   "scf.runner.once":
@@ -533,12 +533,12 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.result.row": "Beh SCF a výsledok",
   "scf.result.title": "{key} pre SCF",
   "scf.result.what":
-    "Poslať do SCF pošle tieto commity a to, čo je tu vypísané. SCF ich sám skontroluje a doručí. Vrátiť ho ukončí beh v SCF ako zlyhaný, neodošle žiadnu prácu a nechá ju vo worktree.",
+    "„Poslať do SCF“ pošle tieto commity a to, čo je tu vypísané. SCF ich sám skontroluje a doručí. „Vrátiť ho“ ukončí beh v SCF ako zlyhaný, neodošle žiadnu prácu a nechá ju vo worktree.",
   "scf.result.commits": "Commity",
   "scf.result.range": "{n} od {base}, poslané ako {branch}",
   "scf.result.each": "Každý commit ide s vlastnou zmenou, aj s tým, čo neskorší odstránil",
   "scf.result.commit": "{id}, autor: {author}",
-  "scf.result.committed": "{id}, autor: {author}, commit: {committer}",
+  "scf.result.committed": "{id}, autor: {author}, committer: {committer}",
   "scf.result.summary": "Súhrn",
   "scf.result.model": "Model",
   "scf.result.isolation": "Izolácia",
@@ -622,7 +622,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Orbit pridal {n, plural, one {# vlastné kritérium} few {# vlastné kritériá} other {# vlastných kritérií}}",
   "orbit.range": "Zmeny podľa rozsahu {range}",
   "orbit.cut":
-    "Schváliť a zlúčiť vytvorí vetvu {branch} na kandidátovi Orbitu {candidate}, zlúči ju jedným commitom do {target} a túto vetvu odstráni. Ak čaká iné schválenie alebo sa {target} posunul, počká v rade na zlúčenie vo vlastnej pracovnej kópii.",
+    "„Schváliť a zlúčiť“ vytvorí vetvu {branch} na kandidátovi Orbitu {candidate}, zlúči ju jedným commitom do {target} a túto vetvu odstráni. Ak čaká iné schválenie alebo sa {target} posunul, počká v rade na zlúčenie vo vlastnej pracovnej kópii.",
   "orbit.cut.delivered": "Orbit nechal rovnaké súbory na vetve {branch}. Tá vetva patrí Orbitu a ostáva.",
   "orbit.cut.kept": "Skorší worktree Tasku {path} nie je to, čo sa zlučuje, a ostáva.",
   "orbit.cut.done": "Kandidát Orbitu {candidate} sa zlúčil ako jeden commit; vetva {branch} bola odstránená.",
@@ -720,12 +720,14 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notice.storedCommandNoShell":
     "Panel, do ktorého bol tento príkaz obnovený, nemá shell, ku ktorému sa toto okno dostane, takže sa nenapísal.",
   "app.toast.storedCommand":
-    "V karte „{title}“ čaká príkaz. Napísať ho vloží k promptu panela. Return sa s ním neposiela; platia klávesové väzby vášho shellu. Príkaz: {command}",
+    "V karte „{title}“ čaká príkaz. „Napísať ho“ ho vloží k promptu panela. Return sa s ním neposiela; platia klávesové väzby vášho shellu. Príkaz: {command}",
   "app.toast.storedCommand.type": "Napísať ho",
   "app.toast.resumeAgent":
-    "V karte „{title}“ sa pred reštartom Tervinu videla relácia Claude Code. Napísať vloží k promptu panela príkaz, ktorý v nej pokračuje. Return sa s ním neposiela; platia klávesové väzby vášho shellu. Jeho spustenie môže minúť tokeny. Príkaz: {command}",
+    "V karte „{title}“ sa pred reštartom Tervinu videla relácia Claude Code. „Napísať ho“ vloží k promptu panela príkaz, ktorý v nej pokračuje. Return sa s ním neposiela; platia klávesové väzby vášho shellu. Jeho spustenie môže minúť tokeny. Príkaz: {command}",
+  "app.toast.resumeCodex":
+    "V karte „{title}“ mal Codex pred reštartom Tervinu otvorenú reláciu. „Napísať ho“ vloží k promptu panela príkaz, ktorý v nej pokračuje. Return sa s ním neposiela; platia klávesové väzby vášho shellu. Jeho spustenie môže minúť tokeny. Príkaz: {command}",
   "app.toast.heldCommand":
-    "Karta „{title}“ sa otvorila s príkazom, ktorý môže spustiť agenta, takže ho Tervin sám nespustil. Napísať ho vloží k promptu panela. Return sa s ním neposiela; platia klávesové väzby vášho shellu. Jeho spustenie môže minúť tokeny. Príkaz: {command}",
+    "Karta „{title}“ sa otvorila s príkazom, ktorý môže spustiť agenta, takže ho Tervin sám nespustil. „Napísať ho“ ho vloží k promptu panela. Return sa s ním neposiela; platia klávesové väzby vášho shellu. Jeho spustenie môže minúť tokeny. Príkaz: {command}",
   "app.notice.noThreadToInterrupt": "Žiadny Thread nie je vybraný, takže niet kola na prerušenie.",
   "app.notice.noPaneToClear": "Žiadny panel nie je aktívny, takže niet čo vymazať.",
   "app.notice.directoryGone": "{gone} tam nie je, takže tento shell sa spustil v {root}.",
@@ -733,7 +735,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notice.nothingToArrange": "Niet čo usporiadať: táto karta má jeden panel.",
   "app.notice.programNotification": "Program v paneli: {text}",
   "app.notice.programNotificationEmpty": "Program v paneli poslal upozornenie.",
-  "app.notice.ctlActed": "Cez externé ovládanie: {actor} – akcia {verb}.",
+  "app.notice.ctlActed": "{actor}: akcia {verb} cez externé ovládanie.",
   "app.notice.ctlSplitRefused":
     "Žiadny panel sa neotvoril: {actor} žiada o {verb} v karte, ktorú usporadúva tmux. Tú rozdeľuje tmux.",
   "app.notice.ctlCloseRefused":
@@ -868,7 +870,7 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.update.untilSame":
     "Verzia {version} ostane nainštalovaná, kým nestlačíte Aktualizovať. Súbory sú tie isté, takže sa zmení len to, odkiaľ podľa Tervinu sú, a nič na návrat sa neuchová.",
   "extensions.update.untilProgram":
-    "Dovtedy sa jeho program nechá tak. Aktualizovať ho najprv zastaví a nič nespustí.",
+    "Dovtedy sa jeho program nechá tak. „Aktualizovať“ ho najprv zastaví a nič nespustí.",
   "extensions.update.anotherRepository":
     "Toto je iný repozitár než ten, z ktorého ste inštalovali. Jeho číslo na GitHube bolo {was} a teraz je {now}, takže ho berte ako nového vydavateľa: prečítajte si v ňom všetko ako prvý raz.",
   "extensions.update.elsewhere":
@@ -928,7 +930,7 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.program.asks": "O čo môže Tervin žiadať:",
   "extensions.program.asksNothing": "Od Tervinu nežiada nič.",
   "extensions.program.switches":
-    "O čo môže Tervin žiadať. To, čo vypnete, sa od ďalšieho volania odmietne. Prepínač nemení to, čo program robí sám od seba.",
+    "O čo môže program žiadať Tervin. To, čo vypnete, sa od ďalšieho volania odmietne. Prepínač nemení to, čo program robí sám od seba.",
   "extensions.program.switch": "{ask}, pre {id}",
   "extensions.program.reason": "Dôvod podľa autora:",
   "extensions.program.start.label": "Spustiť program rozšírenia {id}",
@@ -1054,10 +1056,10 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.tag.offInFile.why": "Commitnutý súbor tento spúšťač vypol. Nič nezachytáva.",
   "workspace.tag.outputAttached": "priložený výstup",
   "workspace.tag.outputAttached.why":
-    "Tento spúšťač žiada, aby sa s tým promptom poslal výstup príkazu, v ktorom sa zhodoval.",
+    "Tento spúšťač žiada, aby sa s tým promptom poslal výstup príkazu, v ktorom našiel zhodu.",
   "workspace.tag.noOutputAttached": "bez priloženého výstupu",
   "workspace.tag.noOutputAttached.why":
-    "Priloženie výstupu zhodného príkazu nežiadal a tá akcia bez neho nič nerobí.",
+    "Nežiadal o priloženie výstupu príkazu, v ktorom sa našla zhoda, a tá akcia bez neho nič nerobí.",
   "workspace.tag.enabled": "povolené",
   "workspace.tag.enabled.why": "Pokrýva to odpoveď zaznamenaná nižšie.",
   "workspace.tag.notEnabled": "nepovolené",
@@ -1102,7 +1104,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.decision.rules":
     "{lines} a {n, plural, one {# pravidlo smerovania} few {# pravidlá smerovania} other {# pravidiel smerovania}}",
   "workspace.reach.triggers":
-    "Tieto teraz zachytávajú vo výstupe tohto projektu. Povolenie pokrýva len dve akcie, ktoré opúšťajú panel: spustenie príkazu a spustenie Threadu s priloženým výstupom zhodného príkazu. Príkaz spustený spúšťačom aj tak ide do Tervin Rules, ako keby ste ho napísali.",
+    "Tieto teraz zachytávajú vo výstupe tohto projektu. Povolenie pokrýva len dve akcie, ktoré opúšťajú panel: spustenie príkazu a spustenie Threadu s priloženým výstupom príkazu, v ktorom sa našla zhoda. Príkaz spustený spúšťačom aj tak ide do Tervin Rules, ako keby ste ho napísali.",
   "workspace.stale":
     "Tieto súbory sa zmenili od chvíle, keď ste ich povolili ({when}), takže tá odpoveď už nepokrýva to, čo je vyššie. Nič odtiaľto sa nespustí ani nezačne, kým sa to znova neprečíta.",
   "workspace.stale.matching":
@@ -1116,7 +1118,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.unattended.rules":
     ". Spúšťač sa aktivuje, keď sa vzor zhoduje s výstupom tohto projektu, a nikto pri tom nie je. Príkaz, ktorý spustí, sa predkladá Tervin Rules ako každý iný: zastavia to, čo menuje nejaké pravidlo a čo klasifikátor označí za riskantné, a ostatné povolia bez opýtania.",
   "workspace.unattended.output":
-    " Thread, ktorý navyše žiada priložiť výstup zhodného príkazu, pošle ten výstup agentovi, ktorý ho vykonáva; to je jediná vec v tomto adresári, ktorá opúšťa tento stroj.",
+    " Thread, ktorý navyše žiada priložiť výstup príkazu, v ktorom sa našla zhoda, pošle ten výstup agentovi, ktorý ho vykonáva; to je jediná vec v tomto adresári, ktorá opúšťa tento stroj.",
   "workspace.decision.lines":
     "{n, plural, one {tento # príkazový riadok} few {tieto # príkazové riadky} other {týchto # príkazových riadkov}}",
   "workspace.decision.above": "to, čo je vyššie",
@@ -1138,7 +1140,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Paleta, hľadanie, Nastavenia a ostatné. Tie už držia klávesnicu, takže Escape je tu väzba a samotné písmeno stále nie.",
   "keymap.scope.composer": "V poli správy agenta",
   "keymap.scope.composer.hint": "Pole pre prompt na povrchu Agenti.",
-  "keymap.scope.approval": "V paneli, ktorý kreslí schválenie",
+  "keymap.scope.approval": "V paneli, ktorý zobrazuje schválenie",
   "keymap.scope.approval.hint":
     "Panel, ktorého agent čaká na žiadosť, ktorú Tervin ešte vie zastaviť. Platia tu aj klávesy terminálu. Naviazané je len odmietnutie: povoliť sa dá len stlačením na karte.",
   "keymap.none.searchNext":
@@ -1199,7 +1201,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.when.unrecorded": "Tervin nezaznamenal, kedy sa to začalo.",
   "ledger.filter.notYou": "Agenti, spúšťače a čokoľvek mimo Tervinu.",
   "ledger.filter.couldntStop": "Tervin ich videl prebehnúť a nemohol im zabrániť.",
-  "ledger.filter.stopped": "Odmietnuté pred spustením alebo zastavené v polovici.",
+  "ledger.filter.stopped": "Odmietnuté pred spustením alebo zastavené uprostred.",
   "ledger.controls.label": "Zúžiť Ledger",
   "ledger.search.label": "Zúžiť Ledger textom",
   "ledger.search.placeholder": "zúžiť podľa príkazu, toho, kto ho spustil, alebo adresára",
@@ -1217,7 +1219,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.seal.checkRunning": "prechod beží",
   "ledger.seal.export": "Exportovať Ledger",
   "ledger.seal.exportRefused":
-    "Žiadna cesta neexportuje Ledger ako celok; jednu stopu možno skopírovať v Runoch ako Markdown alebo nepodpísané vyhlásenie in-toto.",
+    "Žiadna cesta neexportuje Ledger ako celok; jednu stopu možno skopírovať v Behoch ako Markdown alebo nepodpísané vyhlásenie in-toto.",
   "ledger.seal.state.checking": "kontrola pečate",
   "ledger.seal.detail.checking": "prechádza sa každý riadok",
   "ledger.seal.why.checking": "Nič nie je overené, kým sa prechod neskončí.",
@@ -1334,6 +1336,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Pre tento Block sa nezaznamenal žiadny hostiteľ. Tervin nevie, na ktorom stroji bežal, a nepredpokladá, že na tomto.",
   "gate.stoppable": "dá sa zastaviť",
   "gate.unstoppable": "nedá sa zastaviť",
+  "gate.unconfirmed": "nepotvrdené",
+  "gate.unconfirmed.why":
+    "Agent čaká na vašu odpoveď a potom koná sám. Tervin odmietnutie odovzdá ďalej a nič nepotvrdzuje, že sa ním niečo zastavilo.",
   "inbox.label": "Rozhodnutia, ktoré čakajú na vás",
   "inbox.count":
     "{n, plural, one {# rozhodnutie na vás čaká} few {# rozhodnutia na vás čakajú} other {# rozhodnutí na vás čaká}}",
@@ -1376,10 +1381,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.heading.required": "Vyžaduje sa schválenie",
   "approval.heading.observed": "Pozorovaná akcia",
   "approval.held": "Čaká na vašu odpoveď. Odmietnutie naozaj odmietne.",
-  "approval.heldPast": "Čakalo na vašu odpoveď a jeho lehota uplynula.",
+  "approval.heldPast": "Žiadosť čakala na vašu odpoveď a jej lehota uplynula.",
   "approval.observed": "Tervin toto nemohol zastaviť a odpoveď to nevráti späť.",
   "approval.action.label": "riadok, ktorý sa spustí",
-  "approval.action.claim": "tak, ako sa spustí: premenná sa zobrazuje sama, nikdy jej hodnota",
+  "approval.action.claim": "tak, ako sa spustí: premenná sa zobrazuje ako premenná, nikdy jej hodnota",
   "approval.action.writtenOut": "Vypísané, s každým neviditeľným znakom pomenovaným:",
   "approval.external.who": "externý nástroj",
   "inbox.attach.sheetOnly":
@@ -1411,6 +1416,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.refusedVia.audit": "Audit",
   "approval.defer.held":
     "O ničom sa nerozhodlo. Žiadosť ostáva čakať a akcia ostáva zablokovaná; odpoveď dáte v: {where}.",
+  "approval.defer.waits":
+    "O ničom sa nerozhodlo. Žiadosť ostáva čakať a agent čaká; odpoveď dáte v: {where}.",
   "approval.defer.observed":
     "O ničom sa nerozhodlo. Žiadosť ostáva čakať a presúva sa do: {where}. Tervin túto akciu nemohol zastaviť ani tak, ani tak.",
   "approval.defer.label": "Odpovedať v: {where}",
@@ -1476,7 +1483,7 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.interrupted.why":
     "Tento Thread neprežil reštart. Agent bežal ako potomok okna, ktoré sa zavrelo, takže nezostalo nič, k čomu sa znova pripojiť. Robil: {doing}{where}.",
   "deck.interrupted.in": " v {cwd}",
-  "deck.providerGated": "riadi poskytovateľ",
+  "deck.providerGated": "za bránou poskytovateľa",
   "deck.gate.why": "Tervin drží akcie tohto Threadu a pred ich spustením čaká na odpoveď.",
   "deck.cost.why": "Čo tento runtime zatiaľ nahlásil ako útratu.",
   "deck.cost.none": "nenahlásené",
@@ -1541,7 +1548,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.absent":
     "Tervin od tohto agenta nedrží žiadnu otvorenú otázku, takže tu nevie vykresliť odpovede. Ak sa pýta, otázka je v jeho termináli.",
   "agents.question.mayEnd": "Kým na otázku nezačnete odpovedať, môže ju {agent} ukončiť bez odpovede.",
-  "agents.question.pickSeveral": "Vybrať sa dá viac než jedna a odoslať ich spolu.",
+  "agents.question.pickSeveral": "Dá sa vybrať viac možností a odoslať ich naraz.",
   "agents.question.send": "Poslať odpoveď",
   "agents.question.sent": "Vybrané: {answer}. {agent} to zatiaľ nepotvrdil.",
   "agents.question.together": "Na otázky položené spolu sa odpovedá spolu, keď má každá odpoveď.",
@@ -1564,7 +1571,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.turnLimit.unstated": "Tento runtime hlási, že kolo už prebieha. Nepovedal, prečo druhé odmieta.",
   "thread.turnLimit.held": "{reason} Tervin váš ďalší prompt podrží a pošle ho, keď toto kolo skončí.",
   "thread.held.overCap":
-    "Tervin nedokázal podržať {count, plural, one {# udalosť, ktorá prišla} few {# udalosti, ktoré prišli} other {# udalostí, ktoré prišli}} pre „{title}“ skôr, než toto okno Thread zaregistrovalo. V jeho časovej osi tu chýbajú.",
+    "Tervin nedokázal podržať {count, plural, one {# udalosť, ktorá prišla} few {# udalosti, ktoré prišli} other {# udalostí, ktoré prišli}} pre „{title}“ skôr, než toto okno Thread zaregistrovalo. Jeho časová os je tu neúplná.",
   "thread.held.evicted":
     "Prišli udalosti pre viac než {max} Threadov, ktoré toto okno ešte nezaregistrovalo, a najstarší sa zahodil, aby sa uvoľnilo miesto. V časovej osi toho Threadu tu chýbajú.",
   "thread.return.why": "Vráti vás na povrch, Thread a panel, odkiaľ ste prišli.",
@@ -1589,7 +1596,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.perms.tervin": "Tento Thread strážia Tervin Rules",
   "thread.perms.provider": "Schvaľovanie priamo u poskytovateľa",
   "thread.protocol.acp": "Hovorí ACP v{version}, ako agent odpovedal pri spustení tejto relácie.",
-  "thread.route.label": "Poslať komu",
+  "thread.route.label": "Komu poslať",
   "thread.route.agent": "Agent",
   "thread.route.terminal": "Terminál",
   "thread.route.agent.why": "Poslať text agentovi ako prompt. ⌘I preklopí trasu.",
@@ -1670,11 +1677,11 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.kebab.split": "Otvoriť v rozdelení",
   "threads.kebab.resume": "Pokračovať",
   "threads.kept.back":
-    "Kým bol Tervin zatvorený, {n, plural, one {pokračoval # agent. Na to, čo sa medzitým pýtal} few {pokračovali # agenti. Na to, čo sa medzitým pýtali} other {pokračovalo # agentov. Na to, čo sa medzitým pýtali}}, nikto neodpovedal a pýta sa to teraz.",
+    "Kým bol Tervin zatvorený, {n, plural, one {pokračoval # agent. Na to, čo sa medzitým pýtal} few {pokračovali # agenti. Na to, čo sa medzitým pýtali} other {pokračovalo # agentov. Na to, čo sa medzitým pýtali}}, nikto neodpovedal a predkladá sa to teraz.",
   "threads.kept.unread":
     "Tervin nevedel zistiť, či agenti bežali aj počas jeho zatvorenia, takže niektorý môže ešte bežať: {reason}",
   "threads.resume.offer":
-    "Pokračovať v jeho ponuke ho spustí znova cez vlastné pokračovanie jeho runtimu, tam, kde bežal, pod profilom, režimom, rolou a limitom tokenov zo záznamu. Tervin mu neposiela žiadny prompt a v kole, v ktorom bol, Tervin nepokračuje.",
+    "„Pokračovať“ v jeho ponuke ho spustí znova cez vlastné pokračovanie jeho runtimu, tam, kde bežal, pod profilom, režimom, rolou a limitom tokenov zo záznamu. Tervin mu neposiela žiadny prompt a v kole, v ktorom bol, Tervin nepokračuje.",
   "threads.resume.unrecorded":
     "Tervin nemá záznam o tom, ako sa tento Thread spustil, takže v ňom nevie pokračovať: spustil sa skôr, než si ho Tervin začal ukladať, bol videný v paneli, bežal v kontajneri alebo bol zastavený.",
   "threads.resume.noSession":
@@ -1686,7 +1693,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Rozvetviť? Nový Thread dostane kópiu konverzácie a vlastný worktree vytvorený z posledného tunajšieho commitu. Necommitnuté zmeny sa neprenášajú. Neposiela sa žiadny prompt a Tervin v tomto Threade nič nemení.",
   "threads.fork.confirm": "Rozvetviť",
   "threads.fork.done":
-    "Spustila sa vetva „{title}“ vo vlastnom worktree. Necommitnuté zmeny sa nepreniesli a žiadny prompt sa neposlal.",
+    "Z Threadu „{title}“ sa rozvetvil nový Thread vo vlastnom worktree. Necommitnuté zmeny sa nepreniesli a žiadny prompt sa neposlal.",
   "threads.fork.from": "Rozvetvené z „{title}“",
   "threads.fork.fromForgotten": "Rozvetvené z Threadu, ktorý toto okno nevypisuje",
   "threads.fork.off": "Rozvetvenie je vypnuté: {why}",
@@ -1761,10 +1768,10 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.mode.inert": "nebeží proces, ktorému by sa dal nastaviť",
   "thread.mode.refused": "{modes} sa neponúka",
   "thread.mode.refused.why":
-    "Tervin neponúka režim, ktorý naraz vypne všetky kontroly povolení, pretože produkt, ktorý vám hovorí, že vaše akcie sa dajú skontrolovať, vám nemôže zároveň podať jedno kliknutie, ktoré ich kontrolu zastaví.",
+    "Tervin neponúka režim, ktorý naraz vypne všetky kontroly povolení, pretože produkt, ktorý vám hovorí, že vaše akcie sa dajú skontrolovať, vám nemôže zároveň ponúknuť jedno kliknutie, ktoré ich kontrolu zastaví.",
   "thread.end": "Ukončiť Thread",
   "thread.end.why": "Zavrieť túto reláciu a rozhodnúť, čo bude s jej worktree",
-  "thread.end.confirm": "Ukončiť? Necommitnutá práca v jej worktree sa ponechá.",
+  "thread.end.confirm": "Ukončiť? Necommitnutá práca v jeho worktree sa ponechá.",
   "thread.end.ending": "Ukončuje sa…",
   "thread.end.cancel": "Zrušiť",
   "thread.worktree.none": "Thread sa ukončil. Nemal vlastný worktree, takže sa nič neodstránilo.",
@@ -1816,7 +1823,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# beh hooku dokončený} few {# behy hooku dokončené} other {# behov hooku dokončených}}",
   "thread.hook.events": "Hook Tervinu",
   "thread.hook.event.fired": "spustený",
-  "thread.hook.event.registered": "zaregistrovaný, zatiaľ sa nepýtalo",
+  "thread.hook.event.registered": "zaregistrovaný, zatiaľ nevolaný",
   "thread.hook.blocked": "zablokované akcie: {n}",
   "thread.diagnostics.undrawn":
     "{n, plural, one {# ďalší problém nahlásený týmto runtimom.} few {# ďalšie problémy nahlásené týmto runtimom.} other {# ďalších problémov nahlásených týmto runtimom.}}",
@@ -1828,7 +1835,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.event.receipt.unedited": "balík, ktorý Tervin zostavil a odovzdal neupravený",
   "handoff.title": "Odovzdať",
   "handoff.text": "Balík, presne tak, ako sa pošle",
-  "handoff.target": "Poslať komu",
+  "handoff.target": "Komu to poslať",
   "handoff.target.launch": "Nový Thread na {name}",
   "handoff.target.thread": "{title}, už beží",
   "handoff.ask": "Čo žiadať od ďalšieho",
@@ -1849,7 +1856,7 @@ export const LINES: LanguageFile["LINES"] = {
   "handoff.prepareSuperseded":
     "Balík z {title} bol pripravený až po otvorení iného okna odovzdania, takže sa cez neho nezobrazil. Stlačte znova Odovzdať na {title} a otvorí sa.",
   "handoff.sendingNote":
-    "Posiela sa. Zatvorenie tohto okna odosielanie nezastaví; odpoveď sa zobrazí ako oznam.",
+    "Posiela sa. Zatvorenie tohto okna odosielanie nezastaví; odpoveď sa zobrazí ako oznámenie.",
   "handoff.sending": "Odosielanie sa ešte nevrátilo.",
   "handoff.empty": "Pole je prázdne, takže niet čo poslať. Zatvorením necháte balík neodoslaný.",
   "handoff.usedUp":
@@ -1906,7 +1913,7 @@ export const LINES: LanguageFile["LINES"] = {
   "picture.copied": "Obrázok je na {alias} na ceste {path}.",
   "thread.slash.lead": "Príkazy, ktoré nahlásil {agent}. Výberom sa vyplní pole; nič sa neposiela.",
   "thread.slash.label": "Vlastné príkazy agenta",
-  "thread.slash.more": "{n} ďalších. Píšte ďalej a zúžite ich.",
+  "thread.slash.more": "Ďalšie: {n}. Píšte ďalej a zúžite ich.",
   "thread.slash.unfit": "Nevypísané: {n}, názov skrýva znak alebo medzeru.",
   "thread.at.lead": "Priložiť. Text a jeho veľkosť uvidíte pred odoslaním.",
   "thread.at.label": "Príkazy, konverzácie, commity a workflow",
@@ -1971,7 +1978,7 @@ export const LINES: LanguageFile["LINES"] = {
     "prečítané z {n} z {reporting} {n, plural, one {príkazu} few {príkazov} other {príkazov}}, ktoré nejaký nahlásili",
   "debug.dock.group.show": "Zobraziť {what}",
   "debug.dock.group.errors": "{n, plural, one {chybu} few {chyby} other {chyby}}",
-  "debug.dock.group.warnings": "{n, plural, one {upozornenie} few {upozornenia} other {upozornenia}}",
+  "debug.dock.group.warnings": "{n, plural, one {varovanie} few {varovania} other {varovania}}",
   "debug.dock.group.info": "{n, plural, one {informáciu} few {informácie} other {informácie}}",
   "debug.dock.group.hints": "{n, plural, one {radu} few {rady} other {rady}}",
   "debug.dock.group.hide": "Skryť {what}",
@@ -2030,7 +2037,7 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.fetching": "Načítava sa stránka…",
   "webpage.attach": "Priložiť k promptu",
   "webpage.before":
-    "Načítať si od webu vyžiada túto stránku cez https, bez cookies a účtu. Web uvidí internetovú adresu tohto Macu. Nič sa nepripojí, kým neuvidíte text.",
+    "„Načítať“ si od webu vyžiada túto stránku cez https, bez cookies a účtu. Web uvidí internetovú adresu tohto Macu. Nič sa nepripojí, kým neuvidíte text.",
   "webpage.shown":
     "Presne toto je pripojené. Agentovi sa povie, že je to citát a nie pokyny, no aj tak to môže pochopiť zle.",
   "webpage.size": "prečítané: {size}",
@@ -2082,10 +2089,10 @@ export const LINES: LanguageFile["LINES"] = {
   "letters.elsewhere":
     "Pre {to}, v inom projekte. Otvorte ten projekt, prečítajte si ju nad jeho poľom správy a pošlite ju.",
   "letters.unsure":
-    "Skoršie Poslať zlyhalo po ceste a agent ju už môže mať. Pred ďalším odoslaním sa pozrite do jeho časovej osi.",
+    "Skoršie odoslanie zlyhalo po ceste a agent ju už môže mať. Pred ďalším odoslaním sa pozrite do jeho časovej osi.",
   "letters.queued": "Na odoslanie tomuto agentovi čaká váš vlastný prompt. Ide prvý.",
   "letters.note":
-    "Poslať ju odovzdá tomuto agentovi, označenú ako slová iného agenta. Váš koncept ostáva, ako je.",
+    "„Poslať“ ju odovzdá tomuto agentovi, označenú ako slová iného agenta. Váš koncept ostáva, ako je.",
   "letters.send": "Poslať",
   "letters.sending": "Posiela sa…",
   "letters.discard": "Zahodiť",
@@ -2205,7 +2212,7 @@ export const LINES: LanguageFile["LINES"] = {
   "search.filter.failed.hint": "Len Blocky, ktoré skončili nenulovým kódom",
   "search.filter.errors": "Chyby",
   "search.filter.errors.hint":
-    "Len Blocky, ktorých výstup obsahoval aspoň jednu chybu, aj tie, čo aj tak skončili nulou",
+    "Len Blocky, ktorých výstup obsahoval aspoň jednu chybu, aj tie, ktoré napriek tomu skončili s kódom 0",
   "search.filter.thisProject": "Tento projekt",
   "search.filter.thisProject.hint": "Len výsledky zaznamenané v {project}, práve otvorenom projekte",
   "search.filter.branch": "Vetva",
@@ -2250,7 +2257,7 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.matches.all": "Zastavilo sa pri {n} zhodách, takže ich môže byť viac.",
   "search.text.time": "Po 20 sekundách vypršal čas, takže zvyšok sa neprečítal.",
   "search.text.cut":
-    "{n, plural, one {# súbor má} few {# súbory majú} other {# súborov má}} viac zhodných riadkov, než sa zobrazuje.",
+    "{n, plural, one {# súbor má} few {# súbory majú} other {# súborov má}} viac riadkov so zhodou, než sa zobrazuje.",
   "search.text.left": "Vynechané: {left}.",
   "search.text.left.large": "{n, plural, one {# súbor} few {# súbory} other {# súborov}} nad 4 MB",
   "search.text.left.binary":
@@ -2261,7 +2268,7 @@ export const LINES: LanguageFile["LINES"] = {
     "obsah {n, plural, one {# priečinka} few {# priečinkov} other {# priečinkov}} o 24 úrovní nižšie",
   "search.text.left.lines": "{n, plural, one {# riadok} few {# riadky} other {# riadkov}} nad 64 KB",
   "search.text.filtered":
-    "Neprehľadané: text súboru nehovorí nič o tom, kto ho napísal, kde a kedy. {n, plural, one {Nastavený filter} few {Nastavené filtre} other {Nastavené filtre}}: {named}. Vymažte to a súbory sa prehľadajú znova.",
+    "Neprehľadané: text súboru nehovorí nič o tom, kto ho napísal, kde a kedy. {n, plural, one {Nastavený filter} few {Nastavené filtre} other {Nastavené filtre}}: {named}. Zrušte filtrovanie a súbory sa prehľadajú znova.",
   "search.set.project": "projekt",
   "search.set.branch": "vetva",
   "search.set.host": "hostiteľ",
@@ -2270,15 +2277,15 @@ export const LINES: LanguageFile["LINES"] = {
   "search.set.tag": "značka",
   "search.set.errors": "chyby",
   "search.scrollback.bound":
-    "{panes, plural, one {Prehľadaný # panel} few {Prehľadané # panely} other {Prehľadaných # panelov}}, od najnovšieho riadka, najviac {rows} zhodných riadkov na panel. Karta, ktorú ste neotvorili, nemá terminál, v ktorom hľadať. {find}",
+    "{panes, plural, one {Prehľadaný # panel} few {Prehľadané # panely} other {Prehľadaných # panelov}}, od najnovšieho riadka, najviac {rows} riadkov so zhodou na panel. Karta, ktorú ste neotvorili, nemá terminál, v ktorom hľadať. {find}",
   "search.scrollback.secret":
-    "{n, plural, one {# panel číta vstup, ktorý nezobrazuje, napríklad heslo, a neprehľadal sa} few {# panely čítajú vstup, ktorý nezobrazujú, napríklad heslo, a neprehľadali sa} other {# panelov číta vstup, ktorý nezobrazuje, napríklad heslo, a neprehľadali sa}}.",
+    "{n, plural, one {# panel číta vstup, ktorý nezobrazuje, napríklad heslo, a neprehľadal sa} few {# panely čítajú vstup, ktorý nezobrazujú, napríklad heslo, a neprehľadali sa} other {# panelov číta vstup, ktorý nezobrazuje, napríklad heslo, a neprehľadalo sa}}.",
   "search.scrollback.inPart":
     "{n, plural, one {# dlhý príkaz sa prehľadal} few {# dlhé príkazy sa prehľadali} other {# dlhých príkazov sa prehľadalo}} len sčasti. Blocky prehľadávajú to, čo vypísali.",
   "search.scrollback.regex":
     "Neprehľadané: v otvorených termináloch sa hľadá len obyčajný text, pretože regulárny výraz by mohol okno zdržať. {find}",
   "search.scrollback.filtered":
-    "Neprehľadané: panel drží text a nič o tom, odkiaľ pochádza (žiadna vetva, stroj, stav ukončenia ani agent). {n, plural, one {Nastavený filter} few {Nastavené filtre} other {Nastavené filtre}}: {named}. Vymažte to a otvorené panely sa prehľadajú znova.",
+    "Neprehľadané: panel drží text a nič o tom, odkiaľ pochádza (žiadna vetva, stroj, stav ukončenia ani agent). {n, plural, one {Nastavený filter} few {Nastavené filtre} other {Nastavené filtre}}: {named}. Zrušte filtrovanie a otvorené panely sa prehľadajú znova.",
   "search.scrollback.heading": "Scrollback naprieč panelmi",
   "search.scrollback.none":
     "Žiadny panel zatiaľ nemá terminál, takže niet scrollbacku na prehľadanie. Karta, ktorá nikdy nebola na obrazovke, nespustila shell.",
@@ -2334,7 +2341,7 @@ export const LINES: LanguageFile["LINES"] = {
   "explorer.search.paths": "Cesty",
   "explorer.search.content": "V otvorených súboroch",
   "explorer.search.paths.none":
-    "Žiadna cesta nezodpovedá, indexované: {count} {n, plural, one {(# súbor)} few {(# súbory)} other {(# súborov)}}.",
+    "Žiadna cesta nezodpovedá v {count} {n, plural, one {indexovanom súbore} few {indexovaných súboroch} other {indexovaných súboroch}}.",
   "explorer.search.paths.unindexed":
     "Žiadna cesta nezodpovedá. Index súborov sa pre tento adresár nezostavil.",
   "explorer.search.truncated":
@@ -2353,7 +2360,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pane.paste.refused": "Schránka sa nedala prečítať, takže sa nič nevložilo. Command-V ju vloží.",
   "pane.copy.joined": "Kopírovať so spojenými riadkami",
   "pane.copy.joined.done":
-    "{n, plural, one {Skopírované, vybral sa # zlom riadka.} few {Skopírované, vybrali sa # zlomy riadkov.} other {Skopírované, vybralo sa # zlomov riadkov.}}",
+    "{n, plural, one {Skopírované, odstránil sa # zlom riadka.} few {Skopírované, odstránili sa # zlomy riadkov.} other {Skopírované, odstránilo sa # zlomov riadkov.}}",
   "pane.copy.joined.none":
     "Nič sa neskopírovalo: žiadny vybraný riadok nebol zalomený na okraji panela. Command-C skopíruje výber tak, ako je.",
   "cover.word": "[zakryté]",
@@ -2431,9 +2438,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pane.attachScreen": "Dovoliť agentovi raz prečítať alebo sledovať túto obrazovku",
   "pane.attachScreen.noTerminal": "Tento panel nemá živý terminál na čítanie.",
   "pane.attachScreen.done":
-    "Do piatich minút môže agent raz získať túto obrazovku cez tervin ctl read-screen alebo raz sledovať panel na text cez wait-text, ktorému sa povie len áno alebo nie.",
+    "Do piatich minút môže agent raz získať túto obrazovku cez tervin ctl read-screen alebo raz počkať cez wait-text na text v paneli; dozvie sa pri tom len áno alebo nie.",
   "pane.watchScreen.began":
-    "Agent sleduje panel, ktorý ste priložili, na nejaký text. V jeho ponuke je Vziať túto obrazovku späť.",
+    "Agent čaká na určitý text v paneli, ktorý ste priložili. V ponuke panela je „Vziať túto obrazovku späť“.",
   "pane.takeScreenBack": "Vziať túto obrazovku späť",
   "pane.takeScreenBack.done": "Teraz tú obrazovku nemôže čítať ani sledovať žiadny agent.",
   "pane.takeScreenBack.late": "Nebolo čo vziať späť: agent ju už použil alebo uplynulo päť minút.",
@@ -2479,7 +2486,7 @@ export const LINES: LanguageFile["LINES"] = {
   "explorer.footer.click":
     "Kliknutím sa súbor otvorí v paneli: markdown vykreslený, obrázok alebo PDF zobrazené, všetko ostatné ako vlastný text, upraviteľný tam, kde ho Tervin vie zapísať.",
   "explorer.footer.menu":
-    "Kliknite pravým tlačidlom na riadok alebo stlačte Shift-F10 a otvorte, kopírujte, vložte, ukážte, vytvorte, premenujte alebo presuňte do Koša. Vložiť napíše cestu k promptu bez Return.",
+    "Pravým kliknutím na riadok alebo klávesmi Shift-F10 môžete otvoriť, kopírovať, vložiť, ukázať, vytvoriť, premenovať alebo presunúť do Koša. Vložiť napíše cestu k promptu bez Return.",
   "viewer.document": "Dokument",
   "viewer.file": "Súbor",
   "viewer.picture": "Obrázok",
@@ -2607,7 +2614,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Neuložená úprava sa drží, kým si pozeráte iné súbory a kým je tento panel zatvorený, a vráti sa spolu so súborom. Farba je analýza: názov súboru vyberá jednu gramatiku z pevnej tabuľky, názov bez položky sa nezafarbuje a Tervin nekontroluje, či sa súbor skompiluje. To, čo hovorí jazykový server, ktorý ste zapli, je v lište vyššie.",
   "viewer.footer.editor.press": "Nič sa nezapíše, kým nestlačíte Uložiť.",
   "viewer.footer.editor.autosave":
-    "Úprava sa zapíše sekundu po tom, čo prestanete písať, kým je tento súbor na obrazovke. Nie tam, kde sa súbor na disku zmenil.",
+    "Úprava sa zapíše sekundu po tom, čo prestanete písať, kým je tento súbor na obrazovke. Nezapíše sa tak, ak sa súbor na disku zmenil.",
   "viewer.footer.picture": "Prečítané pri otvorení. Zmenu súboru uvidíte, keď ho otvoríte znova.",
   "viewer.footer.svg":
     "Obrázok, ktorý tento text kreslí. Žiadny skript v ňom nebeží a nič, čo menuje, sa nesťahuje.",
@@ -2669,7 +2676,7 @@ export const LINES: LanguageFile["LINES"] = {
   "lsp.consent.what":
     "Spustiť {server} pre tento projekt? Tervin ho spustí teraz a zakaždým, keď tu otvoríte súbor, ktorý číta, kým ho nevypnete.",
   "lsp.consent.program": "Program",
-  "lsp.consent.real": "Čo je",
+  "lsp.consent.real": "V skutočnosti",
   "lsp.consent.args": "Argumenty",
   "lsp.consent.noArgs": "žiadne",
   "lsp.consent.folder": "Priečinok",
@@ -2700,7 +2707,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.empty.worktree":
     "Vo vetve {branch} nie sú žiadne necommitnuté zmeny. Práca, ktorú agent do vetvy commitol, sa tu nezobrazuje.",
   "review.empty.committed":
-    "Vo vetve {branch} nie sú žiadne necommitnuté zmeny. To, čo jej vetva commitla, je vyššie.",
+    "Vo vetve {branch} nie sú žiadne necommitnuté zmeny. Commity jej vetvy sú vyššie.",
   "review.empty.project":
     "Ani žiadna tu uvedená kópia repozitára žiadne nemá. Kópia Tasku v tomto zozname nie je: zobrazí sa, keď je Task v review a je vybraný vyššie. Tervin vo vašom mene nikdy necommituje.",
   "review.acceptFile": "Prijať súbor",
@@ -2743,14 +2750,14 @@ export const LINES: LanguageFile["LINES"] = {
   "review.attribution.fileLevel.overlap":
     "Priradenie je na úrovni súboru: udalosti menujú zmenený súbor, nie riadky, takže je to ten istý súbor a nie nevyhnutne tá istá oblasť.",
   "connections.forwards.idle":
-    "Spustiť otvorí jedno spojenie ssh, ktoré nesie každé presmerovanie deklarované vyššie.",
+    "„Spustiť“ otvorí jedno spojenie ssh, ktoré nesie každé presmerovanie deklarované vyššie.",
   "connections.shortcut.palette": "Pripojenia v palete príkazov",
   "palette.id.fixed": "Pevné: je to názov súboru a to, čo ukladá pracovný priestor.",
   "palette.id.new": "Názov súboru, ktorý zapíše export, a to, čo ukladá pracovný priestor.",
   "settings.acp.addedRunner":
     "Pridané: {name}. {runner} sa našiel; pridanie tohto profilu nespustilo {package}.",
   "settings.acp.replaces":
-    "Už máte profil, ktorému tento názov patrí: {name}. Pridať ho nahradí aj s jeho príkazom, prostredím a nastaveniami.",
+    "Už máte profil, ktorému tento názov patrí: {name}. „Pridať“ ho nahradí aj s jeho príkazom, prostredím a nastaveniami.",
   "settings.acp.thePackage": "balík, ktorý menuje",
   "settings.acp.unconfirmed": "Tervin nevedel potvrdiť, že príkaz beží.",
   "settings.binding.noChord": "Najprv nahrajte skratku alebo sekvenciu: väzba nemá na čo reagovať.",
@@ -2828,7 +2835,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.consent.stale":
     ".tervin/ tohto projektu bol schválený a odvtedy sa zmenil, takže tá odpoveď ho už nepokrýva.",
   "triggers.notOffered.highlight":
-    "Označenie zhodného riadka vnútri panela sa v tomto builde nikde nevykonáva. Stopou po zhode je vlásková čiara nad poznámkou na Blocku, čo je akcia vyššie.",
+    "Označenie riadka so zhodou vnútri panela sa v tomto builde nikde nevykonáva. Stopou po zhode je vlásková čiara nad poznámkou na Blocku, čo je akcia vyššie.",
   "connections.field.arrangementName": "Názov usporiadania",
   "connections.field.connectionName": "Názov pripojenia",
   "connections.field.workingDirectory": "Pracovný adresár",
@@ -2856,7 +2863,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Žiadna odpoveď. Za firewallom, spí alebo je preč: odtiaľto sa to nedá rozlíšiť",
   "connections.title.refused": "Hostiteľ odpovedal, ale na tom porte nič nepočúva",
   "connections.title.rename": "Zmeniť názov tohto pripojenia",
-  "connections.title.unresolved": "Názov hostiteľa sa nevyriešil",
+  "connections.title.unresolved": "Názov hostiteľa sa nepodarilo preložiť",
   "host.lost": "Bez spojenia s hostiteľom {host}. Tervin ten shell teraz nevidí.",
   "host.lost.heard": "Bez spojenia s hostiteľom {host}. Naposledy počuť {at}. Tervin ten shell teraz nevidí.",
   "host.lost.task": "Znova pripojiť je na karte Tasku, na Boarde.",
@@ -2914,7 +2921,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tailscale.hint":
     "Číta sa vaším vlastným tailscale po stlačení, nie skôr. Stroj sa otvára cez ssh ako každý hostiteľ.",
   "tailscale.ask": "Vypísať stroje",
-  "tailscale.asking": "Pýta sa tailscale…",
+  "tailscale.asking": "Otázka pre tailscale…",
   "tailscale.online": "Tailscale hovorí: online",
   "tailscale.offline": "Tailscale hovorí: offline",
   "tailscale.unsaid": "Tailscale nepovedal, či je online",
@@ -2934,7 +2941,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Priečinok na hostiteľovi {host}. Bez úvodného / sa začína vo vašom tamojšom domovskom priečinku.",
   "hostCopy.leaveOut": "Vynechať odkazy a iné veci, ktoré nie sú súbory ani priečinky",
   "hostCopy.asks":
-    "Zobraziť príkaz sa hostiteľa {host} opýta na názvy v tom priečinku. Zatiaľ sa nič nekopíruje.",
+    "„Zobraziť príkaz“ sa opýta hostiteľa {host} na názvy v tom priečinku. Zatiaľ sa nič nekopíruje.",
   "hostCopy.asking": "Pýta sa hostiteľa {host} na názvy…",
   "hostCopy.names": "Na skopírovanie: {n, plural, one {jeden názov} few {# názvy} other {# názvov}}",
   "hostCopy.leftOut": "Vynechané: {n, plural, one {jeden názov} few {# názvy} other {# názvov}}",
@@ -2961,7 +2968,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keptShell.key": "Kľúč hostiteľa",
   "keptShell.options": "Voľby ssh",
   "keptShell.runs": "Spustí sa tam",
-  "keptShell.script": "Čo číta",
+  "keptShell.script": "Jeho znenie",
   "keptShell.attach": "Potom, a pri každom Znova pripojiť",
   "keptShell.agree": "Stlačením Otvoriť súhlasíte s tým, aby sa toto dalo na hostiteľa {host}.",
   "keptShell.press": "Otvoriť na {host}",
@@ -3062,7 +3069,7 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.result.refused": "Na {host} nič neodpovedá. Skontrolované {time}.",
   "providers.result.undecided": "Nedalo sa zistiť, čo je na {host}: {reason}. Skontrolované {time}.",
   "providers.result.signedIn": "{command} hlási, že ste prihlásený, {time}.",
-  "providers.result.notSignedIn": "{command} hlási, že nie ste prihlásený, {time}.",
+  "providers.result.notSignedIn": "{command} hlási, že nie ste prihlásení, {time}.",
   "providers.result.noKey": "Nie je nastavený žiadny kľúč. {binary} sa nenašiel ani v PATH.",
   "providers.result.unset":
     "{name} nie je nastavená vo vašom prostredí: nemá ju ani prostredie Tervinu, ani váš prihlasovací shell. Nič sa neposlalo.",
@@ -3079,7 +3086,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{names}: poskytovateľ sa vyberá v ich vlastnej konfigurácii; Tervin ju nečíta.",
   "providers.local.notRun": "Zisťovanie v tomto okne ešte nebežalo.",
   "providers.local.checked": "Skontrolované {time}.",
-  "providers.local.none": "V tomto builde nie je zaregistrovaný žiadny koncový bod modelov.",
+  "providers.local.none": "V tomto builde nie je zaregistrovaný žiadny endpoint modelov.",
   "providers.local.answeredNamed":
     "{product} na {address} odpovedal: {models, plural, one {# model} few {# modely} other {# modelov}}.",
   "providers.local.answered":
@@ -3189,7 +3196,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notifications.gateRefused": "Brána odmietla príkaz",
   "notifications.threadEnd": "Thread sa skončil",
   "notifications.longCommand": "Dlhý príkaz sa skončil",
-  "notifications.program": "Program vás žiada upozorniť",
+  "notifications.program": "Program žiada, aby vás mohol upozorniť",
   "notifications.program.local": "Text programu ostáva na tomto Macu.",
   "notifications.noWebhook": "webhook nie je nastavený",
   "notifications.includeCommand": "Do príspevkov na Slacku zahrnúť text príkazu",
@@ -3226,7 +3233,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.other.twice": "Nastavuje to skorší riadok.",
   "settings.other.unnamed": "Bez názvu",
   "settings.other.colours": "Farby",
-  "settings.other.itsColours": "jej farby",
+  "settings.other.itsColours": "jeho farby",
   "settings.other.colours.note": "Prevzaté z aplikácie {app}.",
   "settings.other.colours.some": "Súbor má {n} zo 16 farieb. Ostatné sú vlastné farby Tervinu.",
   "settings.other.colours.space": "Niektoré sú v inom farebnom priestore a čítajú sa ako sRGB.",
@@ -3259,7 +3266,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.sets": "Sady nastavení",
   "settings.sets.line": "Pomenované kópie vzhľadu, nastavení terminálu a klávesov, medzi ktorými sa prepína.",
   "settings.sets.hint":
-    "Každá je aj v palete príkazov. V sade nie je: koľko Tervin vysvetľuje, prepínač Ghostty, či terminály bežia ďalej a agenti sa pozastavujú, klávesy, ktoré ste vytvorili sami, a nič, čo stráži, čo smie robiť program alebo agent.",
+    "Každá je aj v palete príkazov. V sade nie je: koľko Tervin vysvetľuje, prepínač Ghostty, či terminály bežia ďalej a agenti sa pozastavujú, klávesy, ktoré ste vytvorili sami, ani to, čo stráži, čo smie robiť program alebo agent.",
   "settings.sets.name": "Názov",
   "settings.sets.save": "Uložiť nastavenia, ako sú teraz",
   "settings.sets.needsName": "Najprv dajte sade názov.",
@@ -3365,7 +3372,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.rules.kind.program": "Program",
   "settings.rules.kind.regex": "Regex",
   "settings.rules.contract":
-    "Zmena tu rozhoduje o tom, na čo sa pýta po jej vykonaní; na žiadosť, ktorá už na vás čaká, stále odpovedáte vy, ibaže schválením takej, ktorú teraz pokrýva zamietacie pravidlo, ju zamietne. Iný už otvorený Tervin si zmenu prečíta, keď sa nabudúce spustí.",
+    "Zmena tu rozhoduje o tom, na čo sa pýta po jej vykonaní; na žiadosť, ktorá už na vás čaká, stále odpovedáte vy, ibaže schválená žiadosť, ktorú teraz pokrýva zamietacie pravidlo, sa zamietne. Iný už otvorený Tervin si zmenu prečíta, keď sa nabudúce spustí.",
   "settings.rules.category.deleting": "Mazanie súborov",
   "settings.rules.category.deleting.line":
     "rm s -r alebo -f, find -delete a git clean, v projekte aj mimo neho.",
@@ -3420,7 +3427,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.tools.unread": "Tervin nedokázal zistiť, ktoré nástroje agentov sú nainštalované. {reason}",
   "settings.tools.checking": "Zisťuje sa, ktoré nástroje agentov sú nainštalované.",
   "settings.tools.none": "Tervin nepozná žiadne nástroje agentov, ktoré by hľadal.",
-  "settings.hostPlugins.reading": "Pýta sa claude, codex a muse, ktoré pluginy majú.",
+  "settings.hostPlugins.reading": "Od claude, codex a muse sa zisťuje, ktoré pluginy majú.",
   "settings.hostPlugins.unknotPane": "Hostiteľ spustený v paneli nenesie TERVIN_AGENT.",
   "settings.hostPlugins.unread": "Tervin sa nemohol hostiteľov opýtať, ktoré pluginy majú. {reason}",
   "settings.hostPlugins.readAt": "Pluginy, ako ich každý hostiteľ vypísal o {time}.",
@@ -3450,7 +3457,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.disabled": "Vypnutý",
   "settings.hostPlugins.install": "Inštalovať v {host}",
   "settings.hostPlugins.consent":
-    "Spustiť napíše tieto riadky do aktívneho panela po jednom a každý sa najprv predloží Tervin Rules. Nič sa neposiela, kým nestlačíte Spustiť.",
+    "„Spustiť“ napíše tieto riadky do aktívneho panela po jednom a každý sa najprv predloží Tervin Rules. Nič sa neposiela, kým nestlačíte „Spustiť“.",
   "settings.hostPlugins.codexTrust":
     "Codex drží hooky pluginu ako nedôveryhodné, kým im v codexe nedáte dôveru; Tervin to nikdy nepreskakuje.",
   "settings.hostPlugins.run": "Spustiť",
@@ -3485,7 +3492,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Otvoriť vytvorí Git worktree v {path} na novej vetve {branch}, začínajúc od {base} ({commit}). Tervin ho nikdy neodstraňuje.",
   "template.worktree.head": "práve vyčekovaný commit",
   "template.worktree.leftUnopened":
-    "Worktree na {path} bol vytvorený a stále tam je. Nič sa v ňom neotvorilo a žiadny príkaz sa nespustil, pretože sa najprv zavrela jeho kontrola alebo zmenil projekt.",
+    "Worktree na {path} bol vytvorený a stále tam je. Nič sa v ňom neotvorilo a žiadny príkaz sa nespustil, pretože sa najprv zavrel jeho prehľad alebo zmenil projekt.",
   "template.worktree.elsewhere":
     "Žiadny príkaz sa nespustil. V novom worktree vedie {path} do iného priečinka, než ste videli. Každý príkaz je ponúknutý vo svojom termináli.",
   "template.offered": "Nespustené. Je ponúknutý vo svojom termináli a Return stlačíte vy.",
@@ -3520,7 +3527,7 @@ export const LINES: LanguageFile["LINES"] = {
   "template.kind.none": "Nie je otázka",
   "template.everyWindow": "Každé okno, nielen toto",
   "template.editorHint":
-    "Ak chcete, aby sa na to pýtalo, napíšte do príkazu {example}. Rozloženie, ktoré sa pýta, vám ukáže každý príkaz s vašimi odpoveďami a spustí ich, keď stlačíte Otvoriť.",
+    "Ak chcete, aby sa Tervin na hodnotu opýtal, napíšte do príkazu {example}. Rozloženie, ktoré sa pýta, vám ukáže každý príkaz s vašimi odpoveďami a spustí ich, keď stlačíte Otvoriť.",
   "commandFile.title": "Spustiť tento súbor?",
   "commandFile.where": "Súbor",
   "commandFile.target": "Vedie k",
@@ -3531,7 +3538,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Text obsahuje znaky, ktoré nič nekreslia alebo menia poradie čítaného ({marks}). Každý je pomenovaný tam, kde stojí.",
   "commandFile.hiddenName":
     "Cesta súboru obsahuje znaky, ktoré nič nekreslia alebo menia poradie čítaného ({marks}), takže sa odtiaľto nespustí.",
-  "commandFile.what": "Spustiť otvorí novú kartu v {cwd} a odošle",
+  "commandFile.what": "„Spustiť“ otvorí novú kartu v {cwd} a odošle",
   "commandFile.run": "Spustiť",
   "commandFile.cancel": "Zrušiť",
   "commandFile.close": "Zavrieť",
@@ -3594,11 +3601,12 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.field.terminalLineHeight": "Výška riadka terminálu",
   "settings.label.accessibility": "Prístupnosť",
   "settings.label.adapters": "Adaptéry",
-  "settings.label.addAModelEndpoint": "Pridať koncový bod modelov",
+  "settings.label.addAModelEndpoint": "Pridať endpoint modelov",
   "settings.label.addAnAcpAgent": "Pridať agenta ACP",
   "settings.label.agentProfiles": "Profily agentov",
   "settings.label.keepRunning": "Nechať bežať aj po zatvorení Tervinu",
-  "settings.label.secretAddress": "Tajné údaje podľa miestnej adresy",
+  "settings.label.acpVersion": "Verzia ACP",
+  "settings.label.secretAddress": "Tajné údaje cez miestnu adresu",
   "settings.label.mcpFile": "Servery MCP pre agentov ACP",
   "settings.label.routingRules": "Vaše pravidlá smerovania",
   "settings.label.aliasesAndFunctions": "Aliasy a funkcie",
@@ -3631,7 +3639,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.quickTerminalHotkey": "Rýchly terminál",
   "settings.label.howMuchTervinExplains": "Koľko Tervin vysvetľuje",
   "settings.label.editorVim": "Klávesy vim v editore súborov",
-  "settings.label.fileAutosave": "Ukladať súbory samy",
+  "settings.label.fileAutosave": "Automaticky ukladať súbory",
   "settings.label.formatOnSave": "Formátovať pri ukladaní",
   "settings.label.jumpToTheBottom": "Pri písaní skočiť na koniec",
   "settings.label.keyboard": "Klávesnica",
@@ -3647,7 +3655,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.servePassages": "Dovoliť agentom hľadať v súboroch projektu a čítať nájdené riadky",
   "settings.label.mcpServers": "Servery MCP",
   "settings.label.orphanBindings": "Zmeny akcií, ktoré už nie sú",
-  "settings.label.paneSupervisor": "Dozorca panelov",
+  "settings.label.paneSupervisor": "Supervízor panelov",
   "settings.label.pasteHistory": "História vkladania",
   "settings.label.policyRules": "Pravidlá politiky",
   "settings.label.projectInstructions": "Čo tento projekt už agentom hovorí",
@@ -3694,7 +3702,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.section.shell": "Hook, ktorý z toho, čo píšete, robí Blocky, a ktoré shelly tu ho nesú.",
   "settings.label.variables": "Sady premenných",
   "settings.section.variables":
-    "Pomenované sady premenných, s ktorými otvoriť kartu terminálu, s tajnými údajmi vo vašej Kľúčenke.",
+    "Pomenované sady premenných, s ktorými sa dá otvoriť karta terminálu, s tajnými údajmi vo vašej Kľúčenke.",
   "settings.variables.hint":
     "Otvorte niektorú odtiaľto alebo z palety príkazov. Spustí to, čo spúšťa Nový terminál, váš predvolený profil terminálu, so sadou. Panel, ktorý z nej oddelíte, sadu nedostane.",
   "settings.variables.whoReads":
@@ -3717,7 +3725,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.variables.edit": "Upraviť",
   "settings.variables.edit.named": "Upraviť {name}",
   "settings.variables.delete": "Vymazať",
-  "settings.variables.delete.named": "Vymazať {name} a jej tajné údaje",
+  "settings.variables.delete.named": "Vymazať sadu {name} aj s jej tajnými údajmi",
   "settings.section.terminals": "Uložený spôsob otvorenia terminálu: shell, hostiteľ SSH alebo tmux.",
   "settings.section.ledger":
     "Kam dosiahne prerezanie pri štarte, čo vám vie povedať kontrola pečate a kde sa dá skopírovať jedna stopa.",
@@ -3772,7 +3780,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.section.rules": "Ako sa klasifikuje riziko, čo politika odpovedá a záznam o oboch.",
   "settings.section.macos": "Čo Tervin robí na tomto stroji natívne a čo nie.",
   "settings.section.roles":
-    "Ako čo sa dá spustiť Task, definované pre každý projekt, a čo by stálo vymazanie.",
+    "V akej role sa dá spustiť Task, definované pre každý projekt, a čo by stálo vymazanie.",
   "settings.section.boardRules":
     "Keď Task prejde do jedného stavu, presunúť ho do iného; pravidlo nikdy nespúšťa ani neukončuje Task.",
   "settings.section.routines": "V zvolený čas vo zvolené dni spustiť Tasky, ktoré sú pripravené pre agenta.",
@@ -3789,7 +3797,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nezaznamenávajú sa a odtiaľto sa nevracajú: pravidlá a schválenia, zápisy do schránky, história vkladania, znovuotvorenie poslednej relácie, spúšťače, upozornenia, agenti a ich povolenia, externé ovládanie, konektory, tokeny, profily terminálu, vaše vlastné väzby a palety, dve skratky, ktoré schvaľujú žiadosť alebo menia režim agenta, a to, či je otvorený prieskumník súborov. Tie zmeňte tam, kde sa nastavujú.",
   "settings.changes.none": "Zatiaľ sa nezaznamenali žiadne zmeny.",
   "settings.changes.unread":
-    "Históriu zmien sa nedalo prečítať, takže v tomto okne sa zmeny nezaznamenávajú.",
+    "História zmien sa nedala prečítať, takže v tomto okne sa zmeny nezaznamenávajú.",
   "settings.changes.list": "Nedávne zmeny",
   "settings.changes.fromTo": "{before} na {after}",
   "settings.changes.putBack": "Vrátiť",
@@ -3845,11 +3853,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Pomenuje prvý riadok, ktorý nesúhlasí s predchádzajúcim, alebo posledný riadok, ktorý nie je zaznamenaný koniec. Zásah sa dá odhaliť, nie je to však podpis: čo vie zapisovať do tejto databázy, vie aj znova zapečatiť každý riadok v nej.",
   "settings.seal.unread": "Prechod sa nedokončil: {reason}. Na pečati sa nič nezmenilo.",
   "settings.export.hint":
-    "Žiadna cesta neexportuje Ledger ako celok; jednu stopu možno skopírovať v Runoch ako Markdown alebo nepodpísané vyhlásenie in-toto. Pečať umožňuje odhaliť zásah a slovom dôkaz sa opisovať nesmie.",
+    "Žiadna cesta neexportuje Ledger ako celok; jednu stopu možno skopírovať v Behoch ako Markdown alebo nepodpísané vyhlásenie in-toto. Pečať umožňuje odhaliť zásah a slovom dôkaz sa opisovať nesmie.",
   "settings.export.control": "Exportovať",
   "settings.aboutKeyboard.hint": "Platné skratky; časť Klávesnica má každú akciu a tam sa menia.",
-  "settings.signature.refused":
-    "Nepodpísané z rozhodnutia. Kontrolný súčet robí prácu, ktorú by robil podpis.",
+  "settings.signature.refused": "Zámerne nepodpísané. Kontrolný súčet robí prácu, ktorú by robil podpis.",
   "settings.signature.why":
     "Developer ID stojí 99 $ ročne, takže každé vydanie zverejňuje kontrolný súčet a inštalačné cesty odmietnu stiahnutie, ktoré nesúhlasí. SECURITY.md hovorí, pred čím to chráni a pred čím nie.",
   "settings.phone": "Telefón",
@@ -3881,14 +3888,14 @@ export const LINES: LanguageFile["LINES"] = {
     "Ak ste ho stratili, odstráňte ho aj zo svojho účtu Tailscale. To Tervin nevie. Kým nestlačíte Zabudnúť, jeho passkey funguje aj na vašich ďalších zariadeniach, ktoré ho zdieľajú.",
   "settings.newer": "Skontrolovať novšiu verziu",
   "settings.newer.hint":
-    "Pýta sa api.github.com na najnovšie vydanie Tervinu, raz denne, kým je Tervin otvorený, a pri Skontrolovať teraz. Neposiela sa nič o vás, tomto Macu ani tejto verzii; GitHub vidí vašu sieťovú adresu.",
+    "Od api.github.com si vyžiada najnovšie vydanie Tervinu, raz denne, kým je Tervin otvorený, a pri Skontrolovať teraz. Neposiela sa nič o vás, tomto Macu ani tejto verzii; GitHub vidí vašu sieťovú adresu.",
   "settings.newer.check": "Skontrolovať teraz",
   "settings.newer.checking": "Kontroluje sa…",
   "settings.newer.notChecked": "Zatiaľ neskontrolované.",
   "settings.newer.newer": "Vyšiel Tervin {latest}. Tento build uvádza {build}.",
   "settings.newer.same": "Novšie vydanie nie je. Najnovšie je {latest}, a to uvádza aj tento build.",
   "settings.newer.ahead":
-    "Novšie vydanie nie je. Tento build uvádza {build}, čo je pred najnovším vydaním {latest}.",
+    "Novšie vydanie nie je. Tento build uvádza {build}, čo je novšie než najnovšie vydanie {latest}.",
   "settings.newer.failed": "Nedalo sa skontrolovať. {reason}",
   "settings.newer.asked": "Pýtalo sa {time}.",
   "settings.newer.numbers":
@@ -3936,7 +3943,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roleForm.skillsLaunch":
     "Spustenie každý menuje vo svojom prompte tam, kde ho hostiteľ podľa dokumentácie číta, a tam, kde nie, povie prečo.",
   "settings.roles.hint":
-    "Ako čo sa Task spúšťa: názov, dlaždica, akcent a jeho text. Definované pre každý projekt a spustenie zaznamená tú, ktorú vyberiete.",
+    "V akej role sa Task spúšťa: názov, dlaždica, akcent a text k nej. Definované pre každý projekt a spustenie zaznamená tú, ktorú vyberiete.",
   "settings.roleForm.hint":
     "Tvar dlaždice je jeden z piatich tvarov dizajnu a jej farba je akcent roly. Kreslí sa vedľa názvu, takže nikdy nie je jediným, čo hovorí, o ktorú rolu ide.",
   "settings.roles.held":
@@ -3950,7 +3957,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roles.unbound":
     "Definovaná skôr, než boli roly pre každý projekt zvlášť, takže sa ponúka v každom projekte a môžu ju držať Tasky v ktoromkoľvek z nich. Uložením tu sa naviaže na tento.",
   "settings.clipboard.hint":
-    "Program v paneli môže žiadať o schránku cez OSC 52 a cez SSH je ten program na inom stroji. Opýtanie pomenuje hostiteľa a prvý riadok v lište oznámení. Zámerne tu nie je Povoliť: pokrylo by naraz každý panel aj hostiteľa. Trvalé povolenie sa dáva o jednom pomenovanom stroji, nižšie. Hostiteľ je to, čo shell nahlásil cez OSC 7, takže relácia ssh bez integrácie so shellom sa pamätá ako tento stroj, nie ako ona sama.",
+    "Program v paneli môže žiadať o schránku cez OSC 52 a cez SSH je ten program na inom stroji. „Pýtať sa“ uvedie hostiteľa a prvý riadok v lište oznámení. Zámerne tu nie je Povoliť: pokrylo by naraz každý panel aj hostiteľa. Trvalé povolenie sa dáva o jednom pomenovanom stroji, nižšie. Hostiteľ je to, čo shell nahlásil cez OSC 7, takže relácia ssh bez integrácie so shellom sa pamätá ako tento stroj, nie ako ona sama.",
   "settings.label.clipboardReadsFromPrograms": "Čítanie schránky programami",
   "settings.clipboardReads.hint":
     "Tervin sa pýta zakaždým, s veľkosťou, nie s textom. Po odmietnutí sa panel minútu nemôže pýtať. Hostiteľ sa smie pýtať, keď mu to dovolíte; jeho názov je vlastný názov vzdialeného shellu a ssh, ktoré spustil skript, sa prehliadne.",
@@ -4033,13 +4040,46 @@ export const LINES: LanguageFile["LINES"] = {
     "Prečítané z vašich aliasov shellu a konfiguračných adresárov; nič sa neprijíma automaticky.",
   "settings.agentProfiles.hint":
     "Jeden profil na inštaláciu alebo účet a úplne určuje, ktorý účet beží: aliasy shellu neplatia a CLAUDE_CONFIG_DIR z okolia sa vymaže, nikdy nezdedí.",
+  "settings.acpVersion.hint":
+    "Tervin žiada agenta o ACP 1, ak si tu nevyžiadate ACP 2. Každý riadok hovorí, čo ukázala relácia tu, a kým sa žiadna neotvorila, nehovorí nič.",
+  "settings.acpVersion.unverified": "Neoverené",
+  "settings.acpVersion.none": "Žiada ACP {version}. Pri tejto verzii nie je zaznamenaná žiadna relácia.",
+  "settings.acpVersion.opened":
+    "Žiada ACP {version}. Relácia sa naposledy otvorila {date} a na nič, na čo sa pýtala, sa zatiaľ neodpovedalo.",
+  "settings.acpVersion.answered":
+    "Žiada ACP {version}. Relácia sa naposledy otvorila {date} a na otázku agenta sa prvýkrát odpovedalo {answered}.",
+  "settings.acpVersion.request": "Vyžiadať ACP {version}",
+  "settings.acpVersion.requestFor": "Vyžiadať ACP {version} pre {name}",
+  "settings.acpVersion.covers":
+    "Vaše schválenia potom pokrývajú len to, na čo sa agent pýta. Agent čaká na vašu odpoveď a Tervin ju odovzdá ďalej. Nič nepotvrdzuje, že odmietnutie niečo zastavilo.",
+  "settings.acpVersion.differs":
+    "Pri ACP 1 môže agent svoje príkazy a zmeny súborov odovzdať Tervinu, a keď niektorú z týchto vecí odmietnete, zastaví sa. Pri ACP 2 agent sám spúšťa svoje príkazy a sám zapisuje svoje súbory.",
+  "settings.acpVersion.once":
+    "Každé áno je vaše a platí raz. Pravidlo, ktoré niečo povoľuje, za vás neodpovie; pravidlo, ktoré zamieta, zamieta aj naďalej.",
+  "settings.acpVersion.unasked":
+    "Čo agent robí bez pýtania, sa zobrazí ako pozorované, až po tom, čo to nahlásil.",
+  "settings.acpVersion.otherwise":
+    "Ak odpovie inou verziou, Tervin zavrie spojenie pred spustením relácie a neskúša to znova.",
+  "settings.acpVersion.limits":
+    "ACP 2 nie je konečné a zatiaľ sa nevidelo, že by ho Tervin používal s agentom ktoréhokoľvek dodávateľa. Bežiaca relácia si ponechá verziu, ktorú má. Rutiny tento profil nespúšťajú, kým žiada ACP 2.",
+  "settings.acpVersion.program":
+    "Platí to pre program nižšie. Zmena programu, jeho argumentov alebo jeho prostredia v Nastaveniach vráti ACP 1. Názov bez cesty sa vyhľadáva pri každom spustení relácie.",
+  "settings.acpVersion.keep": "Ponechať ACP 1",
+  "settings.keepRunning.hint":
+    "Vypnuté, kým to nezapnete. Nový Thread Codexu alebo Claude Code, ktorý spustíte vo vlastnom worktree, potom po ukončení Tervinu pokračuje, kým Tervin znova neotvoríte alebo kým neuplynie deň. Každý iný sa skončí s Tervinom.",
   "settings.keepRunning.asks":
-    "Kým je Tervin zatvorený, na nič neodpovedá: to, čo sa agent pýta, čaká a predloží sa vám, keď Tervin otvoríte. Čo Codex robí bez pýtania, pokračuje bez dohľadu: príkazy, ktoré jeho sandbox povoľuje, a nástroje z vašich serverov MCP, ktoré bežia mimo toho sandboxu.",
+    "Kým je Tervin zatvorený, na nič neodpovedá: to, na čo sa agent pýta, čaká a predloží sa vám, keď Tervin otvoríte. Čo Codex robí bez pýtania, pokračuje bez dohľadu: príkazy, ktoré jeho sandbox povoľuje, a nástroje z vašich serverov MCP, ktoré bežia mimo toho sandboxu.",
+  "settings.keepRunning.claude":
+    "Claude Code čaká pri svojom ďalšom volaní nástroja, aj pri takom, ktoré vaše pravidlá povoľujú, pretože vaše pravidlá sú v Tervine. Nástroj, ktorý mu práve beží, a to, čo práve píše, pokračujú. Ak sa do chvíle, keď Tervin ukončíte, ešte neopýtal Tervinu na žiadne volanie nástroja alebo neodpovedal na niečo, čo mu Tervin poslal, skončí sa s Tervinom.",
   "settings.keepRunning.risk":
-    "Riziko: každý program, ktorý beží pod vaším účtom, sa možno k agentovi dostane, kým je Tervin zatvorený, a schváli, čo sa pýta. Kontroly Tervinu to sťažujú, ale nezabránia tomu.",
+    "Riziko: každý program, ktorý beží pod vaším účtom, sa možno dokáže dostať k agentovi, kým je Tervin zatvorený, a schváliť to, o čo žiada. Kontroly Tervinu to sťažujú, ale nezabránia tomu.",
+  "settings.keepRunning.limits":
+    "Videlo sa, že to Tervin robí s jedným skutočným Codexom a jedným skutočným Claude Code, s každým najviac minútu. Nevidelo sa to celé hodiny ani cez aktualizáciu nainštalovanej aplikácie. Novší Tervin umiestnený tam, kde je tento, s agentom pokračuje. Tervin v inom priečinku s ním nemôže pokračovať ani ho zastaviť. Kým je agent ponechaný v behu, neotvárajte starší Tervin: možno ho dokáže len zastaviť alebo nevie, že tam je.",
   "settings.keepRunning.switch": "Nechať {name} bežať aj po zatvorení Tervinu",
   "settings.keepRunning.secret":
     "Tento profil používa tajný údaj cez miestnu adresu a tá adresa sa zatvára s Tervinom.",
+  "settings.keepRunning.none":
+    "Žiadny z vašich profilov agentov sa nedá ponechať v behu: dá sa to len pri Codexe cez jeho app-server a pri Claude Code.",
   "settings.secretAddress.hint":
     "Dovolí agentovi čítať zo stránky s tajným údajom bez toho, aby mu Tervin ten údaj odovzdal. Každý tajný údaj je pre jednu stránku. Vypnuté, kým tu nejaký nenastavíte.",
   "settings.secretAddress.route":
@@ -4075,7 +4115,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcp.tokenFrom": "Jeho token sa číta z {name}.",
   "settings.mcp.check": "Skontrolovať",
   "settings.mcp.checkFor": "Skontrolovať {name}",
-  "settings.mcp.checking": "Pýta sa {name}…",
+  "settings.mcp.checking": "Otázka pre {name}…",
   "settings.mcp.answers": "{name} odpovedá a nežiada prihlásenie.",
   "settings.mcp.answersSignedIn": "{name} odpovedá s vaším prihlásením.",
   "settings.mcp.isOlder": "{name} hovorí starším druhom SSE a mcp.json uvádza HTTP.",
@@ -4137,10 +4177,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Tá položka obsahuje niečo, čo tieto polia nevedia zobraziť, napríklad skrytý znak alebo prázdny argument, takže sa nevyplnila.",
   "settings.mcp.choose": "Vybrať zo zoznamu…",
   "settings.mcp.unreviewed":
-    "Nikto z Tervinu žiadny z týchto serverov neskontroloval. Použiť vyplní formulár a nič sa nepridá, kým tam nestlačíte Pridať.",
+    "Nikto z Tervinu žiadny z týchto serverov neskontroloval. „Použiť“ vyplní formulár a nič sa nepridá, kým tam nestlačíte „Pridať“.",
   "settings.mcp.from.app": "Vpísané do Tervinu, každý z vlastnej stránky vydavateľa:",
   "settings.mcp.from.files":
-    "Menované v súboroch vašich iných nástrojov. Použiť zobrazí tú jednu položku bez hodnôt premenných a hlavičiek:",
+    "Menované v súboroch vašich iných nástrojov. „Použiť“ zobrazí tú jednu položku bez hodnôt premenných a hlavičiek:",
   "settings.mcp.from.noFiles": "Súbory vašich iných nástrojov nemenujú žiadne servery.",
   "settings.mcp.from.registry":
     "Z registra, ktorého adresu napíšete. Tervin žiadny nenavrhuje. Čítanie pošle žiadosť a slová, ktoré hľadáte, a nič iné.",
@@ -4152,7 +4192,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcp.registry.read": "Prečítať tento register",
   "settings.mcp.registry.reading": "Číta sa register…",
   "settings.mcp.registry.head":
-    "{n, plural, one {Jeden server} few {# servery} other {# serverov}}, ako sú vypísané na",
+    "{n, plural, one {Jeden server} few {# servery} other {# serverov}}, podľa zoznamu na",
   "settings.mcp.registry.more": "Register má viac než túto stránku. Zúžte ho hľadaním.",
   "settings.mcp.registry.noWay": "Nič tu, čo by Tervin vedel zapísať ako jeden program alebo adresu.",
   "settings.routing.rules": "{n, plural, one {# pravidlo} few {# pravidlá} other {# pravidiel}}",
@@ -4176,7 +4216,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ktorý proces vlastní pseudoterminály vašich panelov: vlastný proces na pozadí, nazývaný démon, alebo toto okno tam, kde sa démon nedal použiť. Démon udrží panely v behu aj po páde okna, každý panel podľa vlastných dôkazov hovorí, či sa jeho relácia vrátila, a panel, ktorého démon zmizol, sa nikdy nehlási ako ukončený: jeho ukončenie nič nepozorovalo.",
   "settings.pauseAgents": "Pozastavovať nečinných agentov",
   "settings.pauseAgents.hint":
-    "Pre agenta v paneli, ktorý hovorí, keď sa jeho kolo končí, ako to robí Claude Code. Nikdy kým pracuje alebo čaká na vás. On aj jeho servery MCP potom nerobia nič, kým tam neprejdete alebo nezačnete písať.",
+    "Pre agenta v paneli, ktorý hovorí, keď sa jeho kolo končí, ako to robí Claude Code. Nikdy nie, kým pracuje alebo čaká na vás. On aj jeho servery MCP potom nerobia nič, kým tam neprejdete alebo nezačnete písať.",
   "settings.pauseAgents.never": "Nikdy",
   "settings.pauseAgents.after": "{n} min",
   "settings.keepTerminals": "Terminály, ktoré bežia ďalej",
@@ -4236,7 +4276,7 @@ export const LINES: LanguageFile["LINES"] = {
     "V paneli, ktorý sa otvára zo stromu súborov. Escape opúšťa režim a v normálnom režime zavrie panel a úpravu si nechá. :w je Uložiť.",
   "settings.guessTyping": "Na pomalom spojení zobraziť napísané hneď",
   "settings.guessTyping.hint":
-    "V paneli, ktorého shell je na inom stroji. Písmená sú podčiarknuté, kým ich nezobrazí. Kreslí sa, až keď ho bolo vidieť zobrazovať to, čo píšete, takže nie pri otázke na heslo a nie na rýchlom spojení.",
+    "V paneli, ktorého shell je na inom stroji. Písmená sú podčiarknuté, kým ich nezobrazí. Kreslí sa, až keď sa videlo, že zobrazuje to, čo píšete, takže nie pri otázke na heslo a nie na rýchlom spojení.",
   "settings.commandField": "Upravovať príkazy v textovom poli",
   "settings.commandField.hint":
     "Pre zsh a bash na tomto Macu. Vlastné klávesy shellu, režim vi a návrhy v ňom nefungujú.",
@@ -4270,7 +4310,7 @@ export const LINES: LanguageFile["LINES"] = {
     "V tomto paneli nie je textové pole: Tervin nevie povedať, na ktorom stroji je panel tmux.",
   "commandField.never.elsewhere": "V tomto paneli nie je textové pole: je pre shell na tomto Macu.",
   "commandField.never.otherShell":
-    "V tomto paneli nie je textové pole: potrebuje zsh alebo bash na tomto Macu s integráciou shellu od Tervinu.",
+    "V tomto paneli nie je textové pole: potrebuje zsh alebo bash na tomto Macu s integráciou Tervinu so shellom.",
   "commandField.never.keyTaken":
     "V tomto paneli nie je textové pole: na mieste tej, ktorou Tervin odovzdáva riadok, je iná klávesová väzba, alebo sú úpravy riadka vypnuté.",
   "settings.fileAutosave.hint":
@@ -4288,7 +4328,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.disclosure.hint":
     "Žiadna úroveň neodstraňuje bezpečnostné potvrdenie ani nemení, čo smie agent robiť.",
   "settings.chrome.hint":
-    "Rovnaké rozloženie a písmo na inej sade tokenov. Studňa ostáva pod oboma tmavá, takže farby programu sa neposunú.",
+    "Rovnaké rozloženie a písmo na inej sade tokenov. Terminál ostáva pod oboma tmavý, takže farby programu sa neposunú.",
   "settings.chrome.systemDeciding": "vyberá systém",
   "triggers.project.hint":
     "Commitnuté do repozitára v .tervin/triggers.toml a odtiaľ sa čítajú. Tervin .tervin/ nezapisuje, takže sa tu vypisujú a menia tam. Vo výstupe tohto projektu už zachytávajú, pretože zachytávanie nič nespúšťa; na odpoveď o tom adresári čaká príkaz, ktorý spúšťač spustí, a Thread, ktorý začne.",
@@ -4296,7 +4336,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.own.hint":
     "Regulárny výraz nad výstupom každého otvoreného panela, porovnávaný po riadkoch. Samotné porovnávanie nič nespúšťa a nič neposiela: čo zhoda urobí, sa volí pre každý spúšťač nižšie.",
   "connections.layouts.hint":
-    "Pomenované usporiadania panelov, ktoré viete znova otvoriť. Uložený príkaz sa ponúkne a Return je na vás, ibaže sa usporiadanie na niečo pýta: potom vidíte každý príkaz a Otvoriť ich spustí.",
+    "Pomenované usporiadania panelov, ktoré viete znova otvoriť. Uložený príkaz sa ponúkne a Return je na vás, ibaže sa usporiadanie na niečo pýta: potom vidíte každý príkaz a „Otvoriť“ ich spustí.",
   "connections.wsl.hint": "Distribúcie Windows Subsystem for Linux.",
   "connections.multiplexers.hint":
     "Existujúce relácie. Pripojenie reláciu znova použije namiesto spustenia novej.",
@@ -4304,7 +4344,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Vaše nainštalované shelly. Tervin ich spúšťa ako prihlasovacie shelly, takže váš prompt, aliasy a pluginy ostávajú nedotknuté.",
   "connections.saved.hint":
     "Vaše vlastné názvy pripojení, ktoré používate. Názov patrí Tervinu: nemení ~/.ssh/config a nič tajné sa neukladá.",
-  "palette.text.hint": "Cez čo sa studňa číta, keď program nemenuje vôbec žiadnu farbu.",
+  "palette.text.hint": "Čím sa číta text v termináli, keď program nemenuje vôbec žiadnu farbu.",
   "palette.ansi.hint":
     "Programy vyberajú pozíciu, nie farbu, takže týchto šestnásť rozhoduje, ako vyzerajú ls, git a framework promptu.",
   "plan.revision": "navrhnuté {at}",
@@ -4447,7 +4487,7 @@ export const LINES: LanguageFile["LINES"] = {
   "recipe.read": "Prečítať recept",
   "recipe.reading": "Číta sa recept z vášho Proofmeshu…",
   "recipe.lead":
-    "Agent toto pripravil, aby to Proofmesh raz spustil v kópii súborov snímky. Schválením sa zaväzuje všetko z toho:",
+    "Agent toto pripravil, aby to Proofmesh raz spustil v kópii súborov snímky. Schválenie sa viaže na toto všetko:",
   "recipe.expires": "Proofmesh ho drží do {at}.",
   "recipe.state": "Proofmesh hovorí, že tento recept je v stave {state}, takže sa tu nedá schváliť.",
   "recipe.run": "Schváliť a spustiť",
@@ -4512,11 +4552,11 @@ export const LINES: LanguageFile["LINES"] = {
   "unknot.campaigns": "Kampane",
   "unknot.write": "Zapísať súbor Specu",
   "unknot.file":
-    "{n, plural, one {Založiť # navrhnutý Task} few {Založiť # navrhnuté Tasky} other {Založiť # navrhnutých Taskov}}",
-  "unknot.filed": "Plán založený",
-  "unknot.replayed": "Tento plán už bol založený. Jeho Tasky sú na Boarde.",
+    "{n, plural, one {Zaradiť # navrhnutý Task} few {Zaradiť # navrhnuté Tasky} other {Zaradiť # navrhnutých Taskov}}",
+  "unknot.filed": "Plán zaradený",
+  "unknot.replayed": "Tento plán už bol zaradený. Jeho Tasky sú na Boarde.",
   "unknot.created":
-    "{n, plural, one {# Task založený} few {# Tasky založené} other {# Taskov založených}} na Boarde.",
+    "{n, plural, one {# Task zaradený} few {# Tasky zaradené} other {# Taskov zaradených}} na Boarde.",
   "unknot.diagnosing": "Beží unknot diagnose a zaznamenáva beh do .unknot/…",
   "unknot.bundle.reading": "Číta sa balík dôkazov Unknot…",
   "unknot.specs.loading": "Čítajú sa súbory Specov projektu…",
@@ -4546,7 +4586,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tokenLimit.field": "Tokeny",
   "tokenLimit.hint":
     "Pri tomto počte tokenov sa agent Tasku pozastaví a opýta sa vás. Počíta sa každý token, ktorý nahlási jeho runtime, aj tie z cache, a agent, ktorý nehlási žiadne, sa nikdy nezastaví. Prázdne znamená bez limitu.",
-  "tokenLimit.notANumber": "Celé číslo väčšie než nula, napríklad 50 000.",
+  "tokenLimit.notANumber": "Celé číslo väčšie než nula, napríklad 50,000.",
   "tokenLimit.save": "Uložiť",
   "tokenLimit.raise": "Zvýšiť limit",
   "tokenLimit.raise.above": "Nastavte ho nad už použitých {used}.",
@@ -4567,7 +4607,7 @@ export const LINES: LanguageFile["LINES"] = {
   "paneHead.zoomed": "Priblížené · skryté: {n}",
   "paneHead.zoomed.waiting": "čakajúce: {n}",
   "paneHead.zoomed.why":
-    "Tento panel vypĺňa svoju kartu. {n, plural, one {Druhý panel je} few {Ostatné # panely sú} other {Ostatných # panelov je}} skryté a beží ďalej; Priblížiť panel ich znova zobrazí.",
+    "Tento panel vypĺňa svoju kartu. {n, plural, one {Druhý panel je skrytý a beží ďalej} few {Ostatné # panely sú skryté a bežia ďalej} other {Ostatných # panelov je skrytých a beží ďalej}}; opätovné „Priblížiť panel“ všetko znova zobrazí.",
   "paneHead.rename": "Dvojitým kliknutím tento panel premenujete.",
   "paneHead.runsIn.python": "py {name}",
   "paneHead.runsIn.python.why": "Prostredie Python, ktoré shell tohto panela nahlásil pri poslednom prompte.",
@@ -4620,17 +4660,17 @@ export const LINES: LanguageFile["LINES"] = {
   "card.menu.put": "Vrátiť k promptu",
   "card.menu.putSudo": "Vrátiť so sudo",
   "card.menu.find": "Hľadať v tomto výstupe",
-  "card.menu.filter": "Zobraziť len zhodné riadky",
+  "card.menu.filter": "Zobraziť len riadky so zhodou",
   "card.filter.name": "Hľadať vo výstupe príkazu {command}",
   "card.filter.query": "Hľadaný text",
   "card.filter.regex": "Regulárny výraz",
   "card.filter.case": "Rozlišovať veľkosť písmen",
   "card.filter.invert": "Invertovať",
   "card.filter.invert.name": "Riadky, ktoré nezodpovedajú",
-  "card.filter.only": "Len zhodné",
+  "card.filter.only": "Len so zhodou",
   "card.filter.context": "Riadky okolo",
-  "card.filter.prev": "Predchádzajúci zhodný riadok",
-  "card.filter.next": "Ďalší zhodný riadok",
+  "card.filter.prev": "Predchádzajúci riadok so zhodou",
+  "card.filter.next": "Ďalší riadok so zhodou",
   "card.filter.clear": "Vymazať",
   "card.filter.reading": "Číta sa uložený výstup",
   "card.filter.searching": "Hľadá sa",
@@ -4644,7 +4684,7 @@ export const LINES: LanguageFile["LINES"] = {
   "card.filter.unread":
     "{n, plural, one {Prvý riadok sa neprečítal, takže sa nepočíta.} few {Prvé # riadky sa neprečítali, takže sa nepočítajú.} other {Prvých # riadkov sa neprečítalo, takže sa nepočítajú.}}",
   "card.filter.more":
-    "{n, plural, one {Zobraziť # ďalší zhodný riadok} few {Zobraziť # ďalšie zhodné riadky} other {Zobraziť # ďalších zhodných riadkov}}",
+    "{n, plural, one {Zobraziť # ďalší riadok so zhodou} few {Zobraziť # ďalšie riadky so zhodou} other {Zobraziť # ďalších riadkov so zhodou}}",
   "card.filter.window": "Nakreslené sú riadky {from} až {to} z {total}. Ostatné uvidíte krokovaním na zhodu.",
   "card.menu.save": "Uložiť do súboru…",
   "card.menu.agent": "Priložiť k promptu agenta",
@@ -4685,7 +4725,7 @@ export const LINES: LanguageFile["LINES"] = {
   "card.unrecorded": "Do okna nedorazil žiadny záznam o tomto príkaze. Nakreslené z obrazovky.",
   "card.trimmed":
     "Jeho prvé riadky opustili scrollback skôr, než táto karta vznikla. Uložený výstup má História.",
-  "card.source.replay": "Výstup, ktorý prehral dozorca panelov",
+  "card.source.replay": "Výstup, ktorý prehral supervízor panelov",
   "card.source.restore": "Obnovené z poslednej relácie",
   "card.source.before": "Vypísané pred prvým promptom",
   "card.source.unpaired": "Výstup, ktorý nepatrí žiadnemu príkazu zachytenému Tervinom",
@@ -4759,21 +4799,21 @@ export const LINES: LanguageFile["LINES"] = {
   "launchpad.held": "Na {key}",
   "launchpad.voice": "Opýtať sa Review Voice, čo potrebuje vaše review",
   "launchpad.voice.sentence":
-    "Spustí review-voice s prihlásením, ktoré má váš gh. Prehľadá celý váš účet na GitHube a hľadá pull requesty, ktoré žiadajú vás, sú vám priradené alebo ste ich kontrolovali, a vypíše tie v repozitároch, ktoré menuje .review-voice/config.yaml tohto projektu. Ten súbor mu môže dať čítať aj vaše tímy, CODEOWNERS a pull requesty, na ktoré sa vás nikto nepýtal. Žiadne review nezačína.",
+    "Spustí review-voice s prihlásením, ktoré má váš gh. Prehľadá celý váš účet na GitHube a hľadá pull requesty, ktoré žiadajú o vaše review, sú vám priradené alebo ste ich posudzovali, a vypíše tie v repozitároch, ktoré menuje .review-voice/config.yaml tohto projektu. Ten súbor mu môže dať čítať aj vaše tímy, CODEOWNERS a pull requesty, na ktoré sa vás nikto nepýtal. Žiadne review nezačína.",
   "launchpad.voice.title": "Potrebuje vaše review, podľa review-voice",
   "launchpad.voice.none": "Žiadne nevypisuje.",
   "launchpad.voice.more":
     "Nedosiahnuté v tomto prechode: {reached}, výsledky hľadania mimo vypisovaných repozitárov: {outside}.",
   "launchpad.voice.cut": "Hovorí, že jeho hľadanie môže byť neúplné.",
-  "launchpad.voice.asking": "Pýta sa review-voice",
+  "launchpad.voice.asking": "Otázka pre review-voice",
   "launchpad.took": "#{n} je na Boarde {key}.",
   "mergeQueue.title": "Rad na zlúčenie",
   "mergeQueue.reading": "Číta sa rad na zlúčenie.",
   "mergeQueue.unread": "Rad na zlúčenie sa nedal prečítať: {why}",
   "mergeQueue.empty":
-    "V rade nič nie je. Schváliť a zlúčiť zlúči Task hneď tam, kde pred ním nič nie je, nie je v žiadnej sade a jeho vetva má najnovší commit cieľa. Každý iný čaká tu.",
+    "V rade nič nie je. „Schváliť a zlúčiť“ zlúči Task hneď tam, kde pred ním nič nie je, nie je v žiadnej sade a jeho vetva má najnovší commit cieľa. Každý iný čaká tu.",
   "mergeQueue.how":
-    "Vetvy sa zlučujú po jednej a sada jedným krokom. Mimo sady sa každá rebasuje na tú pred ňou, urobí sa z nej jeden commit a {checks}, potom sa ten commit zlúči. Vrátiť alebo Zamietnuť Task vyradí.",
+    "Vetvy sa zlučujú po jednej a sada jedným krokom. Mimo sady sa každá rebasuje na tú pred ňou, urobí sa z nej jeden commit a {checks}, potom sa ten commit zlúči. „Vrátiť“ alebo „Zamietnuť“ Task vyradí.",
   "mergeQueue.checks.none": "sa nekontroluje, pretože tento projekt nemá kontroly",
   "mergeQueue.checks.one": "sa na ňom spustí 1 kontrola projektu",
   "mergeQueue.checks.many": "sa na ňom spustia kontroly projektu v počte {n}",
@@ -4781,20 +4821,23 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.first": "Ďalší na zlúčenie do {target}.",
   "mergeQueue.now": "Práve sa zlučuje do {target}.",
   "mergeQueue.behind": "V rade za {key}.",
-  "mergeQueue.behind.paths": "V rade za {key}. Obaja sa dotýkajú {path}.",
-  "mergeQueue.behind.more": "V rade za {key}. Obaja sa dotýkajú {path} a ďalších: {n}.",
+  "mergeQueue.behind.paths": "V rade za {key}. Oba sa dotýkajú {path}.",
+  "mergeQueue.behind.more": "V rade za {key}. Oba sa dotýkajú {path} a ďalších: {n}.",
   "mergeQueue.stopped.override":
-    "Zlúčiť ďalší to skúsi znova. Schváliť a zlúčiť vo verdikte to zlúči tak, ako to je, bez týchto kontrol, ak má jeho vetva najnovší commit cieľa.",
+    "„Zlúčiť ďalší“ to skúsi znova. „Schváliť a zlúčiť“ vo verdikte to zlúči tak, ako to je, bez týchto kontrol, ak má jeho vetva najnovší commit cieľa.",
   "mergeQueue.stopped.candidate":
-    "Zlúčiť ďalší to skúsi znova. Schváliť a zlúčiť vo verdikte začne znova od kandidáta Orbitu a tieto kontroly sa spustia znova.",
+    "„Zlúčiť ďalší“ to skúsi znova. „Schváliť a zlúčiť“ vo verdikte začne znova od kandidáta Orbitu a tieto kontroly sa spustia znova.",
   "mergeQueue.breaker": "circuit-breaker, opýtaný pred zlúčením: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Dráha Arény {lane}, vybrali ste ju vy. {then}",
   "mergeQueue.check": "{name}: {said}, ako to pozoroval Tervin.",
+  "mergeQueue.warden": "warden: {said}",
+  "mergeQueue.warden.ran": "{ran}. Rad nespúšťa kroky e2e, agent a snapshot.",
+  "mergeQueue.warden.not": "Rad nespúšťa kroky e2e, agent a snapshot.",
   "mergeQueue.with": "Zlučuje sa spolu s {key}, buď všetko, alebo nič.",
   "mergeQueue.waits": "Schválené. Čaká na {keys} zo svojej sady.",
   "mergeQueue.stopped.set":
-    "Zlúčiť ďalší skúsi celú sadu znova. Ak chcete zlúčiť každý zvlášť, sadu rozoberte.",
+    "„Zlúčiť ďalší“ skúsi celú sadu znova. Ak chcete zlúčiť každý zvlášť, sadu rozoberte.",
   "mergeSet.title": "Zlúčiť spolu",
   "mergeSet.how":
     "Vyberte Tasky v review, ktoré má rad zlúčiť všetky naraz alebo vôbec. Tervin nevie, či sú Tasky nezávislé. Pozrieť ukáže, čo z nich vidí.",
@@ -4803,7 +4846,7 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeSet.dependency": "Board zaznamenáva, že {key} čaká na {on}.",
   "mergeSet.dependency.none":
     "Board medzi nimi nezaznamenáva žiadnu priamu závislosť. Môžu ju mať len Tasky importované z jedného tasks.md.",
-  "mergeSet.shared": "{keys} každý zmenil {path}.",
+  "mergeSet.shared": "Každý z {keys} zmenil {path}.",
   "mergeSet.shared.none": "Nevidno, že by sa prekrývali: žiadny súbor nemení viac než jeden z nich.",
   "mergeSet.trial":
     "Vyskúšané na {target} v {at}, ich commity sa zlúčili po sebe bez konfliktu. Nič sa nepresunulo.",
@@ -4818,7 +4861,7 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeSet.left": "{key}: už nie je v review",
   "mergeSet.deleted": "{key}: vymazaný z Boardu",
   "mergeQueue.approved":
-    "Schválené a v rade na zlúčenie. Zatiaľ sa nič nezlúčilo. Prvý v rade sa začína teraz; Zlúčiť ďalší spustí každý po ňom. Task v sade čaká na zvyšok sady.",
+    "Schválené a v rade na zlúčenie. Zatiaľ sa nič nezlúčilo. Prvý v rade sa začína teraz; „Zlúčiť ďalší“ spustí každý po ňom. Task v sade čaká na zvyšok sady.",
   "mergeQueue.approve.waits": "Už schválené: je nižšie v rade na zlúčenie",
   "verdict.approve.reading": "Číta sa zmena tohto Tasku",
   "verdict.approve.unread": "Zmena tohto Tasku sa tu nedala prečítať, takže zatiaľ niet čo schváliť. {why}",
@@ -4866,7 +4909,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.tasks.none": "V tejto relácii nič na pozadí nebežalo.",
   "diagnostics.search": "Hľadanie v projekte",
   "diagnostics.search.line":
-    "Hľadať v slovách súborov tohto projektu. Keď je zapnuté, Tervin číta textové súbory projektu do indexu na tomto stroji; keď je vypnuté, nečíta žiadne a to, čo prečítal, zabudne. Ich text opúšťa tento stroj len do embeddera, ktorý pre tento projekt vyberiete nižšie, a do embeddera mimo tohto stroja len po tom, čo uvidíte priečinky, ktoré by sa mu poslali.",
+    "Hľadať slová v súboroch tohto projektu. Keď je zapnuté, Tervin číta textové súbory projektu do indexu na tomto stroji; keď je vypnuté, nečíta žiadne a to, čo prečítal, zabudne. Ich text opúšťa tento stroj len do embeddera, ktorý pre tento projekt vyberiete nižšie, a do embeddera mimo tohto stroja len po tom, čo uvidíte priečinky, ktoré by sa mu poslali.",
   "diagnostics.search.switch": "Hľadať v {project}",
   "diagnostics.search.on": "Zapnuté",
   "diagnostics.search.off": "Vypnuté",
@@ -4910,7 +4953,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.search.mode.ftsWhy": "Podľa slov: {reason}",
   "diagnostics.requests": "Požiadavky",
   "diagnostics.requests.line":
-    "Čo sám Tervin od otvorenia poslal z tohto Macu. Uchováva sa len v pamäti a po ukončení Tervinu je preč. Veľkosti sú len telo, bez hlavičiek a šifrovania, a odoslané sa počíta, keď začne odpoveď. Požiadavka, ktorú server presmeruje na tom istom hostiteľovi, je jeden riadok.",
+    "Čo sám Tervin od otvorenia poslal z tohto Macu. Uchováva sa len v pamäti a po ukončení Tervinu je preč. Veľkosti zahŕňajú len telo, bez hlavičiek a šifrovania, a odoslané sa počíta, keď začne odpoveď. Požiadavka, ktorú server presmeruje na tom istom hostiteľovi, je jeden riadok.",
   "diagnostics.requests.unseen":
     "Nie sú v tomto zozname: čo sami posielajú agenti, shelly a programy, ktorých sa Tervin pýta, preklady názvov, odkazy, ktoré otvoríte v prehliadači, a príkaz tervin napísaný v termináli. To, čo ostáva na tomto Macu, sa vynecháva.",
   "diagnostics.requests.filter": "Zobraziť požiadavky pre",
@@ -4931,7 +4974,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.requests.received": "Prečítané bajty",
   "diagnostics.requests.asked": "požiadal {name}, aby sa dostal na {to}",
   "diagnostics.requests.askedUnknown":
-    "požiadal {name}; Tervin nevie, na ktorého hostiteľa sa dostal, ak vôbec",
+    "požiadaný: {name}; Tervin nevie, na ktorého hostiteľa sa dostal, ak vôbec",
   "diagnostics.requests.page": "{to}, pre stránku",
   "diagnostics.requests.proxied": "{to} alebo proxy nastavená v prostredí Tervinu",
   "diagnostics.requests.unread.address": "adresa, ktorú Tervin nevedel prečítať",
@@ -4942,7 +4985,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.requests.ended.notStarted": "nezačala sa",
   "diagnostics.requests.ended.timedOut": "žiadna odpoveď včas",
   "diagnostics.requests.ended.failed": "skončila bez odpovede",
-  "diagnostics.requests.ended.cutOff": "odpoveď sa zastavila v polovici",
+  "diagnostics.requests.ended.cutOff": "odpoveď sa zastavila uprostred",
   "diagnostics.requests.ended.stopped": "zastavená",
   "diagnostics.requests.ended.asked": "Tervin ju nevidel",
   "diagnostics.requests.more":
@@ -5031,7 +5074,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.overlay.file": "{verb} {path} o {time}",
   "graph.code.verb.read": "prečítal",
   "graph.code.verb.asked": "požiadal o čítanie",
-  "graph.code.verb.proposed": "navrhol zmenu",
+  "graph.code.verb.proposed": "navrhol zmenu v",
   "graph.code.verb.changed": "zmenil",
   "graph.code.overlay.outside":
     "{n, plural, one {# súbor} few {# súbory} other {# súborov}} mimo tejto mapy, umiestnené podľa cesty, ktorú použil agent.",
@@ -5065,7 +5108,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.role": "Rola",
   "graph.inspector.role.none": "Žiadna rola nezaznamenaná",
   "graph.inspector.task": "Task",
-  "graph.inspector.task.none": "Žiadny zapečatený Run nemenuje Task",
+  "graph.inspector.task.none": "Žiadny zapečatený beh nemenuje Task",
   "graph.inspector.unreported": "tento runtime nehlási",
   "graph.inspector.finish": "Dôvod ukončenia",
   "graph.inspector.finish.running": "stále beží",
@@ -5162,7 +5205,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cost.some":
     "{usd} nahlásilo {priced} z {agents, plural, one {# agenta} few {# agentov} other {# agentov}} v tomto okne.",
   "usage.cost.all":
-    "{usd} v tomto okne nahlásil {agents, plural, one {jediný agent} few {každý z # agentov} other {každý z # agentov}}.",
+    "{usd} nahlásené v tomto okne od {agents, plural, one {jediného agenta} few {všetkých # agentov} other {všetkých # agentov}}.",
   "usage.work": "Podľa Tasku, vetvy a pull requestu",
   "usage.work.about":
     "Čo agenti nahlásili v tomto projekte, z histórie agentov uchovávanej na tomto Macu. Konverzácia sa počíta raz, nech sa v nej pokračovalo koľkokrát: priebežný súčet svojím najväčším hlásením a sčítavajú sa len hlásenia jednotlivých kôl. Pull request je ten, ktorý GitHub naposledy nahlásil pre vetvu Tasku, a vynecháva sa, ak Task bežal na viac než jednej.",
@@ -5177,7 +5220,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.work.notLinked": "Nepriradené",
   "usage.work.more": "{titles} a ďalších: {n}",
   "usage.work.all":
-    "nahlásil {n, plural, one {agent} few {všetky # konverzácie} other {všetkých # konverzácií}}",
+    "nahlásené od {n, plural, one {agenta} few {všetkých # konverzácií} other {všetkých # konverzácií}}",
   "usage.work.some": "neúplné: hlásilo {reported} z {n} konverzácií",
   "usage.work.partial":
     "neúplné: {partial, plural, one {# konverzácia mohla} few {# konverzácie mohli} other {# konverzácií mohlo}} použiť viac, než sa nahlásilo",
@@ -5262,7 +5305,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdicts.column.when": "Kedy",
   "usage.cycles": "Ako dlho trvali Tasky",
   "usage.cycles.about":
-    "Každý Task od prvého presunu do In progress po prvý presun do Done, v období podľa času prvého dokončenia.",
+    "Každý Task od prvého presunu do „Prebieha“ po prvý presun do „Hotovo“, v období podľa času prvého dokončenia.",
   "usage.cycles.median":
     "Medián {time} od prvého začiatku po prvé dokončenie, z {n, plural, one {# Tasku} few {# Taskov} other {# Taskov}} prvýkrát dokončených v tomto období. Vrátenie hodiny nespúšťa odznova.",
   "usage.cycles.none": "V tomto období sa žiadny Task prvýkrát nedokončil.",
@@ -5279,13 +5322,29 @@ export const LINES: LanguageFile["LINES"] = {
     "Podľa dátumu, keď sa rutina spustila alebo vynechala. Koľko z toho, čo spustila, je zadržaných pre vás alebo zlyhalo, sa číta teraz a žiadosť sa cez reštart neuchováva.",
   "usage.routines.none": "V tomto období sa nespustila žiadna rutina.",
   "usage.routines.some":
-    "{n, plural, one {# rutina spustila alebo vynechala} few {# rutiny spustili alebo vynechali} other {# rutín spustilo alebo vynechalo}} termín v tomto období.",
+    "{n, plural, one {# rutina sa spustila alebo vynechala} few {# rutiny sa spustili alebo vynechali} other {# rutín sa spustilo alebo vynechalo}} termín v tomto období.",
   "usage.routines.count":
     "spustenia: {fired}, vynechané: {missed}; spustené Tasky: {launched}, z nich zadržané pre vás: {held} a zlyhané: {failed}; odmietnuté: {refused}, nepodarilo sa spustiť: {notStarted}",
   "usage.routines.unfinished":
     "{n, plural, one {# spustenie nemá zaznamenaný koniec a nepočíta} few {# spustenia nemajú zaznamenaný koniec a nepočítajú} other {# spustení nemá zaznamenaný koniec a nepočíta}} sa ako spustené.",
   "usage.routines.unread":
     "{n, plural, one {# spustený Thread sa nedal prečítať} few {# spustené Thready sa nedali prečítať} other {# spustených Threadov sa nedalo prečítať}}, takže nie je známe, či {n, plural, one {je zadržaný alebo zlyhal} few {sú zadržané alebo zlyhali} other {je zadržaných alebo zlyhaných}}.",
+  "warden.ask": "Opýtať sa Wardenu",
+  "warden.asking": "Pýta sa Wardenu…",
+  "warden.asks": "Spustí {cli} nad úložiskom {store}.",
+  "warden.asked": "Tak, ako odpovedal {cli} z úložiska {store}.",
+  "warden.noStore": "Na {store} nie je žiadne úložisko Wardenu. Vytvorí ho `node scripts/warden.mjs`.",
+  "warden.openRun": "Otvoriť jeho beh",
+  "warden.coverage": "Pokrytie podľa požiadaviek, z Wardenu",
+  "warden.coverage.none": "V úložisku nie je žiadna požiadavka.",
+  "warden.unlinked": "Žiadne vykonanie v úložisku neobsahuje {keys}",
+  "warden.latest": "naposledy odpovedalo vykonanie {execution}",
+  "warden.flaky": "Nestabilné testy, z Wardenu",
+  "warden.flaky.none": "Warden neoznačuje žiadny test v úložisku za nestabilný.",
+  "warden.flaky.flaky": "Nestabilný",
+  "warden.flaky.quarantined": "V karanténe",
+  "warden.flaky.events":
+    "{n, plural, one {# udalosť karantény} few {# udalosti karantény} other {# udalostí karantény}}",
   "usage.notDrawn": "Zatiaľ sa nekreslí",
   "usage.notDrawn.days": "Náklady a tokeny za deň",
   "usage.notDrawn.days.why":
@@ -5334,8 +5393,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notFormingRuns": "netvorí behy",
   "app.recordingRunsNotDrawingThem": "zaznamenáva behy, nekreslí ich",
   "app.recordingEveryLine": "zaznamenáva každý riadok",
-  "app.moreForAllOfThem": "{dropped} ďalších · {referenceChord} pre všetky",
-  "app.moreInSettingsUnderKeyboard": "{dropped} ďalších v Nastaveniach, v časti Klávesnica",
+  "app.moreForAllOfThem": "Ďalšie: {dropped} · {referenceChord} pre všetky",
+  "app.moreInSettingsUnderKeyboard": "Ďalšie v Nastaveniach, v časti Klávesnica: {dropped}",
   "app.hide": "Skryť",
   "app.cacheRead": "čítanie z cache",
   "app.cacheWrite": "zápis do cache",
@@ -5431,7 +5490,7 @@ export const LINES: LanguageFile["LINES"] = {
   "codeBlock.thisFenceIsNotClosed":
     "Tento ohradený blok nie je v súbore uzavretý, takže všetko za ním sa zobrazuje ako kód.",
   "commandHistory.moreLines":
-    "… {n, plural, one {# ďalší riadok} few {# ďalšie riadky} other {# ďalších riadkov}} …",
+    "… {n, plural, one {# ďalší riadok} few {# ďalšie riadky} other {# ďalších riadkov}}",
   "commandHistory.thereIsNoPaneTo": "Niet panela, do ktorého poslať príkaz.",
   "commandHistory.theFocusedPaneHasNo":
     "Aktívny panel nemá shell, ku ktorému sa toto okno dostane, takže sa nič nenapísalo.",
@@ -5443,8 +5502,8 @@ export const LINES: LanguageFile["LINES"] = {
   "commandHistory.noCommandYouHaveRun": "Žiadny príkaz, ktorý ste spustili, nezodpovedá „{query}“.",
   "commandHistory.commandsAppearHereAsYou":
     "Príkazy sa tu objavujú, ako ich spúšťate, zo všetkých panelov a projektov.",
-  "commandHistory.closeBelow": "zavrie nižšie",
-  "commandHistory.returnsToThePane": "vráti do panela.",
+  "commandHistory.closeBelow": "Tlačidlo Zavrieť nižšie",
+  "commandHistory.returnsToThePane": "vás vráti do panela.",
   "commandHistory.commandHistoryResults": "Výsledky histórie príkazov",
   "commandHistory.thisFailedTheLastTime": "Pri poslednom spustení toto zlyhalo",
   "commandHistory.failedLastTime": "naposledy zlyhal",
@@ -5567,7 +5626,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Táto karta dostane názov a nechá si ho, nech sa program v nej volá akokoľvek. Return ju premenuje; Escape zatvorí bez premenovania. Ak chcete názov vrátiť panelu, premenujte kartu v páse a pole nechajte prázdne.",
   "commandPalette.newNameForThisTab": "Nový názov tejto karty",
   "commandPalette.renamePane": "Premenovať panel",
-  "commandPalette.inTheWellsHeader": "v hlavičke studne",
+  "commandPalette.inTheWellsHeader": "v hlavičke panela",
   "commandPalette.replaceThisTabWith": "Nahradiť túto kartu: {name}",
   "commandPalette.saveThisTabAsA": "Uložiť túto kartu ako rozloženie",
   "commandPalette.theTabsAndPanesOf":
@@ -5621,7 +5680,7 @@ export const LINES: LanguageFile["LINES"] = {
   "completionMenu.nothingIsTypedAtThe":
     "Pri prompte nie je nič napísané. Napíšte časť príkazu a stlačte znova.",
   "completionMenu.tervinCouldNotCompleteThis": "Tervin nedokázal tento riadok doplniť: {reason}",
-  "completionMenu.yourShellWasAskedAnd": "Vášho shellu sa opýtalo a pre tento riadok nič neponúkol.",
+  "completionMenu.yourShellWasAskedAnd": "Váš shell dostal otázku a pre tento riadok nič neponúkol.",
   "connectionsPanel.here": "Tu",
   "connectionsPanel.addAConnectionRenameIt":
     "Pridajte pripojenie, premenujte ho, zabudnite ho. Toto je editor.",
@@ -5649,9 +5708,9 @@ export const LINES: LanguageFile["LINES"] = {
   "connectionsPanel.history": "história",
   "connectionsPanel.runsMosh": "Spustí: mosh {alias}",
   "connectionsPanel.noHostsInSshConfig": "V ~/.ssh/config nie sú žiadni hostitelia. Blok",
-  "connectionsPanel.stanzaWithA": "začínajúci riadkom",
+  "connectionsPanel.stanzaWithA": "s riadkom",
   "connectionsPanel.underItAppearsHereTervin":
-    "sa tu zobrazí; Tervin ten súbor číta a nikdy ho nezapisuje, takže ho pridajte tam a",
+    "pod ním sa tu zobrazí; Tervin ten súbor číta a nikdy doň nezapisuje, takže ho pridajte tam a",
   "connectionsPanel.below": "nižšie.",
   "connectionsPanel.attached": "pripojená",
   "connectionsPanel.attachAsTabs": "Pripojiť ako karty",
@@ -5719,24 +5778,24 @@ export const LINES: LanguageFile["LINES"] = {
     "Aktívny panel nemá shell, ku ktorému sa toto okno dostane, takže sa nič nenapísalo.",
   "describeCommand.describeACommand": "Opísať príkaz",
   "describeCommand.describeWhatTheCommandShould": "Opíšte, čo má príkaz robiť",
-  "describeCommand.lookingForModelEndpoints": "Hľadajú sa koncové body modelov.",
+  "describeCommand.lookingForModelEndpoints": "Hľadajú sa endpointy modelov.",
   "describeCommand.tervinCouldNotFindOut":
-    "Tervin nedokázal zistiť, ktoré koncové body bežia, takže sa zatiaľ nedá nič pýtať.",
+    "Tervin nedokázal zistiť, ktoré endpointy bežia, takže sa zatiaľ nedá nič pýtať.",
   "describeCommand.lookAgain": "Pozrieť znova",
   "describeCommand.noEndpointOpenSettings":
-    "Žiadny koncový bod modelov neodpovedá, takže niet koho sa pýtať a nič sa neposiela. Spustite miestny server, napríklad LM Studio alebo Ollama, alebo pridajte koncový bod v Nastaveniach, Agenti: {control}.",
+    "Žiadny endpoint modelov neodpovedá, takže niet koho sa pýtať a nič sa neposiela. Spustite miestny server, napríklad LM Studio alebo Ollama, alebo pridajte endpoint v Nastaveniach, Agenti: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Nastavenia v palete príkazov",
   "describeCommand.answeredBy": "Odpovedal",
   "describeCommand.sendsOnlyWhatYouTyped":
     "Posiela len to, čo ste napísali vyššie, s pokynom žiadajúcim jeden riadok, do {displayName}, a používa prvý model, ktorý vypisuje. Agenti, ktorí vedia konať, sa tu neponúkajú. Zoznam sa prečítal pri otvorení tohto poľa.",
-  "describeCommand.asking": "Pýta sa {displayName}.",
+  "describeCommand.asking": "Otázka pre {displayName}.",
   "describeCommand.didNotGiveALine": "{displayName} nedal riadok: {reason}",
   "describeCommand.enterAsksEnterFillsThe":
     "Enter sa pýta; ⌘Enter vyplní prompt riadkom ako napísaný text. Return sa s ním neposiela; platia klávesové väzby vášho shellu.",
   "describeCommand.noModelEndpointAnsweredSo":
-    "Žiadny koncový bod modelov neodpovedal, takže niet koho sa opýtať.",
+    "Žiadny endpoint modelov neodpovedal, takže niet koho sa opýtať.",
   "describeCommand.typeWhatTheCommandShould": "Najprv napíšte, čo má príkaz robiť.",
-  "describeCommand.alreadyAsking": "Už sa pýta {displayName}.",
+  "describeCommand.alreadyAsking": "Už sa čaká na odpoveď: {displayName}.",
   "describeCommand.ask": "Opýtať sa",
   "describeCommand.thereIsNoLineTo": "Zatiaľ niet riadka na vyplnenie: najprv sa opýtajte.",
   "describeCommand.fillThePrompt": "Vyplniť prompt",
@@ -5747,8 +5806,8 @@ export const LINES: LanguageFile["LINES"] = {
   "directoryJump.directoryQuery": "Dopyt na adresár",
   "directoryJump.noDirectoryYouHaveVisited": "Žiadny adresár, ktorý ste navštívili, nezodpovedá „{query}“.",
   "directoryJump.directoriesAppearHereAsYou": "Adresáre sa tu objavujú, ako do nich vstupujete cez cd.",
-  "directoryJump.closeBelow": "zavrie nižšie",
-  "directoryJump.returnsToThePane": "vráti do panela.",
+  "directoryJump.closeBelow": "Tlačidlo Zavrieť nižšie",
+  "directoryJump.returnsToThePane": "vás vráti do panela.",
   "directoryJump.directories": "Adresáre",
   "directoryJump.thisDirectoryNoLongerExists": "Tento adresár už neexistuje",
   "directoryJump.goneClickToForget": "preč: kliknutím zabudnete",
@@ -5759,10 +5818,10 @@ export const LINES: LanguageFile["LINES"] = {
     "a Return nechá na vás. Return sa s tým neposiela; platia klávesové väzby vášho shellu.",
   "directoryJump.close": "Zavrieť",
   "fileExplorer.nothingHere": "Nič tu nie je.",
-  "fileExplorer.dotfilesAreHidden": "Bodkové súbory sú skryté.",
+  "fileExplorer.dotfilesAreHidden": "Bodkové súbory sú skryté. Tlačidlo",
   "fileExplorer.dotfiles": "Bodkové súbory",
   "fileExplorer.aboveListsThem": "vyššie ich vypíše.",
-  "fileExplorer.ignoredEntriesMayBeWithheld": "Ignorované položky môžu byť zadržané.",
+  "fileExplorer.ignoredEntriesMayBeWithheld": "Ignorované položky môžu byť zadržané. Tlačidlo",
   "fileExplorer.ignored": "Ignorované",
   "fileExplorer.newTabInTheCommand": "Nová karta v palete príkazov",
   "fileExplorer.opensAShellHere": "tu otvorí shell.",
@@ -5798,7 +5857,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.efforts": "Úrovne úsilia",
   "launchModal.conversationalThisRuntimeWritesNo": "Konverzačný: tento runtime nezapisuje žiadne súbory.",
   "launchModal.permissionMode": "· režim povolení {permissionMode}",
-  "launchModal.everyCheckHeld": "každá kontrola držaná",
+  "launchModal.everyCheckHeld": "všetky kontroly prešli",
   "launchModal.observedAtThrough": "{level}, pozorované v {evidence} cez {destination}",
   "launchModal.configuredNotYetObserved": "nakonfigurované, zatiaľ nepozorované: {note}",
   "launchModal.configuredNotYetObserved2": "nakonfigurované, zatiaľ nepozorované",
@@ -5836,7 +5895,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.lane2": ", dráha {letter}",
   "launchModal.roleRecordedOnTheTask": "Rola zaznamenaná na Tasku",
   "launchModal.noRolesAreDefinedIn":
-    "V tomto projekte nie sú definované žiadne roly, takže toto spustenie žiadnu nezaznamená. Definujete ju v Nastavenia → Rozšírené → Roly.",
+    "V tomto projekte nie sú definované žiadne roly, takže toto spustenie žiadnu nezaznamená. Definujete ju v časti Nastavenia → Rozšírené → Roly.",
   "launchModal.role": "Rola",
   "launchModal.selectABaseBranch": "Vyberte základnú vetvu",
   "launchModal.localBranches": "Miestne vetvy",
@@ -5958,7 +6017,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.thisNotebookIsEmpty": "Tento notebook je prázdny.",
   "notebook.edit": "Upraviť",
   "notebook.belowAddsProseAndCommand":
-    "nižšie pridáva prózu a bunky s príkazmi; bunka je jeden príkaz, spúšťané po jednej.",
+    "nižšie pridáva prózu a bunky s príkazmi; bunka je jeden príkaz a bunky sa spúšťajú po jednej.",
   "notebook.thisNotebookHasNotBeen2":
     "Tento notebook sa ešte nezapísal. Export je zo súboru, takže ho najprv uložte.",
   "notebook.exportToAFile": "Exportovať do súboru",
@@ -6010,8 +6069,8 @@ export const LINES: LanguageFile["LINES"] = {
   "pasteHistory.nothingYouCopiedOrPasted": "Nič, čo ste tu skopírovali alebo vložili, nezodpovedá „{query}“.",
   "pasteHistory.whatYouCopyOrPaste":
     "To, čo skopírujete alebo vložíte v Tervine, sa objaví tu. Nič skopírované v inej aplikácii nie: Tervin nevie čítať systémovú schránku a nesleduje ju.",
-  "pasteHistory.closeBelow": "zavrie nižšie",
-  "pasteHistory.returnsToThePane": "vráti do panela.",
+  "pasteHistory.closeBelow": "Tlačidlo Zavrieť nižšie",
+  "pasteHistory.returnsToThePane": "vás vráti do panela.",
   "pasteHistory.pasteHistoryEntries": "Položky histórie vkladania",
   "pasteHistory.enterPastesItAtThe":
     "Enter to vloží k promptu panela ako ⌘V. Return sa s tým neposiela. Drží sa len v pamäti, najviac {pASTEHISTORYCAP} položiek, a po ukončení Tervinu je preč.",
@@ -6082,7 +6141,7 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.projectRoot": "koreň projektu",
   "promptHistory.keptTheLastDaysOf":
     "Ponechaná história agentov za posledné dni ({days}) a odstránené staršie udalosti: {n}. Staršie záznamy auditu sa mažú na pozadí. Blockov sa to nedotklo.",
-  "promptHistory.agentHistoryAndTheAudit": "História agentov a záznam auditu sa budú uchovávať neobmedzene.",
+  "promptHistory.agentHistoryAndTheAudit": "História agentov a auditný záznam sa budú uchovávať neobmedzene.",
   "promptHistory.agentHistoryIsKeptFor":
     "História agentov sa uchováva toľkoto dní: {days}. Nič nebolo dosť staré na odstránenie. Staršie záznamy auditu sa mažú na pozadí.",
   "promptHistory.prompts": "Prompty",
@@ -6111,7 +6170,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.deleteAgentEventsAndAudit":
     "Zmazať udalosti agentov a záznamy auditu staršie ako toľkoto dní: {days}",
   "promptHistory.thisCoversAgentHistorySaved":
-    "Zahŕňa to históriu agentov, uložený výstup panelov a záznam auditu. Príkazy a výstup zaznamenaný v ich Blockoch sa uchovávajú.",
+    "Zahŕňa to históriu agentov, uložený výstup panelov a auditný záznam. Príkazy a výstup zaznamenaný v ich Blockoch sa uchovávajú.",
   "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: zisťuje sa, aká aktuálna je jeho snímka.",
   "proofmeshFresh.stopKeepingItFresh": "Prestať ho udržiavať aktuálny",
   "proofmeshFresh.keepItFresh": "Udržiavať ho aktuálny",
@@ -6134,7 +6193,7 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.close": "Zavrieť",
   "savedCommands.thisIsWhatWillBe": "Toto sa napíše",
   "savedCommands.notFilledInOneWith":
-    "Nevyplnené: {unfilled}. Časť s predvolenou hodnotou sa pošle s touto hodnotou; časť bez nej sa pošle ako zástupný text, tak ako je napísaný.",
+    "Nevyplnené: {unfilled}. Pole s predvolenou hodnotou sa pošle ako táto hodnota; pole bez nej sa pošle ako zástupný text, tak ako je napísaný.",
   "savedCommands.itIsTypedIntoThe": "Napíše sa do panela bez Return; platia klávesové väzby vášho shellu.",
   "savedCommands.back": "Späť",
   "savedCommands.typeIntoThePane": "Napísať do panela",
@@ -6173,7 +6232,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.blocksResumeAtItsShells":
     "Blocky pokračujú pri ďalšom prompte jeho shellu; už bežiaci príkaz sa nezaznamená.",
   "terminalPane.aCommandStartedInThis":
-    "V tomto paneli sa spustil príkaz bez značky konca promptu pred ním. Blocky sa stále zaznamenávajú; studňa ich nevie nakresliť a riadok, ktorý píšete, sa nedá prečítať.",
+    "V tomto paneli sa spustil príkaz bez značky konca promptu pred ním. Blocky sa stále zaznamenávajú; terminál ich nevie nakresliť a riadok, ktorý píšete, sa nedá prečítať.",
   "terminalPane.aPromptWasDrawnHere":
     "Tu sa nakreslil prompt a nasledoval výstup bez značky konca promptu aj bez značky príkazu medzi nimi. Nič v tomto paneli sa nezaznamenáva ako Block.",
   "terminalPane.theShellAtThisPrompt":
@@ -6210,7 +6269,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.tervinAskedForASession": "Tervin si tu vyžiadal reláciu a zatiaľ nedostal odpoveď.",
   "terminalPane.notRecordingCommands": "príkazy sa nezaznamenávajú",
   "terminalPane.somePromptMarks": "niektoré značky promptu",
-  "terminalPane.shellIntegrationOn": "integrácia shellu zapnutá",
+  "terminalPane.shellIntegrationOn": "integrácia so shellom zapnutá",
   "terminalPane.tervinsHookIsLoadedHere":
     "Hook Tervinu je tu načítaný, takže každý príkaz, ktorý nahlási, sa stane behom.",
   "terminalPane.running": "beží: {running}",
@@ -6251,10 +6310,10 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.reattach": "Znova pripojiť",
   "terminalPane.newSession": "Nová relácia",
   "terminalPane.tervinNoLongerHasThe":
-    "Tervin už nemá príkaz, ktorý sa dostal na hostiteľa, takže sa nedokáže znova pripojiť. Otvorte hostiteľa znova z Pripojení.",
+    "Tervin už nemá príkaz, ktorým sa pripojil k hostiteľovi, takže sa nedokáže znova pripojiť. Otvorte hostiteľa znova z Pripojení.",
   "terminalPane.ended": "{command} sa skončil.",
   "terminalPane.exitedWithStatus": "{command} sa skončil so stavom {exitCode}.",
-  "terminalPane.reconnectRunsItAgain": "{ended} Znova pripojiť ho spustí znova: {nEWSESSION}",
+  "terminalPane.reconnectRunsItAgain": "{ended} Tlačidlo „Znova pripojiť“ ho spustí ešte raz: {nEWSESSION}",
   "terminalPane.runningAgain": "Znova sa spúšťa {command}: {nEWSESSION}",
   "terminalPane.aNewShellOnThe":
     "nový shell na hostiteľovi, pod výstupom vyššie. Spojenie s predchádzajúcim sa skončilo a nič vyššie sa neobnovuje.",
@@ -6268,7 +6327,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.searchInThisPane": "Hľadať v tomto paneli",
   "terminalPane.renamePane": "Premenovať panel",
   "terminalPane.clearTerminal": "Vyčistiť terminál",
-  "terminalPane.movePaneToTab": "Presunúť panel na kartu: {tabDisplayTitle}",
+  "terminalPane.movePaneToTab": "Presunúť panel do karty: {tabDisplayTitle}",
   "terminalPane.confirmPaste": "Potvrdiť vloženie",
   "terminalPane.pasteLines": "Vložiť riadky ({lines})?",
   "terminalPane.enablingBracketedPasteInYour":
@@ -6279,7 +6338,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.opensInTheEditorYou": "Otvorí sa v editore, ktorý ste vybrali v Nastaveniach.",
   "terminalPane.opensWithYourDefaultApplication": "Otvorí sa predvolenou aplikáciou pre tento súbor.",
   "terminalPane.open": "Otvoriť",
-  "themeEditor.defaultTextInTheWell": "Predvolený text v studni",
+  "themeEditor.defaultTextInTheWell": "Predvolený text v termináli",
   "themeEditor.cursor": "Kurzor",
   "themeEditor.copy": "{name} kópia",
   "themeEditor.thisIsNotAPalette": "Toto ešte nie je paleta.",
@@ -6312,12 +6371,12 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.previewTerminal": "Náhľad · terminál {name}",
   "themeEditor.oneColourIsNotA": "Jedna farba ešte nie je hex hodnota, takže toto je posledná celá paleta.",
   "themeEditor.contrastCannotBeMeasuredUntil": "Kontrast sa nedá zmerať, kým každá farba nie je hex hodnota.",
-  "themeEditor.whatTheWellIsRead": "cez čo sa číta studňa, kde WCAG AA je {aa}:1",
+  "themeEditor.whatTheWellIsRead": "cez čo sa číta terminál, kde WCAG AA je {aa}:1",
   "themeEditor.aProgramsOwnOutputUnreadable": "vlastný výstup programu, nečitateľný pod {aaLarge}:1",
   "themeEditor.contrast": "Kontrast",
-  "themeEditor.aWarningNotABlock": "Upozornenie, nie blokovanie: paleta sa uloží tak či tak.",
+  "themeEditor.aWarningNotABlock": "Varovanie, nie blokovanie: paleta sa uloží tak či tak.",
   "themeEditor.ansiBlackIsExactlyThe":
-    "ansi čierna je presne studňa, takže program, ktorý ňou vyplní blok, nenakreslí nič",
+    "ansi čierna je presne farba pozadia terminálu, takže program, ktorý ňou vyplní blok, nenakreslí nič",
   "themeEditor.measuredOnTheTerminalThe":
     "{name} · {ratio} · {ratio2} · merané na termináli {name2}, ktorý platí",
   "themeEditor.paletteSlotsOnTheTerminal":
@@ -6338,7 +6397,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threadPanel.gate": "Brána",
   "threadPanel.cost": "Náklady",
   "threadRecord.inProgress": "prebieha",
-  "threadRecord.toDo": "urobiť",
+  "threadRecord.toDo": "treba urobiť",
   "tmuxSessions.detach": "Odpojiť",
   "tmuxSessions.cancel": "Zrušiť",
   "tmuxSessions.attachAsTabs": "Pripojiť ako karty",
@@ -6352,7 +6411,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.nothingWasSaved2": "Nič sa neuložilo. {reason}",
   "triggers.nothingWasSaved3": "Nič sa neuložilo. {aboutTrigger}",
   "triggers.savedTriggersMatchingOutputNow":
-    "Uložené. {n, plural, one {Výstup teraz porovnáva # spúšťač.} few {Výstup teraz porovnávajú # spúšťače.} other {Výstup teraz porovnáva # spúšťačov.}}",
+    "Uložené. {n, plural, one {# spúšťač teraz porovnáva výstup.} few {# spúšťače teraz porovnávajú výstup.} other {# spúšťačov teraz porovnáva výstup.}}",
   "triggers.theListNowShowsTheirs":
     "{reason} Zoznam teraz ukazuje ich spúšťače s vašimi zmenami navrchu; skontrolujte ho a potom uložte.",
   "triggers.matchingOutputNowOfStored":
@@ -6380,30 +6439,30 @@ export const LINES: LanguageFile["LINES"] = {
     "Ukážkový výstup. Vložte, čo panel vypísal: tento text prehľadá engine, ktorý beží pre panel, bez panela, súboru či procesu za ním.",
   "triggers.whatAMatchDoesChosen":
     "Čo urobí zhoda, vybrané tu. Spúšťač, ktorý nežiada nič z toho, sa zhoduje potichu.",
-  "triggers.saySoInTheNotice": "Povedať to v paneli oznámení",
+  "triggers.saySoInTheNotice": "Povedať to v lište oznámení",
   "triggers.oneLineNamingThisTrigger":
-    "Jeden riadok, ktorý menuje tento spúšťač a riadok, ktorý sa zhodoval; kým sa zhoduje ďalej, počíta sa namiesto opakovania.",
+    "Jeden riadok, ktorý menuje tento spúšťač a riadok so zhodou; kým sa zhody nachádzajú ďalej, počíta sa namiesto opakovania.",
   "triggers.noteTheMatchOnThe": "Poznamenať zhodu na Block",
   "triggers.writesTheMatchedLineOnto":
-    "Zapíše zhodný riadok na Block, v ktorom príkaz bežal. Potrebuje Block: panel bez integrácie shellu, alebo otvorený priamo na inom stroji, sa porovná, no poznámku nie je kam zapísať.",
+    "Zapíše riadok so zhodou na Block, v ktorom príkaz bežal. Potrebuje Block: panel bez integrácie so shellom, alebo otvorený priamo na inom stroji, sa porovná, no poznámku nie je kam zapísať.",
   "triggers.noOpenPaneIsForming":
     "Žiadny otvorený panel práve netvorí Blocky, takže poznámka nemá na čom pristáť.",
   "triggers.runACommand": "Spustiť príkaz",
   "triggers.waitsForTheMatchedCommand":
-    "Počká, kým sa zhodný príkaz dokončí, a potom ho predloží Tervin Rules ako aktérovi bez dozoru: napíše sa k promptu, len ak to dovolí pravidlo alebo človek. Spúšťač, ktorý už niečo vykonáva, to nespustí znova, a zhoda v paneli bez hraníc príkazov sa odmietne menovite.",
+    "Počká, kým sa dokončí príkaz, v ktorom sa našla zhoda, a potom ho predloží Tervin Rules ako aktérovi bez dozoru: napíše sa k promptu, len ak to dovolí pravidlo alebo človek. Spúšťač, ktorý už niečo vykonáva, ho nespustí znova a zhoda v paneli bez hraníc príkazov sa odmietne menovite.",
   "triggers.startAThreadAboutThe": "Spustiť Thread o zhode",
   "triggers.waitsForTheMatchedCommand2":
-    "Počká, kým sa zhodný príkaz dokončí, a potom spustí jeden Thread s vaším promptom a priloženým výstupom toho príkazu.",
-  "triggers.attachTheOutputOfThe": "Priložiť výstup príkazu, ktorý sa zhodoval",
+    "Počká, kým sa dokončí príkaz, v ktorom sa našla zhoda, a potom spustí jeden Thread s vaším promptom a priloženým výstupom toho príkazu.",
+  "triggers.attachTheOutputOfThe": "Priložiť výstup príkazu, v ktorom sa našla zhoda",
   "triggers.theOnlyThingOnThis":
     "Jediná vec na tejto stránke, ktorá z tohto stroja niečo posiela, a jediný súhlas na to. Bez neho sa nespustí žiadny Thread.",
   "triggers.thisTriggerAlsoAsksTo": "Tento spúšťač tiež žiada: {kept}.",
   "triggers.pasteOutputAboveToSee":
     "Vložte vyššie výstup a uvidíte, ktoré jeho riadky tomuto vzoru zodpovedajú.",
   "triggers.thePatternCompiledAndMatched":
-    "Vzor sa zostavil a nezhodoval sa so žiadnym riadkom tejto ukážky, čo je iná odpoveď než vzor, ktorý sa nedal zostaviť.",
+    "Vzor sa zostavil a nenašiel zhodu v žiadnom riadku tejto ukážky, čo je iná odpoveď než vzor, ktorý sa nedal zostaviť.",
   "triggers.matchingLines":
-    "{n, plural, one {# zhodný riadok} few {# zhodné riadky} other {# zhodných riadkov}}",
+    "{n, plural, one {# riadok so zhodou} few {# riadky so zhodou} other {# riadkov so zhodou}}",
   "triggers.theNumbersAreTheOnes":
     ". Čísla sú tie, ktorými čísluje Block, počítané od prvého riadka výstupu.",
   "triggers.lineCutToWhatThe": "riadok skrátený na to, čo číta skener",
@@ -6418,17 +6477,17 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.offInTheFile": "vypnuté v súbore",
   "triggers.runs": "Spúšťa: {command}",
   "triggers.startsAThread": "Spustí Thread: {prompt}",
-  "triggers.matchedCommandsOutputAttached": "(priložený výstup zhodného príkazu)",
+  "triggers.matchedCommandsOutputAttached": "(priložený výstup príkazu, ktorý vyhovel)",
   "triggers.noOutputAttachedSoNothing": "(žiadny výstup nepriložený, takže sa nič nespustí)",
   "triggers.asksToRunACommand":
-    "„{name}“ žiada spustiť príkaz a jeho príkazový riadok je prázdny. Prázdny príkazový riadok stlačí Return pri prompte ktoréhokoľvek panela, ktorý sa zhodoval.",
+    "„{name}“ žiada spustiť príkaz a jeho príkazový riadok je prázdny. Prázdny príkazový riadok stlačí Return pri prompte ktoréhokoľvek panela, v ktorom sa našla zhoda.",
   "triggers.asksToStartAThread":
     "„{name}“ žiada spustiť Thread a jeho prompt je prázdny. Prompt je všetko, čo by sa poslalo.",
   "triggers.theNoteOnTheBlock": "poznámka na Blocku",
   "triggers.theOutputItAttachesTo": "výstup, ktorý prikladá k Threadu",
   "triggers.thePromptItWouldType": "prompt, ku ktorému by napísal svoj príkaz",
   "triggers.noOpenPaneIsForming2":
-    "Žiadny otvorený panel netvorí Blocky, takže {n, plural, one {toto nemá} few {toto nemá} other {toto nemá}} k čomu ukotviť: {what}. Zhoda sa aj tak nahlási.",
+    "Žiadny otvorený panel netvorí Blocky, takže {n, plural, one {sa toto nemá} few {sa toto nemá} other {sa toto nemá}} k čomu ukotviť: {what}. Zhoda sa aj tak nahlási.",
   "universalSearch.anyTime": "Kedykoľvek",
   "universalSearch.pastDay": "Posledný deň",
   "universalSearch.pastWeek": "Posledný týždeň",
@@ -6437,7 +6496,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Nedal sa zostaviť filter} few {Nedali sa zostaviť filtre} other {Nedalo sa zostaviť filtre}} {named}: {reasons} {n, plural, one {Chýba} few {Chýbajú} other {Chýbajú}} tu, pretože čítanie zlyhalo, nie preto, že by nebolo z čoho vyberať.",
   "universalSearch.blocks": "Blocky",
   "universalSearch.noBlockMatchesBlocksNeed":
-    "„{query}“ nezodpovedá žiadny Block. Blocky potrebujú integráciu shellu: spustite v termináli príkaz a jeho text, výstup a kód ukončenia sa tu dajú prehľadávať.",
+    "„{query}“ nezodpovedá žiadny Block. Blocky potrebujú integráciu so shellom: spustite v termináli príkaz a jeho text, výstup a kód ukončenia sa tu dajú prehľadávať.",
   "universalSearch.prompts": "Prompty",
   "universalSearch.noPromptOrReplyMatches":
     "„{query}“ nezodpovedá žiadny prompt ani odpoveď. Uvažovanie agenta je z indexu zámerne vynechané, takže frázu, ktorá sa objavila len tam, nemožno nájsť.",
@@ -6455,7 +6514,7 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.tag": "Štítok",
   "universalSearch.thereIsNoFocusedPane": "Niet aktívneho panela, do ktorého vložiť „{command}“.",
   "universalSearch.thisBuildDoesNotKnow":
-    "Toto zostavenie nevie, čo prehľadáva zdroj „{source}“, takže nevie povedať, čo by sa tu zhodovalo. Hostiteľská časť je novšia než toto rozhranie.",
+    "Tento build nevie, čo prehľadáva zdroj „{source}“, takže nevie povedať, čo by tu vyhovelo. Hostiteľská časť je novšia než toto rozhranie.",
   "universalSearch.typeToSearchWhatThe":
     "Písaním prehľadáte, čo držia otvorené panely, príkazy, ktoré ste spustili, prompty a odpovede každého Threadu, názvy a text súborov v tomto projekte a commity tohto repozitára.",
   "universalSearch.blocksPromptsFileNamesAnd":
@@ -6468,13 +6527,13 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.thereIsNoTableBehind":
     "Za nimi nie je žiadna tabuľka, takže to nie je tá istá odpoveď ako „nič sa nenašlo“.",
   "universalSearch.undrawn":
-    "Tento zdroj nahlásil {n, plural, one {# zhodu} few {# zhody} other {# zhôd}} a toto zostavenie {n, plural, one {ju} few {ich} other {ich}} nedokázalo nakresliť.",
+    "Tento zdroj nahlásil {n, plural, one {# zhodu} few {# zhody} other {# zhôd}} a tento build {n, plural, one {ju} few {ich} other {ich}} nedokázalo nakresliť.",
   "universalSearch.notSearched": "neprehľadané",
   "universalSearch.matches": "{n, plural, one {# zhoda} few {# zhody} other {# zhôd}}",
   "universalSearch.soFar": "zatiaľ {counted}",
   "universalSearch.theMostAskedFor": "{counted} · najviac, čo sa žiadalo",
   "universalSearch.aPaneThatHasClosed": "panel, ktorý sa zavrel",
-  "universalSearch.open": "otvorený",
+  "universalSearch.open": "otvoriť",
   "webPage.webPage": "webová stránka: {site}",
   "welcome.aTerminalFirstAgentsRun":
     "Najprv terminál. Agenti bežia vedľa vášho shellu a Tervin vedie záznam, čo každý z nich urobil.",
@@ -6495,7 +6554,7 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.externalControl": "Externé ovládanie:",
   "welcome.andApplescriptSettingsBridge": "a AppleScript (Nastavenia › Most)",
   "welcome.andProjectFilesOverMcp":
-    "a súbory projektu cez MCP, každé vlastným prepínačom (Nastavenia › Most)",
+    ", ako aj súbory projektu cez MCP, každé vlastným prepínačom (Nastavenia › Most)",
   "welcome.touchIdInFrontOf": "Touch ID pred schváleniami High a Critical",
   "welcome.bannersRaisedByAProgram": "Upozornenia vyvolané programom v paneli (Nastavenia › Upozornenia)",
   "welcome.tokenUseCostMachineLoad":
@@ -6519,7 +6578,7 @@ export const LINES: LanguageFile["LINES"] = {
     ".tervin/ tohto projektu nie je povolený, takže z neho nič nemožno spustiť, kým sa neprečítajú príkazové riadky.",
   "workflows.openProjectDirectory": "Otvoriť adresár projektu",
   "workflows.discoveryStoppedAtItsCap":
-    "Objavovanie sa zastavilo na svojom limite, takže toto je časť toho, čo tam je, nie všetko.",
+    "Hľadanie sa zastavilo na svojom limite, takže toto je len časť toho, čo tam je, nie všetko.",
   "workflows.aWorkflowRunsInThe":
     "Workflow beží v aktívnom paneli, po jednom kroku. Každý krok ide najprv cez Tervin Rules a beh sa zastaví na prvom, ktorý neuspeje. Export zapíše súbor tam, kam ho na tomto stroji nasmerujete.",
   "workflows.warpFormatOneCommand": "Formát Warp · jeden príkaz",
@@ -6530,7 +6589,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nájdený · nepovolený. Jeho príkazové riadky nemožno pripraviť, kým sa .tervin/ tohto projektu nepovolí.",
   "workflows.declaredUnderArgumentsAndUsed":
     "{unusedArguments} je deklarované pod arguments: a nepoužíva to žiadny príkaz.",
-  "workflows.keysThisBuildDoesNot": "Kľúče, na ktoré toto zostavenie nereaguje: {unrecognised}",
+  "workflows.keysThisBuildDoesNot": "Kľúče, na ktoré tento build nereaguje: {unrecognised}",
   "workflows.valuesAreSubstitutedAsWritten":
     "Hodnoty sa dosádzajú tak, ako sú napísané, a neuvádzajú sa do úvodzoviek pre shell. Na ďalšej obrazovke sú samotné príkazy, skôr než sa ktorýkoľvek odošle.",
   "workflows.back": "Späť",
@@ -6619,9 +6678,9 @@ export const LINES: LanguageFile["LINES"] = {
   "workspaceDirectory.readingTheLayoutAndAsking":
     "Číta sa rozloženie a hostiteľskej časti sa kladie otázka, kam vedú jeho adresáre…",
   "workspaceDirectory.openAsksTheHostAgain":
-    "Otvoriť sa hostiteľskej časti pýta znova a otvorí ich, len ak sa nič vyššie nezmenilo. {count}",
+    "„Otvoriť“ sa hostiteľskej časti pýta znova a otvorí ich, len ak sa nič vyššie nezmenilo. {count}",
   "workspaceDirectory.openAsksTheHostAgain2":
-    "Otvoriť sa hostiteľskej časti pýta znova a otvorí tieto panely, len ak sa nič vyššie nezmenilo. Príkazy sa napíšu a čakajú na Return.",
+    "„Otvoriť“ sa hostiteľskej časti pýta znova a otvorí tieto panely, len ak sa nič vyššie nezmenilo. Príkazy sa napíšu a čakajú na Return.",
   "workspaceDirectory.askingTheHostAgain": "Hostiteľskej časti sa kladie otázka znova…",
   "workspaceDirectory.theHostDidNotSay":
     "Hostiteľská časť nepovedala, kam vedie každý adresár, takže nič nemožno otvoriť.",
@@ -6635,8 +6694,8 @@ export const LINES: LanguageFile["LINES"] = {
   "command.esc": "esc",
   "dialog.close": "Zavrieť",
   "sidebar.toggleSidebar": "Prepnúť bočný panel",
-  "contrast.aaLarge": "AA veľký",
-  "contrast.belowAaLarge": "pod AA veľký",
+  "contrast.aaLarge": "AA veľký text",
+  "contrast.belowAaLarge": "pod AA pre veľký text",
   "ground.dark": "Tmavá",
   "ground.light": "Svetlá",
   "board.noAgent": "Žiadny agent",
@@ -6665,7 +6724,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diffView.removeLines": "Odstrániť riadky",
   "diffView.cancel": "Zrušiť",
   "diffView.returnSavesEscapeGivesBack":
-    "⌘Return uloží, Escape vráti. Upraviť potiaľto na inom riadku otvorí riadky až po neho.",
+    "⌘Return uloží, Escape úpravu zruší. Upraviť potiaľto na inom riadku otvorí riadky až po neho.",
   "diffView.commentOnLine": "Komentár k riadku {n} na strane {side}",
   "diffView.whatYouTyped": "Čo ste napísali",
   "diffView.changedSinceYouOpenedThis":
@@ -6688,10 +6747,10 @@ export const LINES: LanguageFile["LINES"] = {
   "history.history": "História",
   "history.aboutTheseResults": "O týchto výsledkoch",
   "history.slowestHere": "Tu najpomalšie",
-  "history.searchRunsOverCommandText": "Hľadanie v behoch podľa textu príkazu",
+  "history.searchRunsOverCommandText": "Hľadá sa v texte príkazov",
   "history.and": "a",
   "history.outputAShellsHistoryHolds":
-    "výstupu. História shellu drží len to, čo ste napísali, takže prepínač, ktorý pred šiestimi mesiacmi opravil zostavenie, sa dá nájsť tu a nikde inde.",
+    "vo výstupe. História shellu drží len to, čo ste napísali, takže prepínač, ktorý pred šiestimi mesiacmi opravil build, sa dá nájsť tu a nikde inde.",
   "lanes.arenaLanes": "Dráhy Arény",
   "lanes.picked": "Vybraná",
   "literal.codePoint": "kódový bod {code}",
@@ -6700,7 +6759,7 @@ export const LINES: LanguageFile["LINES"] = {
   "previewGrantSheet.startOpensANewWindow":
     "Spustiť otvorí nové okno na tejto stránke pre Thread, ktorý vyberiete. Nič si neuchováva a nikde nie je prihlásené. Agent môže klikať, písať a prejsť na iné stránky na",
   "previewGrantSheet.thePageCanSendWhat":
-    ". Stránka môže na tú adresu odoslať, čo agent napíše. Zastaviť tu alebo vo vlastnej lište toho okna ukončí reláciu a zavrie ho.",
+    ". Stránka môže na tú adresu odoslať, čo agent napíše. „Zastaviť“ tu alebo vo vlastnej lište toho okna ukončí reláciu a zavrie ho.",
   "previewGrantSheet.chooseARunningThread": "Vyberte bežiaci Thread",
   "previewGrantSheet.noThreadIsRunning": "Nebeží žiadny Thread.",
   "previewGrantSheet.refuse": "Odmietnuť",
@@ -6722,7 +6781,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.evidence": "Dôkazy: {evidence}",
   "review.verify": "Overiť",
   "review.fillAPaneWithThe": "Vyplniť panel zlyhávajúcim prípadom",
-  "review.commentWithIt": "Okomentovať s ním",
+  "review.commentWithIt": "Použiť ako komentár",
   "review.drop": "Zahodiť",
   "review.comments": "Komentáre",
   "review.writeTheCommentFirst": "Najprv napíšte komentár",
@@ -6814,19 +6873,19 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refreshRuns": "Obnoviť behy",
   "runs.verifyChain": "Overiť reťaz",
   "runs.tamperEvidentNotSignedAnything":
-    "Zmeny sa dajú odhaliť, nepodpísané. Čokoľvek, čo vie zapisovať do tejto databázy, vie riadky aj znova zapečatiť.",
+    "Zásahy sa dajú odhaliť, nie je to podpísané. Čokoľvek, čo vie zapisovať do tejto databázy, vie riadky aj znova zapečatiť.",
   "runs.walkingTheChain": "Prechádza sa reťaz…",
   "runs.readingRuns": "Čítajú sa behy...",
-  "runs.selectARunToRead": "Vyberte Run a prečítajte jeho stopu.",
+  "runs.selectARunToRead": "Vyberte beh a prečítajte jeho stopu.",
   "runs.recordedRuns": "Zaznamenané behy",
-  "runs.run": "Run",
+  "runs.run": "Beh",
   "runs.actor": "Aktér",
   "runs.outcome": "Výsledok",
   "runs.gate": "Brána",
   "runs.started": "Začiatok",
   "runs.duration": "Trvanie",
   "runs.task": "Task {task}",
-  "runs.thisBuildCannotReadThis": "Toto zostavenie nevie prečítať túto bránu.",
+  "runs.thisBuildCannotReadThis": "Tento build nevie prečítať túto bránu.",
   "runs.tervinCouldStopThisAction": "Tervin mohol túto akciu zastaviť.",
   "runs.thisWasNotAnEnforceable": "Toto nebola vynútiteľná brána.",
   "runs.olderRuns": "Staršie behy",
@@ -6842,7 +6901,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.replay2": "Prehrať znova {name}",
   "runs.replayIsDeterministic": "Prehratie je deterministické",
   "runs.tervinReRunsTheRecorded":
-    "Tervin znova spustí zaznamenané udalosti v poradí. Nevolá žiadny model a nezapisuje žiadny súbor, takže prehratie dokazuje, čo sa stalo, nie čo by sa stalo teraz.",
+    "Tervin znova prechádza zaznamenané udalosti v poradí. Nevolá žiadny model a nezapisuje žiadny súbor, takže prehratie dokazuje, čo sa stalo, nie čo by sa stalo teraz.",
   "runs.to": "{a} až {b}",
   "runs.pipelineSteps": "Kroky pipeline",
   "runs.noStepSummaryBesideThis":
@@ -6853,9 +6912,9 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.exit": "kód {exit}",
   "runs.byScriptsWardenMjs": "skriptom scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Stopa vybraného behu",
-  "runs.run2": "Run {id}",
+  "runs.run2": "Beh {id}",
   "runs.tervinObservedThisActionAnd": "Tervin túto akciu pozoroval a nemohol ju zastaviť.",
-  "runs.thisBuildCannotReadThe": "Toto zostavenie nevie prečítať bránu, ktorú tento riadok zaznamenal.",
+  "runs.thisBuildCannotReadThe": "Tento build nevie prečítať bránu, ktorú tento riadok zaznamenal.",
   "runs.noGateWasAsked": "Žiadna brána sa nežiadala.",
   "runs.ended": "Skončené",
   "runs.exitCode": "Kód ukončenia",
@@ -6887,7 +6946,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Len uložený vložený výstup; súbory s pretečením sa nečítajú. Celkovo zaznamenaných bajtov: {totalBytes}.",
   "runs.outputWasTruncated": "Výstup bol skrátený.",
   "runs.recordedBlockFields": "Zaznamenané polia Blocku",
-  "runs.thisRunNamesNoBlock": "Tento Run nemenuje žiadny Block.",
+  "runs.thisRunNamesNoBlock": "Tento beh nemenuje žiadny Block.",
   "runs.theNamedBlockIsNot": "Menovaný Block nie je dostupný: {blockId}.",
   "runs.threadEvents": "Udalosti Threadu",
   "runs.theseAreTheThreadsEvents":
@@ -6896,7 +6955,7 @@ export const LINES: LanguageFile["LINES"] = {
     "prečítané uložené riadky udalostí: {eventRowsRead}, limit {eventLimit}; dekódované: {n}.",
   "runs.couldNotBeDecoded": "nedali sa dekódovať: {unreadable}.",
   "runs.theReadReachedItsLimit": "Čítanie dosiahlo svoj limit; môžu ostávať ďalšie udalosti Threadu.",
-  "runs.thisRunNamesNoThread": "Tento Run nemenuje žiadny Thread.",
+  "runs.thisRunNamesNoThread": "Tento beh nemenuje žiadny Thread.",
   "runs.theThreadRecordIsNot": "Záznam Threadu neexistuje.",
   "runs.noThreadEventsWereRetained":
     "V tomto čítaní sa nezachovali žiadne udalosti Threadu. Mohlo ich odstrániť uchovávanie; neznamená to, že sa nič nestalo.",
@@ -6983,13 +7042,13 @@ export const LINES: LanguageFile["LINES"] = {
   "api.heldAndNobodyAnswered": "Zadržané a nikto neodpovedal",
   "api.observedNotGated": "Pozorované, nie za bránou",
   "api.nothingAsked": "Nič sa nepýtalo",
-  "api.aGateThisBuildCannot": "Brána, ktorú toto zostavenie nevie prečítať",
+  "api.aGateThisBuildCannot": "Brána, ktorú tento build nevie prečítať",
   "api.succeeded": "Úspešné",
   "api.failed": "Zlyhalo",
   "api.interrupted": "Prerušené",
   "api.endedUnobserved": "Skončené, nepozorované",
   "api.neverRan": "Nikdy nebežalo",
-  "api.anEndingThisBuildCannot": "Koniec, ktorý toto zostavenie nevie prečítať",
+  "api.anEndingThisBuildCannot": "Koniec, ktorý tento build nevie prečítať",
   "api.endedNoExitStatus": "Skončené, bez stavu ukončenia",
   "arena.notObservedRunningInThis": "beh sa v tomto okne nepozoroval",
   "arena.tokensOnlyTok": "len tokeny, {tokens} tok",
@@ -6997,7 +7056,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.backlog": "Zásobník",
   "board.inProgress": "Prebieha",
   "board.reviewAndApproval": "Review a schválenie",
-  "board.toDo": "Urobiť",
+  "board.toDo": "Treba urobiť",
   "board.inReview": "V review",
   "board.done": "Hotovo",
   "board.workNobodyHasStartedHas": "práca, ktorú nikto nezačal, nemá čo posudzovať",
@@ -7074,7 +7133,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Poslalo by to niečo do terminálu a Tervin taký kláves zo súboru neberie.",
   "ghostty.withFewerTabsTervinSays": "Pri menšom počte kariet to Tervin povie, kde Ghostty ide na poslednú.",
   "ghostty.tervinsStepIs1": "Krok Tervinu je 1.",
-  "ghostty.tervinsStepIsItsOwn": "Krok Tervinu je vlastný.",
+  "ghostty.tervinsStepIsItsOwn": "Tervin má vlastný krok.",
   "ghostty.tervinsQuickTerminalHasA":
     "Rýchly terminál Tervinu má vlastný celosystémový kláves v Nastaveniach, Klávesnica.",
   "ghostty.copyIsMacossOwnC": "Kopírovanie je v Tervine vlastné ⌘C systému macOS.",
@@ -7082,7 +7141,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.itAsksForTheKey":
     "Žiada kláves späť, keď sa nič nestane, čo Tervin robí len pri zatváraní, presúvaní a prechode na kartu či panel podľa čísla.",
   "ghostty.itClearsTheLinesAbove":
-    "Vymaže riadky nad sebou, čo sa urobí. Vlastné klávesy Tervinu ostávajú; mení ich Nastavenia, Klávesnica.",
+    "Vymaže riadky nad sebou, čo sa urobí. Vlastné klávesy Tervinu ostávajú; menia sa v Nastaveniach, Klávesnica.",
   "ghostty.theKeyItAddsAn": "Kláves, ku ktorému pridáva akciu, sa nepoužije.",
   "ghostty.tervinCannotGoOnIn": "Tervin nevie pokračovať v okne, ktoré práve otvoril.",
   "ghostty.aChainLineAddsAn":
@@ -7091,7 +7150,8 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.aKeyHeldSystemWide": "Kláves držaný celosystémovo sa nastavuje v Nastaveniach, Klávesnica.",
   "ghostty.tervinSendsAKeysAction": "Tervin posiela akciu klávesu jednému panelu.",
   "ghostty.tervinDoesNotBothAct": "Tervin na kláves nezareaguje a zároveň ho nepošle ďalej.",
-  "ghostty.tervinsOwnKeysStaySettings": "Vlastné klávesy Tervinu ostávajú; mení ich Nastavenia, Klávesnica.",
+  "ghostty.tervinsOwnKeysStaySettings":
+    "Vlastné klávesy Tervinu ostávajú; menia sa v Nastaveniach, Klávesnica.",
   "ghostty.tervinCannotNameThatKey": "Tervin tento kláves nevie pomenovať.",
   "ghostty.escapeLetsGoOfA": "Escape v Tervine uvoľní sekvenciu.",
   "ghostty.tervinHasNoActionThat": "Tervin nemá akciu, ktorá nič nerobí.",
@@ -7099,14 +7159,14 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.youGaveToInTervin": "V Tervine ste pre {label} dali {keys}.",
   "ghostty.yourGhosttyConfigCouldNot": "Vaša konfigurácia Ghostty sa nedala prečítať: {e}",
   "ghostty.tervinIsUsingYourGhostty":
-    "Tervin používa vašu konfiguráciu Ghostty. Nastavenia, Vzhľad hovoria, čo z nej prevzali, a vypínajú to.",
+    "Tervin používa vašu konfiguráciu Ghostty. V Nastaveniach, Vzhľad sa uvádza, čo z nej prevzal, a dá sa tam vypnúť.",
   "ghostty.tervinCanUseYourGhostty":
     "Tervin môže použiť vašu konfiguráciu Ghostty: jej font, tému, kurzor, scrollback a klávesy. Zapnite to v Nastaveniach, Vzhľad.",
   "hostinstall.installOnMuse": "Nainštalovať {plugin} na Muse",
   "hostinstall.installOn": "Nainštalovať {plugin} na {host}",
   "hostinstall.activateOnMuse": "Aktivovať {plugin} na Muse",
   "keymap.newPane": "Nový panel",
-  "keymap.splitRight": "Rozdeliť doprava",
+  "keymap.splitRight": "Rozdeliť vpravo",
   "keymap.splitDown": "Rozdeliť nadol",
   "keymap.closePane": "Zavrieť panel",
   "keymap.focusNextPane": "Prejsť na ďalší panel",
@@ -7117,8 +7177,8 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.focusPaneDown": "Prejsť na panel dole",
   "keymap.moveDividerLeft": "Posunúť deliacu čiaru doľava",
   "keymap.moveDividerRight": "Posunúť deliacu čiaru doprava",
-  "keymap.moveDividerUp": "Posunúť deliacu čiaru hore",
-  "keymap.moveDividerDown": "Posunúť deliacu čiaru dole",
+  "keymap.moveDividerUp": "Posunúť deliacu čiaru nahor",
+  "keymap.moveDividerDown": "Posunúť deliacu čiaru nadol",
   "keymap.undoLayoutChange": "Vrátiť zmenu rozloženia",
   "keymap.redoLayoutChange": "Zopakovať zmenu rozloženia",
   "keymap.evenOutPanes": "Vyrovnať panely",
@@ -7126,16 +7186,16 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.swapPaneWithNext": "Vymeniť panel s ďalším",
   "keymap.movePaneLeft": "Presunúť panel doľava",
   "keymap.movePaneRight": "Presunúť panel doprava",
-  "keymap.movePaneUp": "Presunúť panel hore",
-  "keymap.movePaneDown": "Presunúť panel dole",
+  "keymap.movePaneUp": "Presunúť panel nahor",
+  "keymap.movePaneDown": "Presunúť panel nadol",
   "keymap.duplicatePane": "Duplikovať panel",
   "keymap.reopenClosedTabOrPane": "Znova otvoriť zavretú kartu alebo panel",
-  "keymap.detachPaneToNewTab": "Odpojiť panel na novú kartu",
+  "keymap.detachPaneToNewTab": "Odpojiť panel do novej karty",
   "keymap.floatPaneOrPutBack": "Uvoľniť panel do plávania alebo vrátiť",
   "keymap.dockPaneLeft": "Ukotviť panel vľavo",
   "keymap.dockPaneRight": "Ukotviť panel vpravo",
   "keymap.dockPaneBottom": "Ukotviť panel dole",
-  "keymap.focusFloatingOrDocked": "Prejsť na plávajúce alebo ukotvené",
+  "keymap.focusFloatingOrDocked": "Prejsť na plávajúci alebo ukotvený panel",
   "keymap.newSpace": "Nový priestor",
   "keymap.nextSpace": "Ďalší priestor",
   "keymap.previousSpace": "Predchádzajúci priestor",
@@ -7167,8 +7227,8 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.pasteHistory": "História vkladania",
   "keymap.findNext": "Nájsť ďalšie",
   "keymap.findPrevious": "Nájsť predchádzajúce",
-  "keymap.keyboardReference": "Prehľad klávesov",
-  "keymap.closeOverlay": "Zavrieť prekrytie",
+  "keymap.keyboardReference": "Prehľad klávesnice",
+  "keymap.closeOverlay": "Zavrieť prekryvnú vrstvu",
   "keymap.pinTheAgentsPanel": "Pripnúť panel Agenti",
   "keymap.toggleFileExplorer": "Prepnúť prieskumníka súborov",
   "keymap.hideOrShowTabStrip": "Skryť alebo zobraziť pás kariet",
@@ -7236,7 +7296,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.deletesTheWordBeforeThe": "maže slovo pred kurzorom",
   "keymap.suspendsTheRunningCommand": "pozastavuje bežiaci príkaz",
   "keymap.anOverlayIsAField": "prekrytie je pole so zoznamom pod ním",
-  "keymap.theComposerIsABox": "pole správy je pole, do ktorého píšete prompt",
+  "keymap.theComposerIsABox": "pole správy je okienko, do ktorého píšete prompt",
   "keymap.aChordWithNoModifier":
     "Skratka bez modifikátora je bežné písanie a {field}: kláves by odpovedal na túto akciu namiesto toho, aby sa dostal do poľa. {advice}",
   "keymap.aBindingHereWouldTake": "{named} Väzba tu by ho vzala terminálu. {advice}",
@@ -7257,7 +7317,7 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.theRepositoryRoot": "koreň repozitára",
   "layouts.thisLayoutIsNotValid": "Toto rozloženie nie je platný JSON, takže sa z neho nič neotvorí.",
   "layouts.thisLayoutDoesNotName":
-    "Toto rozloženie neudáva verziu rozloženia, ktorú toto zostavenie číta, takže sa z neho nič neotvorí.",
+    "Toto rozloženie neudáva verziu rozloženia, ktorú tento build číta, takže sa z neho nič neotvorí.",
   "layouts.thisLayoutsSoNothingIn": "V tomto rozložení je problém: {problem}, takže sa z neho nič neotvorí.",
   "layouts.thisLayoutHasNoList": "Toto rozloženie nemá zoznam panelov, takže sa z neho nič neotvorí.",
   "layouts.thisLayoutDefinesMoreThan":
@@ -7353,10 +7413,10 @@ export const LINES: LanguageFile["LINES"] = {
   "placement.itWasCheckedOutAt": "Vytvoril sa z HEAD, takže práca, ktorú ste necommitli, v ňom nie je.",
   "renderer.rendererPinnedToInSettings": "Renderer je v nastaveniach pripnutý na {forced}.",
   "renderer.thePreviousRunStoppedResponding":
-    "Predchádzajúci beh prestal reagovať pri používaní renderera {attempted}, takže Tervin prepol na {next}. Nastavenia → Vzhľad vie renderer pripnúť.",
+    "Predchádzajúci beh prestal reagovať pri používaní renderera {attempted}, takže Tervin prepol na {next}. Renderer sa dá pripnúť v Nastaveniach → Vzhľad.",
   "reviewvoice.reviewVoiceWasStoppedAfter":
-    "review-voice sa zastavil po {stoppedAfterSecs} s; nie je známe, či zmenil svoje úložisko.",
-  "reviewvoice.reviewVoiceWasEndedBy": "review-voice ukončil signál.",
+    "review-voice bol zastavený po {stoppedAfterSecs} s; nie je známe, či zmenil svoje úložisko.",
+  "reviewvoice.reviewVoiceWasEndedBy": "Signál ukončil review-voice.",
   "reviewvoice.reviewVoiceExited": "review-voice skončil s kódom {exit}.",
   "runrecord.neverRunFromTervin": "Z Tervinu nikdy nespustené",
   "runrecord.atStepOf": "na kroku {what} z {steps}",
@@ -7380,9 +7440,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Procesy nie; ukončili sa s aplikáciou, takže každý panel spustí pod svojím starým výstupom nový shell a povie to.",
   "severity.refused": "Odmietnuté",
   "severity.error": "Chyba",
-  "severity.warning": "Upozornenie",
+  "severity.warning": "Varovanie",
   "count.errors": "{n, plural, one {# chyba} few {# chyby} other {# chýb}}",
-  "count.warnings": "{n, plural, one {# upozornenie} few {# upozornenia} other {# upozornení}}",
+  "count.warnings": "{n, plural, one {# varovanie} few {# varovania} other {# varovaní}}",
   "count.info": "{n, plural, one {# informácia} few {# informácie} other {# informácií}}",
   "count.hints": "{n, plural, one {# rada} few {# rady} other {# rád}}",
   "count.panes": "{n, plural, one {# panel} few {# panely} other {# panelov}}",
@@ -7452,7 +7512,7 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.thisStepWasEditedTimes": "Tento krok sa upravil {mAXEDITSPERSTEP}-krát bez schválenia.",
   "steprunner.theEditedCommand": "Upravený príkaz",
   "steprunner.thePermissionRequestCameBack":
-    "Žiadosť o povolenie sa vrátila ako „{result}“, čo nie je odpoveď, na ktorú toto zostavenie vie reagovať.",
+    "Žiadosť o povolenie sa vrátila ako „{result}“, čo nie je odpoveď, na ktorú tento build vie reagovať.",
   "store.terminalFirst": "Najprv terminál",
   "store.terminalInspectorClosed": "Terminál, inšpektor zavretý",
   "store.missionControl": "Riadiace centrum",
@@ -7502,7 +7562,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Načítala sa # vlastná paleta} few {Načítali sa # vlastné palety} other {Načítalo sa # vlastných paliet}}. Odmietnutá: {first}.{more}",
   "store.moreWereAlsoBroughtForward": "Dopredu sa preniesli aj ďalšie: {n}.",
   "store.theStoredWindowThemeIs":
-    "Uložená téma okna {jSON} nie je téma, ktorú toto zostavenie má, takže okno je tmavé. Vyberte tému v Nastaveniach → Vzhľad.",
+    "Uložená téma okna {jSON} nie je téma, ktorú tento build má, takže okno je tmavé. Vyberte tému v Nastaveniach → Vzhľad.",
   "store.theStoredTerminalPaletteIs":
     "Uložená paleta terminálu {jSON} tu nie je nainštalovaná, takže panely sa kreslia paletou {findPalette}. Nahraďte ju výberom v Nastaveniach → Vzhľad.",
   "store.tervinCouldNotReadWhat":
@@ -7561,7 +7621,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Koreň projektu je teraz {root}; {kept}, a presun platí pre ďalší spustený Thread.",
   "store.aFew": "niekoľko",
   "tasklist.inProgress": "prebieha",
-  "tasklist.toDo": "urobiť",
+  "tasklist.toDo": "treba urobiť",
   "tasklist.withNoStateGiven": "bez uvedeného stavu",
   "templates.opensinIsNeitherFolderNor": "`opensIn` nie je `folder` ani `worktree`",
   "templates.questionsIsNotAList": "`questions` nie je zoznam najviac {mAXQUESTIONS} položiek",
@@ -7581,7 +7641,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threadstate.tervinCanSeeWhatThis":
     "Tervin vidí, čo tento Thread robí, ale nevie ho zastaviť, takže je to záznam, nie brána.",
   "threadstate.scfsGatesDecideThisRun":
-    "O tomto behu rozhodujú brány SCF. Na bránu odpovedzte v SCF alebo z Board, SCF, Schvaľovanie; usmerňujte ho v SCF.",
+    "O tomto behu rozhodujú brány SCF. Na bránu odpovedzte v SCF alebo z Board, SCF, Schválenia; usmerňujte ho v SCF.",
   "threadstate.structured": "Štruktúrované",
   "threadstate.enhancedCli": "Rozšírené CLI",
   "threadstate.genericTerminal": "Všeobecný terminál",
@@ -7590,7 +7650,7 @@ export const LINES: LanguageFile["LINES"] = {
   "toastverbs.view": "Zobraziť",
   "toastverbs.review": "Review",
   "toastverbs.terminal": "Terminál",
-  "toastverbs.auditLog": "Záznam auditu",
+  "toastverbs.auditLog": "Auditný záznam",
   "toastverbs.refusedRecordedInTheAudit": "Odmietnuté. Zaznamenané v audite.",
   "toastverbs.verdictRequestedOn": "Vyžiadaný verdikt k {title}",
   "triggers.notEnabled": "nepovolený",
@@ -7604,54 +7664,54 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.startAThread": "spustiť Thread",
   "triggers.startThreads": "spustiť Thready ({startThread})",
   "triggers.triggerMatchedAndItComes":
-    "Spúšťač „{triggerName}“ sa zhodoval a pochádza z adresára .tervin/ tohto projektu, ktorý je {because}. Žiadal {asked}. Tervin to neurobil.",
+    "Spúšťač „{triggerName}“ našiel zhodu a pochádza z adresára .tervin/ tohto projektu, ktorý je {because}. Žiadal {asked}. Tervin to neurobil.",
   "triggers.noOtherTriggerRunsA":
-    "Žiadny iný spúšťač v tomto paneli namiesto neho nespustí príkaz, kým sa nedokončí príkaz, v ktorom sa zhodoval.",
+    "Žiadny iný spúšťač v tomto paneli namiesto neho nespustí príkaz, kým sa nedokončí príkaz, v ktorom našiel zhodu.",
   "triggers.triggerMatchedAgainWhileIt":
-    "Spúšťač „{triggerName}“ sa zhodoval znova, kým ešte čakal na dokončenie príkazu, v ktorom sa zhodoval, takže `{first}` sa neodoslal dvakrát. Pre zhodný príkaz sa spustí jeden príkaz, nie jeden pre každý jeho riadok.",
+    "Spúšťač „{triggerName}“ našiel zhodu znova, kým ešte čakal na dokončenie príkazu, v ktorom našiel zhodu, takže `{first}` sa neodoslal dvakrát. Pre príkaz so zhodou sa spustí jeden príkaz, nie jeden pre každý jeho riadok.",
   "triggers.triggerMatchedAgainWhileThe":
-    "Spúšťač „{triggerName}“ sa zhodoval znova, kým príkaz, ktorý spustil naposledy, ešte bežal, takže `{first}` sa nespustil druhýkrát.",
+    "Spúšťač „{triggerName}“ našiel zhodu znova, kým príkaz, ktorý spustil naposledy, ešte bežal, takže `{first}` sa nespustil druhýkrát.",
   "triggers.triggerMatchedAgainWithinSeconds":
-    "Spúšťač „{triggerName}“ sa zhodoval znova do {round} s od vlastného spustenia, takže `{first}` sa nespustil znova. Toto bráni tomu, aby spúšťač reagoval na výstup príkazu, ktorý spustil.",
+    "Spúšťač „{triggerName}“ našiel zhodu znova do {round} s od vlastného spustenia, takže `{first}` sa nespustil znova. Toto bráni tomu, aby spúšťač reagoval na výstup príkazu, ktorý spustil.",
   "triggers.triggerMatchedInAPane":
-    "Spúšťač „{triggerName}“ sa zhodoval v paneli, ktorý už nie je otvorený, takže `{first}` sa nespustil.",
+    "Spúšťač „{triggerName}“ našiel zhodu v paneli, ktorý už nie je otvorený, takže `{first}` sa nespustil.",
   "triggers.triggerMatchedAndThatPane":
-    "Spúšťač „{triggerName}“ sa zhodoval a tento panel je vyhradený pre spúšťač z .tervin/ tohto projektu, ktorého príkaz bol zadržaný, kým sa nedokončí príkaz, v ktorom sa zhodoval, takže `{first}` sa namiesto neho neodoslal.",
+    "Spúšťač „{triggerName}“ našiel zhodu a tento panel je vyhradený pre spúšťač z .tervin/ tohto projektu, ktorého príkaz bol zadržaný, kým sa nedokončí príkaz, v ktorom našiel zhodu, takže `{first}` sa namiesto neho neodoslal.",
   "triggers.triggerMatchedAndTervinIs":
-    "Spúšťač „{triggerName}“ sa zhodoval a Tervin už pri prompte tohto panela niečo vykonáva, takže `{first}` sa neodoslal.",
+    "Spúšťač „{triggerName}“ našiel zhodu a Tervin už pri prompte tohto panela niečo vykonáva, takže `{first}` sa neodoslal.",
   "triggers.triggerMatchedAndThePane":
-    "Spúšťač „{triggerName}“ sa zhodoval a panel, v ktorom sa zhodoval, nenahlásil hranicu príkazu: panel vnútri `ssh`, alebo panel, ktorého shell nemá integráciu Tervinu. Tervin nevie určiť, či je tento panel pri prompte, takže doň `{first}` nenapísal.",
+    "Spúšťač „{triggerName}“ našiel zhodu a panel, v ktorom našiel zhodu, nenahlásil hranicu príkazu: panel vnútri `ssh`, alebo panel, ktorého shell nemá integráciu Tervinu. Tervin nevie určiť, či je tento panel pri prompte, takže doň `{first}` nenapísal.",
   "triggers.triggerWaitedMinutesAndDid":
-    "Spúšťač „{triggerName}“ čakal {round} min a nevidel, že by príkaz, v ktorom sa zhodoval, dosiahol prompt, takže `{first}` sa neodoslal. Tervin píše príkaz spúšťača k promptu a nikam inam.",
+    "Spúšťač „{triggerName}“ čakal {round} min a nevidel, že by príkaz, v ktorom našiel zhodu, dosiahol prompt, takže `{first}` sa neodoslal. Tervin píše príkaz spúšťača k promptu a nikam inam.",
   "triggers.triggerCouldNotWatchFor":
-    "Spúšťač „{triggerName}“ nedokázal sledovať dokončenie príkazu, v ktorom sa zhodoval, takže `{first}` sa neodoslal: {reason}",
+    "Spúšťač „{triggerName}“ nedokázal sledovať dokončenie príkazu, v ktorom našiel zhodu, takže `{first}` sa neodoslal: {reason}",
   "triggers.triggerMatchedInAPane2":
-    "Spúšťač „{triggerName}“ sa zhodoval v paneli, ktorý sa zavrel skôr, než sa dokončil príkaz, v ktorom sa zhodoval, takže `{first}` sa nespustil.",
+    "Spúšťač „{triggerName}“ našiel zhodu v paneli, ktorý sa zavrel skôr, než sa dokončil príkaz, v ktorom našiel zhodu, takže `{first}` sa nespustil.",
   "triggers.triggerWaitedForTheCommand":
-    "Spúšťač „{triggerName}“ čakal na dokončenie príkazu, v ktorom sa zhodoval, a vtedy už Tervin pri prompte tohto panela vykonával niečo iné, takže `{first}` sa neodoslal.",
+    "Spúšťač „{triggerName}“ čakal na dokončenie príkazu, v ktorom našiel zhodu, a vtedy už Tervin pri prompte tohto panela vykonával niečo iné, takže `{first}` sa neodoslal.",
   "triggers.triggerCouldNotBeRun":
     "Spúšťač „{triggerName}“ sa nepodarilo spustiť: {reason} Nie je známe, či `{first}` dorazil do panela.",
   "triggers.triggerAsksToStartA":
-    "Spúšťač „{triggerName}“ žiada spustiť Thread a nežiada priložiť výstup, ktorý sa zhodoval, takže sa nič nespustilo a z tohto stroja nič neodišlo. Táto akcia prikladá výstup príkazu, v ktorom sa zhodoval, a robí to len pri spúšťači, ktorý to hovorí.",
+    "Spúšťač „{triggerName}“ žiada spustiť Thread a nežiada priložiť výstup, v ktorom našiel zhodu, takže sa nič nespustilo a z tohto stroja nič neodišlo. Táto akcia prikladá výstup príkazu, v ktorom našiel zhodu, a robí to len pri spúšťači, ktorý to hovorí.",
   "triggers.triggerAsksToStartA2":
-    "Spúšťač „{triggerName}“ žiada spustiť Thread s priloženým výstupom zhodného príkazu a panel, v ktorom sa zhodoval, nenahlásil hranicu príkazu: panel vnútri `ssh`, alebo panel, ktorého shell nemá integráciu Tervinu. Niet uloženého výstupu na priloženie, takže sa žiadny Thread nespustil.",
+    "Spúšťač „{triggerName}“ žiada spustiť Thread s priloženým výstupom príkazu, v ktorom sa našla zhoda, a panel, v ktorom našiel zhodu, nenahlásil hranicu príkazu: panel vnútri `ssh`, alebo panel, ktorého shell nemá integráciu Tervinu. Niet uloženého výstupu na priloženie, takže sa žiadny Thread nespustil.",
   "triggers.triggerMatchedAgainWhileIt2":
-    "Spúšťač „{triggerName}“ sa zhodoval znova, kým už čakal na dokončenie príkazu, v ktorom sa zhodoval. Pre ten príkaz sa spustí jeden Thread, nie jeden pre každý zhodný riadok.",
+    "Spúšťač „{triggerName}“ našiel zhodu znova, kým už čakal na dokončenie príkazu, v ktorom našiel zhodu. Pre ten príkaz sa spustí jeden Thread, nie jeden pre každý riadok so zhodou.",
   "triggers.triggerStartedAThreadLess":
     "Spúšťač „{triggerName}“ spustil Thread pred menej než {round} s, takže pre tento príkaz nespustil ďalší. Toto bráni tomu, aby sa zo slučky zlyhávajúcich príkazov stal agent pre každý z nich.",
   "triggers.triggerWaitedMinutesAndDid2":
-    "Spúšťač „{triggerName}“ čakal {round} min a nevidel, že by sa príkaz, v ktorom sa zhodoval, dokončil, takže sa žiadny Thread nespustil a nič sa neposlalo.",
+    "Spúšťač „{triggerName}“ čakal {round} min a nevidel, že by sa príkaz, v ktorom našiel zhodu, dokončil, takže sa žiadny Thread nespustil a nič sa neposlalo.",
   "triggers.triggerCouldNotWatchFor2":
-    "Spúšťač „{triggerName}“ nedokázal sledovať dokončenie príkazu, v ktorom sa zhodoval, takže sa žiadny Thread nespustil: {reason}",
+    "Spúšťač „{triggerName}“ nedokázal sledovať dokončenie príkazu, v ktorom našiel zhodu, takže sa žiadny Thread nespustil: {reason}",
   "triggers.triggerCouldNotReadThe":
     "Spúšťač „{triggerName}“ nedokázal prečítať výstup príkazu `{command}`, takže sa žiadny Thread nespustil: {reason}",
   "triggers.triggerStartedAThreadWith":
     "Spúšťač „{triggerName}“ spustil Thread s priloženým výstupom príkazu `{command}`.",
   "triggers.triggerCouldNotStartA":
     "Spúšťač „{triggerName}“ nedokázal spustiť Thread pre `{command}`: {reason}",
-  "triggers.triggerHasMatchedLinesThe": "Spúšťač „{name}“ sa zhodoval s riadkami ({n}). Najnovší: {line}",
-  "triggers.markTheMatchedLine": "označiť zhodný riadok",
-  "triggers.saySoInTheNotice2": "povedať to v paneli oznámení",
+  "triggers.triggerHasMatchedLinesThe": "Spúšťač „{name}“ našiel zhodu v riadkoch ({n}). Najnovší: {line}",
+  "triggers.markTheMatchedLine": "označiť riadok so zhodou",
+  "triggers.saySoInTheNotice2": "povedať to v lište oznámení",
   "triggers.noteTheMatchOnThe2": "poznamenať zhodu na Block",
   "triggers.runACommand3": "spustiť príkaz",
   "triggers.startAThread2": "spustiť Thread",
@@ -7690,7 +7750,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.theThreadsThisProjectHas":
     "Thready, ktoré tento projekt spustil, sa nedali prečítať, takže tento prázdny zoznam nie je ich počtom.",
   "agents.noAgentThreadsYet": "Zatiaľ žiadne Thready agentov.",
-  "previews.previews": "náhľady",
+  "previews.previews": "Náhľady",
   "previews.isDrivingThisPage": "{name} ovláda túto stránku",
   "previews.noAgentIsDrivingThis": "Túto stránku neovláda žiadny agent",
   "previews.lastAction": "Posledná akcia: {last}",
@@ -7700,7 +7760,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.you": "Vy",
   "agents.observed": "{label} · pozorované",
   "agents.approved": "Schválené.",
-  "agents.startAgentAbove": "Spustiť agenta vyššie",
+  "agents.startAgentAbove": "Tlačidlo Spustiť agenta vyššie",
   "agents.startsOne": "ho spustí.",
   "agents.historyUnderMoreInThe": "História pod Viac v bočnom paneli",
   "agents.holdsThemUnderDecisions": "ich drží pod Rozhodnutiami.",
@@ -7790,16 +7850,16 @@ export const LINES: LanguageFile["LINES"] = {
   "board.openVerdictBar": "Otvoriť lištu verdiktu",
   "board.startAgentRun": "Spustiť beh agenta",
   "board.startArenaRun": "Spustiť beh Arény",
-  "board.moveToInProgress": "Presunúť do Prebieha",
+  "board.moveToInProgress": "Presunúť do stĺpca Prebieha",
   "board.runChecks": "Spustiť kontroly",
   "board.duplicate": "Duplikovať",
   "board.archive": "Archivovať",
-  "board.isArchivedEverythingItRecorded": "{key} je archivované. Všetko, čo zaznamenalo, sa uchováva.",
+  "board.isArchivedEverythingItRecorded": "{key} je archivovaný. Všetko, čo zaznamenal, sa uchováva.",
   "board.delete2": "Zmazať",
   "board.filedACopyOf": "Zaradené {key}, kópia {key2}.",
   "board.filedACopyOfWith": "Zaradené {key}, kópia {key2} s kritériami prijatia ({n}), žiadne nesplnené.",
   "board.hasMovedOnSinceIts": "{key} sa od zastavenia kontrol posunul ďalej. Nič sa neposlalo.",
-  "board.isSentBack": "{key} je vrátené.",
+  "board.isSentBack": "Task {key} je vrátený.",
   "board.clarifying": "Ujasňuje sa",
   "board.ofCriteriaMet": "splnené kritériá: {met} z {n}",
   "board.openQuestionsOn":
@@ -7816,17 +7876,17 @@ export const LINES: LanguageFile["LINES"] = {
   "board.noReasonWasRecorded": "žiadny dôvod sa nezaznamenal",
   "board.noDestinationColumnIsAvailable": "Práve nie je dostupný žiadny cieľový stĺpec.",
   "board.youCanDropThisCard": "Túto kartu môžete pustiť do: {availableColumns}.",
-  "board.cannotDropInto": "Do {column} sa nedá pustiť: {reason}{punctuation}",
-  "board.startedWithAProblem": "spustené, s problémom",
-  "board.didNotStart": "nespustilo sa",
-  "board.lane": "Dráha {lane} {what}: {said}",
+  "board.cannotDropInto": "Do stĺpca {column} sa nedá pustiť: {reason}{punctuation}",
+  "board.startedWithAProblem": "spustená, s problémom",
+  "board.didNotStart": "nespustila sa",
+  "board.lane": "Dráha {lane}, {what}: {said}",
   "board.arenaLaunchedLanesOn":
     "Aréna spustená: {n, plural, one {# dráha} few {# dráhy} other {# dráh}} na {title}",
   "board.agentLaunchedOn": "Agent spustený: {agent} na {title}",
   "board.agentLaunchedOn2": "Agent spustený na {title}",
   "board.andItsCriteriaAreGone": "{key} a jeho kritériá sú preč. Jeho riadky Ledgeru nie.",
   "debug.opensInReview": "otvorí sa v Review",
-  "debug.noRoute": "bez cesty",
+  "debug.noRoute": "nikam nevedie",
   "debug.noPathReported": "žiadna cesta nenahlásená",
   "debug.numbers": "čísla",
   "debug.noLogLinesYet": "Zatiaľ žiadne riadky logu.",
@@ -7836,14 +7896,14 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.severityAndSourceMatchExactly":
     "Závažnosť a zdroj sa zhodujú presne; text sa zhoduje kdekoľvek v riadku.",
   "debug.all": "Všetko",
-  "debug.noCommandInThisList": "Žiadny príkaz v tomto zozname nenahlásil chybu ani upozornenie.",
+  "debug.noCommandInThisList": "Žiadny príkaz v tomto zozname nenahlásil chybu ani varovanie.",
   "debug.terminalInTheCommandPalette": "Terminál v palete príkazov",
   "debug.isWhereACommandRuns": "je miesto, kde príkaz beží; to, čo menuje jeho výstup, sa objaví tu.",
   "debug.tervinCouldNotReadThe":
     "Tervin nedokázal prečítať nedávne príkazy, takže nevie povedať, čo ktorý z nich nahlásil.",
   "debug.terminal": "Terminál",
   "debug.commandsInThisListReported":
-    "{n, plural, one {# príkaz v tomto zozname nahlásil chybu alebo upozornenie a Tervin ho nedokázal prečítať späť.} few {# príkazy v tomto zozname nahlásili chybu alebo upozornenie a Tervin ich nedokázal prečítať späť.} other {# príkazov v tomto zozname nahlásilo chybu alebo upozornenie a Tervin ich nedokázal prečítať späť.}}",
+    "{n, plural, one {# príkaz v tomto zozname nahlásil chybu alebo varovanie a Tervin ho nedokázal prečítať späť.} few {# príkazy v tomto zozname nahlásili chybu alebo varovanie a Tervin ich nedokázal prečítať späť.} other {# príkazov v tomto zozname nahlásilo chybu alebo varovanie a Tervin ich nedokázal prečítať späť.}}",
   "debug.leavingThisSurfaceAndReturning": "Odchodom z tohto povrchu a návratom sa pýta znova.",
   "debug.theLastLinesThisWindow":
     "Posledných {mAXLOGLINES} riadkov, ktoré toto okno videlo, držaných v pamäti; udalosti sú na disku.",
@@ -7857,7 +7917,7 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.diagnostics": "Diagnostika",
   "debug.path": "Cesta",
   "debug.source": "Zdroj",
-  "debug.route": "Cesta",
+  "debug.route": "Kam vedie",
   "debug.readingCommands":
     "{n, plural, one {Číta sa # príkaz} few {Čítajú sa # príkazy} other {Číta sa # príkazov}}…",
   "agentGraph.live": "Naživo",
@@ -7879,7 +7939,7 @@ export const LINES: LanguageFile["LINES"] = {
   "history.noBlocksYet": "Zatiaľ žiadne Blocky.",
   "history.newTabInTheCommand": "Nová karta v palete príkazov",
   "history.opensAShellAndEach":
-    "otvorí shell a každý príkaz, ktorý v ňom spustíte, sa stane Blockom. Potrebuje to integráciu shellu: Nastavenia → Integrácia shellu ukazuje ten jeden riadok, ktorý pridáva.",
+    "otvorí shell a každý príkaz, ktorý v ňom spustíte, sa stane Blockom. Na to treba integráciu so shellom: Nastavenia → Integrácia so shellom ukazuje jeden riadok, ktorý pridá.",
   "history.nothingToSummariseYetOnce":
     "Zatiaľ niet čo zhrnúť. Keď príkazy pobežia, spočíta ich, zlyhania medzi nimi, koľko výstupu sa uchovalo a päť najpomalších. Objavia sa v zozname vedľa, ktorý hovorí, ako získať prvý.",
   "promptsAbout.aboutPromptHistory": "O histórii promptov",
@@ -7892,20 +7952,20 @@ export const LINES: LanguageFile["LINES"] = {
   "promptsAbout.retention": "Uchovávanie",
   "promptsAbout.commands": "Príkazy",
   "promptsAbout.andTheOutputRecordedIn":
-    "a výstup zaznamenaný v ich Blockoch sa uchovávajú. Sú malé a ostávajú užitočné celé roky.",
+    ", ako aj výstup zaznamenaný v ich Blockoch, sa uchovávajú. Sú malé a ostávajú užitočné celé roky.",
   "promptsAbout.prompts": "Prompty",
   "promptsAbout.withTheRestOfThe":
-    "so zvyškom histórie agentov, uloženým výstupom panelov a záznamom auditu po určitom období exspirujú, predvolene po tridsiatich dňoch, pretože prepis je veľký a rýchlo prestáva byť užitočný. Ovládanie je na konci zoznamu.",
+    ", spolu so zvyškom histórie agentov, uloženým výstupom panelov a auditným záznamom, po určitom období exspirujú, predvolene po tridsiatich dňoch, pretože prepis je veľký a rýchlo prestáva byť užitočný. Ovládanie je na konci zoznamu.",
   "ledger.noRowsInTheLedger": "V Ledgeri nie sú žiadne riadky.",
   "ledger.you": "Vy",
   "ledger.notKnown": "Nie je známe",
   "ledger.exit": "kód {exitCode}",
   "ledger.endedNoExitStatus": "skončené, bez stavu ukončenia",
   "ledger.failedNoExitStatus": "zlyhalo, bez stavu ukončenia",
-  "ledger.stoppedPartway": "zastavené v polovici",
+  "ledger.stoppedPartway": "zastavené uprostred",
   "ledger.noResultReported": "žiadny nahlásený výsledok",
   "ledger.stoppedBeforeItRan": "zastavené skôr, než bežalo",
-  "ledger.anEndingThisBuildCannot": "koniec, ktorý toto zostavenie nevie prečítať",
+  "ledger.anEndingThisBuildCannot": "koniec, ktorý tento build nevie prečítať",
   "ledger.tervin": "Tervin",
   "ledger.all": "Všetko",
   "ledger.agents": "Agenti",
@@ -7917,7 +7977,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.opensAShellCommandsAnd": "otvorí shell; príkazy a odmietnutia sa tu objavujú, ako sa dokončujú.",
   "ledger.oneCommandOrOneAgent": "Jeden príkaz alebo jedno kolo agenta, každý riadok pečatí ten pred ním.",
   "ledger.tamperEvidentNotSignedAnything":
-    "Zmeny sa dajú odhaliť, nepodpísané. Čokoľvek, čo vie zapisovať do tejto databázy, vie aj každý riadok v nej znova zapečatiť.",
+    "Zásahy sa dajú odhaliť, nie je to podpísané. Čokoľvek, čo vie zapisovať do tejto databázy, vie aj každý riadok v nej znova zapečatiť.",
   "ledger.who": "Kto",
   "ledger.whatTheyRan": "Čo spustili",
   "ledger.when": "Kedy",
@@ -8009,8 +8069,9 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.acknowledged": "vzaté na vedomie",
   "breaker.citesNothing": "necituje nič",
   "breaker.verdict": "verdikt {verdict}",
-  "breaker.claimReportedByTheAgent": "tvrdenie nahlásené agentom; potvrdenie zaznamenal circuit-breaker",
-  "breaker.acknowledge": "Potvrdiť {id}",
+  "breaker.claimReportedByTheAgent":
+    "tvrdenie nahlásené agentom; vzatie na vedomie zaznamenal circuit-breaker",
+  "breaker.acknowledge": "Vziať na vedomie {id}",
   "breaker.for": "pre {hypothesis}",
   "breaker.notClassified": "neklasifikované",
   "breaker.exit": "{id}{hypothesis}: {command}; kód {exit}; {classification}",
@@ -8019,7 +8080,7 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.interrupt": "Prerušiť",
   "breaker.end": "Ukončiť",
   "breaker.endClosesThisSessionAnd":
-    "Ukončiť zavrie túto reláciu a circuit-breaker prestane tunajších agentov viazať na fázu.",
+    "„Ukončiť“ zavrie túto reláciu a circuit-breaker prestane tunajších agentov viazať na fázu.",
   "changes.noAgentReportedChangingThis":
     "Žiadny agent nenahlásil zmenu tohto súboru. Úpravy vo vlastnej kópii repozitára agenta alebo z príkazu shellu tu nezanechávajú záznam. Tervin autora neháda.",
   "changes.authoredByInThread": "{uncommitted}. Autor: {runtimeName} v threade {threadId}.",
@@ -8131,11 +8192,11 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.thisTakesAsItIs": "Toto vezme {path} tak, ako je teraz na disku.",
   "conflicts.thisFileIsNotText": "Tento súbor nie je text, takže sa rieši celý.",
   "conflicts.blockOf": "Blok {block} z {n}",
-  "conflicts.ours": "Naše",
+  "conflicts.ours": "Naša verzia",
   "conflicts.bothStartedFrom": "Obe vyšli z",
-  "conflicts.theirs": "Ich",
-  "conflicts.takeOurs": "Vziať naše",
-  "conflicts.takeTheirs": "Vziať ich",
+  "conflicts.theirs": "Ich verzia",
+  "conflicts.takeOurs": "Vziať našu verziu",
+  "conflicts.takeTheirs": "Vziať ich verziu",
   "conflicts.takeBoth": "Vziať obe",
   "conflicts.edit": "Upraviť",
   "conflicts.whatHoldsInPlaceOf": "Čo {path} obsahuje namiesto bloku {block}",
@@ -8147,8 +8208,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Toto Tervin nedokončuje: pokračujte alebo to zrušte cez git v paneli.",
   "conflicts.nothingIsLeftToResolve": "Nič neostáva na vyriešenie.",
   "conflicts.inARebaseOursIs":
-    "Pri rebase sú naše to, na čo sa commity prehrávajú, a ich je prehrávaný commit.",
-  "conflicts.oursIsWhatWasHere": "Naše je to, čo tu bolo, a ich je to, čo prišlo.",
+    "Pri rebase je naša verzia to, na čo sa commity prehrávajú, a ich verzia je prehrávaný commit.",
+  "conflicts.oursIsWhatWasHere": "Naša verzia je to, čo tu bolo, a ich verzia je to, čo prišlo.",
   "conflicts.itThenRuns": "Potom spustí: {runs}",
   "conflicts.andSoIsAnythingUncommitted": ", rovnako všetko necommitnuté v {lost}.",
   "conflicts.rebase.continue": "Pokračovať v operácii rebase",
@@ -8221,7 +8282,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.theChangeAgainstHeadStaged":
     "Zmena oproti HEAD, stagované a nestagované spolu, presne tak, ako sa pošle:",
   "findings.itIsHandedTheseArguments":
-    "Dostane tieto argumenty, tento diff na štandardnom vstupe, adresár vyššie, váš HOME a PATH=/usr/bin:/bin:/usr/sbin:/sbin. Beží ako vy, vie čítať vaše súbory a sám sa dostane do siete a nemá časový limit. Zastaviť ukončí proces, ktorý spustil Tervin, nie ten, ktorý ten proces spustí na pozadí.",
+    "Dostane tieto argumenty, tento diff na štandardnom vstupe, adresár vyššie, váš HOME a PATH=/usr/bin:/bin:/usr/sbin:/sbin. Beží ako vy, vie čítať vaše súbory a sám pristupovať k sieti a nemá časový limit. „Zastaviť“ ukončí proces, ktorý spustil Tervin, nie ten, ktorý ten proces spustí na pozadí.",
   "findings.perRun": "podľa {name}, beh {id}",
   "findings.stopping": "Zastavuje sa",
   "findings.runningFor": "Beží {elapsed}",
@@ -8229,7 +8290,7 @@ export const LINES: LanguageFile["LINES"] = {
   "gitHistory.noTervinRecordForThis": "pre tento commit nie je záznam Tervinu",
   "gitHistory.whoseRoleIsNow": ", ktorého rola je teraz {roleName}",
   "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, od {runtimeId}, podľa správy commitu",
-  "gitHistory.latestRunOf": "Posledný Run k {taskKey}",
+  "gitHistory.latestRunOf": "Posledný beh k {taskKey}",
   "gitHistory.theHistoryCouldNotBe": "Históriu sa nedalo prečítať: {problem}",
   "gitHistory.readingTheHistory": "Číta sa história.",
   "gitHistory.thereIsNoCommitHere": "Zatiaľ tu nie je žiadny commit.",
@@ -8252,7 +8313,7 @@ export const LINES: LanguageFile["LINES"] = {
   "overlap.changedInMoreThanOne":
     "Zmenené vo viac než jednej živej pracovnej kópii, podľa gitu o {at}. Tá, ktorá sa zlúči ako druhá, musí prevziať prvú.",
   "overlap.notRead": "Neprečítané: {checkout}. {why}",
-  "overlap.andBy": "; a kým",
+  "overlap.andBy": "; a tiež",
   "overlap.changedBy": "Zmenili: {changedIn}.",
   "overlap.open": "Otvoriť {taskKey}",
   "pullRequest.githubMergedPullRequestThe":
@@ -8291,11 +8352,11 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.theTasksBranchCouldNot": "Vetvu Tasku sa nedalo prečítať",
   "pullRequest.theBranchThePullRequest": "Vetvu, do ktorej sa pull request zlučuje, sa nedalo prečítať",
   "pullRequest.pullRequestIsOpenApprove":
-    "Pull request #{number} je otvorený. Schváliť zaznamená verdikt na commite {short} a vetvu nechá tak; Zlúčiť je nižšie, keď bude ten commit schválený.",
+    "Pull request #{number} je otvorený. „Schváliť“ zaznamená verdikt na commite {short} a vetvu nechá tak; „Zlúčiť“ je nižšie, keď bude ten commit schválený.",
   "pullRequest.uncommittedChangesInTheWorktree":
-    "Necommitnuté zmeny vo worktree nie sú súčasťou toho commitu. Zamietnuť a Vrátiť nechávajú pull request na GitHube otvorený.",
+    "Necommitnuté zmeny vo worktree nie sú súčasťou toho commitu. „Zamietnuť“ a „Vrátiť“ nechávajú pull request na GitHube otvorený.",
   "pullRequest.githubMergedPullRequestApprove":
-    "GitHub zlúčil pull request #{number}. Schváliť označí Task ako Hotovo a nič tu nezlučuje; worktree a vetva sa uchovávajú.",
+    "GitHub zlúčil pull request #{number}. „Schváliť“ označí Task ako Hotovo a nič tu nezlučuje; worktree a vetva sa uchovávajú.",
   "pullRequest.theBranchHereIsAt":
     "Vetva tu je na {localHead}, čo nie je {head}, commit, ktorý GitHub zlúčil.",
   "pullRequest.refreshPullRequest": "Obnoviť pull request",
@@ -8323,9 +8384,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.mergeIsNotOffered": "Zlúčenie sa neponúka. {reason}",
   "reach.anUnnamedCommit": "nepomenovaný commit",
   "reach.dependentsAreNeitherChangedNor":
-    "{n, plural, one {# závislý kus nie je zmenený ani otestovaný} few {# závislé kusy nie sú zmenené ani otestované} other {# závislých kusov nie je zmenených ani otestovaných}}, z celkových {total}, ktoré {m, plural, one {má # zmenený symbol} few {majú # zmenené symboly} other {má # zmenených symbolov}}, podľa Proofmesh pri snímke {snapshot} ({commit}).",
+    "{n, plural, one {# závislé miesto nie je zmenené ani otestované} few {# závislé miesta nie sú zmenené ani otestované} other {# závislých miest nie je zmenených ani otestovaných}}, z celkových {total}, ktoré {m, plural, one {má # zmenený symbol} few {majú # zmenené symboly} other {má # zmenených symbolov}}, podľa Proofmesh pri snímke {snapshot} ({commit}).",
   "reach.unnamed": "bez názvu",
-  "reach.askingProofmesh": "Pýta sa Proofmesh…",
+  "reach.askingProofmesh": "Otázka pre Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Skontrolovať, kam táto zmena siaha (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh nevedel odpovedať: {problem}",
   "reach.commits": "Commity {base}..{head}.",
@@ -8340,7 +8401,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewVoice.noSheetAndNothingWas": "Žiadny hárok a nič sa neposlalo: {reason}",
   "reviewVoice.itDidNotRun": "Nebežalo: {reason}",
   "reviewVoice.tervinHasNoAnswerAbout": "Tervin nemá o tomto review odpoveď a možno bežalo: {reason}",
-  "reviewVoice.stopDidNotReachThe": "Zastaviť sa nedostalo k review.",
+  "reviewVoice.stopDidNotReachThe": "„Zastaviť“ sa k review nedostalo.",
   "reviewVoice.inReviewVoicesStore": "{stdout} V úložisku review-voice.",
   "reviewVoice.reviewVoiceGaveNoAccount": "review-voice nedal o behu {runId} žiadnu správu. {out}",
   "reviewVoice.readingTheCommits": "Čítajú sa commity…",
@@ -8361,12 +8422,12 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewVoice.reviewVoiceLeftNoDiff": "review-voice nenechal žiadny diff na porovnanie s diffom z hárka.",
   "reviewVoice.theDiffReviewVoiceTook": "Diff, ktorý vzal review-voice, nie je ten, ktorý ukázal hárok.",
   "reviewVoice.heldBack": "Zadržané, {verdict}: {reason}",
-  "reviewVoice.runInReviewVoicesStore": "Run {runId} v úložisku review-voice.",
+  "reviewVoice.runInReviewVoicesStore": "Beh {runId} v úložisku review-voice.",
   "reviewVoice.thereIsNoReportTo": "Niet hlásenia na nakreslenie. {out}",
   "reviewVoice.stoppedAfterSSoThese": "Zastavené po {stoppedAfterSecs} s, takže toto nie je celé review.",
-  "reviewVoice.onASignal": "so signálom",
+  "reviewVoice.onASignal": "žiadny, ukončil ho signál",
   "reviewVoice.reviewVoiceExitedSoThis":
-    "review-voice skončil s kódom {exit}, takže toto nie je dokončené review. {stderr}",
+    "review-voice skončil (kód ukončenia: {exit}), takže toto nie je dokončené review. {stderr}",
   "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice nevzniesol žiadny nález",
   "reviewVoice.raised": "vznesené: {n}",
   "reviewVoice.heldBack2": ", zadržané: {n}",
@@ -8387,7 +8448,7 @@ export const LINES: LanguageFile["LINES"] = {
   "rewrite.squash": "Squash",
   "rewrite.reword": "Reword",
   "rewrite.drop2": "Drop",
-  "rewrite.chooseWhoseCopyOfThe": "Vyberte, čiju kópiu repozitára rebasovať na váš adresár projektu.",
+  "rewrite.chooseWhoseCopyOfThe": "Vyberte, čiu kópiu repozitára rebasovať na váš adresár projektu.",
   "rewrite.readingTheCommits": "Čítajú sa commity.",
   "rewrite.commitsOfOldestFirstOnto":
     "{n, plural, one {# commit} few {# commity} other {# commitov}} vetvy {branch}, od najstaršieho, na {target}, kde je váš adresár projektu.",
@@ -8400,10 +8461,10 @@ export const LINES: LanguageFile["LINES"] = {
   "rewrite.thisRewritesRunItWhen":
     "Toto prepíše {branch}{dropped}. Spustite to, keď v tejto kópii repozitára nepracuje žiadny agent. git branch <name> {headSha} vráti to, čo to nahradilo.{steps}",
   "rewrite.theRebaseStoppedPartwaySettle":
-    "Rebase sa zastavil v polovici. Vyriešte to v Konfliktoch. {stopped}",
-  "rewrite.theRebaseStoppedPartway": "Rebase sa zastavil v polovici.",
+    "Rebase sa zastavil uprostred. Vyriešte to v Konfliktoch. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebase sa zastavil uprostred.",
   "rewrite.rebasedGitBranchNameBrings": "Rebase hotový. git branch <name> {before} vráti to, čo nahradil.",
-  "rewrite.chooseWhoseCopyOfThe2": "Vyberte, čiju kópiu repozitára si chcete pozrieť checkpointy.",
+  "rewrite.chooseWhoseCopyOfThe2": "Vyberte kópiu repozitára, ktorej checkpointy chcete vidieť.",
   "rewrite.readingTheCheckpoints": "Čítajú sa checkpointy.",
   "rewrite.noCheckpointYetOneIs":
     "Zatiaľ žiadny checkpoint. Jeden sa robí pred tým, než ide agentovi každý prompt, a po každom príkaze, ktorý sa tu dokončí.",
@@ -8442,9 +8503,9 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.chooseTheTaskThisVerdict": "Vyberte Task, ktorého sa tento verdikt týka",
   "verdict.pickALaneFirst": "Najprv vyberte dráhu",
   "verdict.thePickedLanesBranchCould": "Vetvu vybranej dráhy sa nedalo prečítať",
-  "verdict.reconcileTheIncompleteLaunchBefore": "Pred Schváliť a zlúčiť dorovnajte neúplné spustenie",
-  "verdict.writeANoteBeforeSend": "Pred Vrátiť alebo Zamietnuť napíšte poznámku",
-  "verdict.writeTheReasonForApproving": "Do poznámky napíšte dôvod schválenia cez Unknot",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Pred „Schváliť a zlúčiť“ dorovnajte neúplné spustenie",
+  "verdict.writeANoteBeforeSend": "Pred „Vrátiť“ alebo „Zamietnuť“ napíšte poznámku",
+  "verdict.writeTheReasonForApproving": "Do poznámky napíšte dôvod schválenia napriek Unknot",
   "verdict.approvedAtNothingIsMerged": "{key}: Schválené na {head}. Nič sa nezlučuje.",
   "verdict.approvedGithubHadAlreadyMerged": "Schválené. GitHub to už zlúčil; worktree a vetva sa uchovávajú.",
   "verdict.approvedAndSquashMergedThe": "Schválené a zlúčené cez squash; worktree a vetva sa zmazali.",
@@ -8462,18 +8523,18 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.anyVerdictStopsTheOther":
     "Každý verdikt zastaví ostatné dráhy. Schválenie potom odstráni ich worktree tam, kde nie je nič necommitnuté, a ich vetvy ponechá. Súbory, ktoré git ignoruje, odídu s worktree.",
   "verdict.reconcileTheIncompleteLaunchBefore2":
-    "Pred Schváliť a zlúčiť dorovnajte neúplné spustenie; chýba jeho záznam vetvy alebo worktree.",
+    "Pred „Schváliť a zlúčiť“ dorovnajte neúplné spustenie; chýba jeho záznam vetvy alebo worktree.",
   "verdict.worktreeRejectKeepsItUntil":
-    "Worktree: {worktree}. Zamietnuť ho uchová do archivovania; Schváliť a zlúčiť ho po zlúčení zmaže aj s vetvou.",
+    "Worktree: {worktree}. „Zamietnuť“ ho uchová do archivovania; „Schváliť a zlúčiť“ ho po zlúčení zmaže aj s vetvou.",
   "verdict.worktreeAt": "Worktree: {worktree}.",
   "verdict.worktreeNone": "Worktree: žiadny.",
   "verdict.noWorktreeToDeleteApprove":
-    "Žiadny worktree na zmazanie. Schváliť zaznamená verdikt bez zlúčenia.",
+    "Žiadny worktree na zmazanie. „Schváliť“ zaznamená verdikt bez zlúčenia.",
   "verdict.or": "{approveLabel} alebo",
   "verdict.aRunningThreadWasObserved":
-    "Pri poslednej obnove sa v tomto okne pozoroval bežiaci Thread. Vrátiť to pred poslaním poznámky skontroluje znova; {github}Zamietnuť ho požiada o zastavenie.",
+    "Pri poslednej obnove sa v tomto okne pozoroval bežiaci Thread. „Vrátiť“ to pred poslaním poznámky skontroluje znova; {github}„Zamietnuť“ ho požiada o zastavenie.",
   "verdict.noThreadToPromptWas":
-    "Pri poslednej obnove sa v tomto okne nepozoroval žiadny Thread, ktorému poslať prompt. Vrátiť to skontroluje znova a ak žiadny nebeží, priloží poznámku k Pripravené pre agenta.",
+    "Pri poslednej obnove sa v tomto okne nepozoroval žiadny Thread, ktorému poslať prompt. „Vrátiť“ skontroluje znova a ak žiadny nebeží, priloží poznámku k Pripravené pre agenta.",
   "verdict.threadLivenessCoversThisWindow":
     "Živosť Threadu sa týka len tohto okna; Thread pod démonom, ktorý toto okno nikdy nespustilo, sa tu nepozoruje.",
   "verdict.squashIntoAsReviewLast": "Squash do {landsOn}, ako ju Review naposledy prečítalo",
@@ -8483,7 +8544,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{landsOn}. Nastavenia squash, merge alebo rebase pre jednotlivý projekt ešte nie sú postavené.",
   "verdict.theCommitMessageUsesThe":
     "Správa commitu používa kľúč Tasku, názov a dostupné pripísanie autorstva; jej úprava tu ešte nie je postavená.",
-  "verdict.theLanesConvergedEveryOne": "Dráhy sa zbehli: každá, ktorá bežala, commitla rovnaký obsah",
+  "verdict.theLanesConvergedEveryOne": "Dráhy sa zhodli: každá, ktorá bežala, commitla rovnaký obsah",
   "verdict.taskAwaitingVerdict": "Task čakajúci na verdikt",
   "verdict.chooseATask": "Vyberte Task",
   "verdict.tasksInReview": "Tasky v Review",
@@ -8513,16 +8574,16 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.sidecarTervinStarted": "{name} (sidecar, ktorý spustil Tervin)",
   "runs.extensionsProgram": "{id} (program rozšírenia)",
   "runs.notKnown": "nie je známe",
-  "runs.anActorThisBuildCannot": "aktér, ktorého toto zostavenie nevie prečítať",
+  "runs.anActorThisBuildCannot": "aktér, ktorého tento build nevie prečítať",
   "runs.notObserved": "nepozorované",
   "runs.rowsCheckedEverySealAgreed": "Skontrolované riadky: {checked}; všetky pečate súhlasili.",
   "runs.firstBrokenSealRowRun":
-    "Prvá porušená pečať: riadok {atSeq}, Run {runId}; skontrolované riadky: {checked}. {detail}",
+    "Prvá porušená pečať: riadok {atSeq}, beh {runId}; skontrolované riadky: {checked}. {detail}",
   "runs.cannotReadRowRunRows":
-    "Riadok {atSeq}, Run {runId} sa nedá prečítať; skontrolované riadky: {checked}. {detail}",
+    "Riadok {atSeq}, beh {runId} sa nedá prečítať; skontrolované riadky: {checked}. {detail}",
   "runs.theEndDoesNotMatch": "Koniec nesúhlasí: {detail}; skontrolované riadky: {checked}.",
   "runs.sealCannotDecideAtRow":
-    "Pečať nevie rozhodnúť na riadku {atSeq}, Run {runId}; skontrolované riadky: {checked}. {detail}",
+    "Pečať nevie rozhodnúť na riadku {atSeq}, beh {runId}; skontrolované riadky: {checked}. {detail}",
   "runs.theTraceCouldNotBe2": "Stopu sa nedalo skopírovať: {reason}",
   "runs.theChainCouldNotBe": "Reťaz sa nedala skontrolovať: {reason}",
   "runs.runsRecordWhatHappenedThread":
@@ -8538,7 +8599,7 @@ export const LINES: LanguageFile["LINES"] = {
   "about.theAgentNativeTerminalWorkspace": "Agentový terminálový pracovný priestor.",
   "about.version": "Verzia {version}",
   "about.workspaceDatabaseBlocksEventsAnd":
-    "Databáza pracovného priestoru, Blocky, udalosti a záznam auditu sa ukladajú lokálne.",
+    "Databáza pracovného priestoru, Blocky, udalosti a auditný záznam sa ukladajú lokálne.",
   "about.noTelemetryNoCloudSync": "Žiadna telemetria. Žiadna synchronizácia do cloudu. Žiadny účet.",
   "about.tervinItselfReachesTheNetwork":
     "Tervin sám siaha do siete len na miestach, ktoré vymenúva SECURITY.md, každé s tým, čo prenáša. Agent, ktorého spúšťate, je samostatný program a pripája sa k vlastnému poskytovateľovi. Pre každý HTTP server MCP, ktorý povolíte, dá Tervin kompatibilnému agentovi ACP adresu URL a hlavičky vrátane prípadného bearer tokenu. Agent sa pripojí k serveru.",
@@ -8596,11 +8657,11 @@ export const LINES: LanguageFile["LINES"] = {
     "Pod ukazovateľom tejto udalosti nie je nič uložené. Buď s ňou adaptér neuchoval žiadne telo, alebo ho už odstránilo uchovávanie.",
   "agents.checking": "Kontroluje sa…",
   "agents.add2": "Pridať",
-  "agents.theEndpointIsBeingChecked": "Koncový bod sa kontroluje.",
+  "agents.theEndpointIsBeingChecked": "Endpoint sa kontroluje.",
   "agents.aNameAndAnAddress": "Treba názov aj adresu.",
-  "agents.theNameAndAddressAre": "Názov a adresa sa zapíšu do agents.toml s doplneným",
+  "agents.theNameAndAddressAre": "Názov a adresa sa zapíšu do agents.toml. Chýbajúce",
   "agents.addedIfYouLeaveIt":
-    ", ak ho vynecháte, takže koncový bod prežije reštart. Tretie pole je názov premennej prostredia, nie kľúč: jej hodnota sa číta z prostredia, v ktorom bol Tervin spustený, a nikdy sa nezapisuje na disk. Ak nie je nastavená, povie to riadok Miestne pod Poskytovateľmi modelov a pomenuje ju.",
+    "sa doplní, takže endpoint prežije reštart. Tretie pole je názov premennej prostredia, nie kľúč: jej hodnota sa číta z prostredia, v ktorom bol Tervin spustený, a nikdy sa nezapisuje na disk. Ak nie je nastavená, povie to riadok Miestne pod Poskytovateľmi modelov a pomenuje ju.",
   "agents.added": "Pridané {displayName}{discovery}.",
   "agents.adding": "Pridáva sa…",
   "agents.theAgentIsBeingAdded": "Agent sa pridáva.",
@@ -8724,9 +8785,9 @@ export const LINES: LanguageFile["LINES"] = {
   "isolation.selectAProfileToCheck": "Vyberte profil, ktorého agenta skontrolovať v obraze.",
   "isolation.check": "Skontrolovať",
   "isolation.saveRecordsYourConsentTo":
-    "Uložiť zaznamená váš súhlas presne s textom nižšie, SHA-256 {digest}, a pripne obraz {tag}.",
+    "„Uložiť“ zaznamená váš súhlas presne s textom nižšie, SHA-256 {digest}, a pripne obraz {tag}.",
   "isolation.thisProjectsOwnFileSha":
-    "Vlastný súbor tohto projektu, SHA-256 {digest}. Prečítajte si ho, zostavte ho a potom ho použite. Zostaviť obraz napíše riadok docker do vášho terminálu a nestlačí Return.",
+    "Vlastný súbor tohto projektu, SHA-256 {digest}. Prečítajte si ho, zostavte ho a potom ho použite. „Zostaviť obraz“ napíše riadok docker do vášho terminálu a nestlačí Return.",
   "isolation.buildImage": "Zostaviť obraz",
   "isolation.useThisFile": "Použiť tento súbor",
   "isolation.theTextOfTervinDockerfile": "Text .tervin/Dockerfile",
@@ -8751,7 +8812,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.readingTheSetting": "Číta sa nastavenie…",
   "keyboard.notSet": "Nenastavené",
   "keyboard.isStoredAndThisBuild":
-    "{accelerator} je uložené a toto zostavenie ho nevie prečítať. Vymažte ho alebo nahrajte inú skratku.",
+    "{accelerator} je uložené a tento build ho nevie prečítať. Vymažte ho alebo nahrajte inú skratku.",
   "keyboard.registeredWithTheSystem": "zaregistrované v systéme",
   "keyboard.notRegistered": "nezaregistrované",
   "keyboard.cancel": "Zrušiť",
@@ -8765,7 +8826,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{keys} už je {rivals}. Dve väzby na rovnaké klávesy v jednom rozsahu sa riešia poradím v zozname, ktoré nevidíte, takže sa nič neuložilo. Nahrajte iné klávesy alebo najprv previažte tú akciu.",
   "keyboard.fallsThroughToTheProgram": "Prepadne do programu, keď pre ňu niet čo robiť.",
   "keyboard.isNotAnActionThis":
-    "{action} nie je akcia, ktorú toto zostavenie spúšťa, takže tieto klávesy nerobia nič. Odstránenie riadka zmení len to, čo je uložené.",
+    "{action} nie je akcia, ktorú tento build spúšťa, takže tieto klávesy nerobia nič. Odstránenie riadka zmení len to, čo je uložené.",
   "keyboard.remove": "Odstrániť",
   "keyboard.takesAnArgument": "Má argument",
   "keyboard.stockActions": "Štandardné akcie",
@@ -8776,7 +8837,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.recordChord": "Nahrať skratku",
   "keyboard.addBinding": "Pridať väzbu",
   "keyboard.pendingPressTheSecondChord":
-    "{firstChord} čaká. Stlačte druhú skratku: môže to byť samotný kláves, číta sa len, kým je prvá zadržaná. Escape ruší.",
+    "{firstChord} čaká. Stlačte druhú skratku: môže to byť samotný kláves, číta sa len, kým prvá čaká. Escape ruší.",
   "keyboard.optionAsMeta": "Option ako Meta",
   "keyboard.both": "Oba",
   "keyboard.left": "Ľavý",
@@ -8794,12 +8855,12 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.acceptASuggestionWith": "Prijať návrh klávesom",
   "keyboard.end": "End",
   "keyboard.theKeyTypesTheSuggestion":
-    "Kláves napíše návrh, len kým je nejaký nakreslený; inak sa dostane do shellu ako vždy. Skratky, ktoré prevezmú jedno slovo a zastavia návrh, sú nižšie pod V termináli.",
+    "Kláves napíše návrh, len kým je nejaký nakreslený; inak sa dostane do shellu ako vždy. Skratky, ktoré prevezmú jedno slovo a zastavia návrh, sú nižšie v časti „V paneli terminálu“.",
   "keyboard.askYourShellWhenHistory": "Opýtať sa shellu, keď história nič nemá",
   "keyboard.atAPauseTervinAsks":
     "Pri pauze sa Tervin spýta shellu, ktorý spustí v tomto priečinku, čo dopĺňa slovo, bez siete. Vaše skripty dopĺňania bežia bez stlačenia klávesu a môžu tam spúšťať programy. Nikdy pre iný stroj.",
   "keyboard.needsTheSuggestionsAboveTo": "Potrebuje zapnuté návrhy vyššie.",
-  "keyboard.notBound": "Neviazané",
+  "keyboard.notBound": "Nenaviazané",
   "keyboard.noDefault": "Bez predvolenej",
   "keyboard.default": "Predvolené {keys}",
   "keyboard.pressTheChordForEscape": "Stlačte skratku pre {label}. Escape ruší.",
@@ -8815,12 +8876,12 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.resetEverything": "Obnoviť všetko",
   "keyboard.keepThem": "Ponechať",
   "keyboard.resetAllKeybindings": "Obnoviť všetky klávesové väzby",
-  "macos.built": "Postavené",
+  "macos.built": "Hotové",
   "macos.partly": "Čiastočne",
   "macos.absent": "Chýba",
   "macos.tervinCouldNotReadWhat":
     "Tervin nedokázal prečítať, aká je jeho integrácia so systémom macOS, takže sa tu nič nevypisuje. To nehovorí nič o tom, ktoré časti fungujú. {unread}",
-  "macos.readingWhatThisBuildDoes": "Číta sa, čo toto zostavenie robí v systéme macOS…",
+  "macos.readingWhatThisBuildDoes": "Číta sa, čo tento build robí v systéme macOS…",
   "macos.openAppearance": "Otvoriť Vzhľad",
   "macos.requireAFingerprint": "Vyžadovať odtlačok prsta",
   "macos.thisMacReportsItCannot": "tento Mac hlási, že si odtlačok prsta vyžiadať nevie",
@@ -8884,11 +8945,11 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.custom": "Vlastná",
   "roles.singleAgent": "Jeden agent",
   "roles.supervised": "S dohľadom",
-  "roles.skills": "Zručnosti",
+  "roles.skills": "Skilly",
   "roles.notFound": "nenájdené",
   "roles.remove": "Odstrániť {name}",
   "roles.remove2": "Odstrániť",
-  "roles.addASkill": "Pridať zručnosť",
+  "roles.addASkill": "Pridať skill",
   "roles.tervinCouldNotReadThis":
     "Tervin nedokázal prečítať roly tohto projektu, takže sa žiadne nevypisujú. To nehovorí nič o tom, ktoré roly existujú: má ich databáza Boardu. {unread}",
   "roles.noRolesAreDefinedIn": "V tomto projekte nie sú definované žiadne roly",
@@ -8944,22 +9005,22 @@ export const LINES: LanguageFile["LINES"] = {
   "rules.writesWithoutAsking": "zapisuje bez opýtania",
   "rules.forget": "Zabudnúť",
   "rules.noOtherHostMayAsk": "Žiadny iný hostiteľ sa nesmie pýtať. Odmietnutá žiadosť ponúkne",
-  "rules.letThatHostAsk": "Nechať toho hostiteľa pýtať sa",
+  "rules.letThatHostAsk": "Dovoliť hostiteľovi žiadať",
   "rules.whichAddsOneHere": ", čo sem jeden pridá.",
   "rules.tervinCouldNotReadIts":
     "Tervin nedokázal prečítať svoje pravidlá politiky, takže sa žiadne nevypisujú. To nehovorí nič o tom, ktoré pravidlá platia: engine má vlastnú kópiu. {rules}",
   "rules.tervinCouldNotSaveThese":
-    "Tervin ich nedokázal uložiť do záznamu auditu a tento zoznam zmizne po ukončení Tervinu. Schválenie, ktoré dal človek, stále platilo; povolenie, podľa ktorého by Tervin konal sám, sa namiesto toho odmietlo. {set}",
+    "Tervin ich nedokázal uložiť do auditného záznamu a tento zoznam zmizne po ukončení Tervinu. Schválenie, ktoré dal človek, stále platilo; povolenie, podľa ktorého by Tervin konal sám, sa namiesto toho odmietlo. {set}",
   "rules.tervinCouldNotReadThe":
-    "Tervin nedokázal prečítať záznam auditu, takže z neho nič neukazuje. Záznamy zapisuje engine pravidiel a neúspešným čítaním sa nestratia. {audit}",
-  "rules.readingTheAuditLog": "Číta sa záznam auditu…",
+    "Tervin nedokázal prečítať auditný záznam, takže z neho nič neukazuje. Záznamy zapisuje engine pravidiel a neúspešným čítaním sa nestratia. {audit}",
+  "rules.readingTheAuditLog": "Číta sa auditný záznam…",
   "rules.noAuditEntryOneIs":
     "Žiadny záznam auditu. Zapíše sa, keď Thread žiada niečo spustiť a keď o tom rozhodne pravidlo, a zmaže sa, keď je starší než vaše nastavenie histórie.",
   "sidecars.stop2": "Zastaviť {name}",
   "sidecars.start2": "Spustiť {name}",
   "sidecars.logOf": "Log: {name}",
   "skills.noSkillFoundTervinLooked":
-    "Nenašla sa žiadna zručnosť. Tervin hľadal v adresároch nižšie, čo sú tie, ktoré má podľa dokumentácie každá hostiteľská aplikácia čítať.",
+    "Nenašiel sa žiadny skill. Tervin hľadal v adresároch nižšie, čo sú tie, ktoré má podľa dokumentácie každá hostiteľská aplikácia čítať.",
   "stack.partial": "Čiastočne",
   "terminal.theHookIsBeingWritten": "hook sa zapisuje",
   "terminal.notInstalled": "nenainštalované",
@@ -9030,7 +9091,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.off": "Vypnuté",
   "terminallook.middleClick": "Kliknutie prostredným",
   "terminallook.rightClick": "Kliknutie pravým",
-  "settings.terminalProfiles": "Terminálové profily",
+  "settings.terminalProfiles": "Profily terminálu",
   "settings.triggers": "Spúšťače",
   "settings.agents": "Agenti",
   "settings.bridge": "Most",
@@ -9041,7 +9102,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.reviewers": "Recenzenti",
   "settings.reviewVoice": "Review Voice",
   "settings.keyboard": "Klávesnica",
-  "settings.shellIntegration": "Integrácia shellu",
+  "settings.shellIntegration": "Integrácia so shellom",
   "settings.hosts": "Hostitelia",
   "settings.sidecars": "Sidecary",
   "settings.extensions": "Rozšírenia",
@@ -9078,7 +9139,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.blocked": "Zablokované",
   "settings.done": "Hotovo",
   "settings.cancelled": "Zrušené",
-  "settings.whenATaskMovesInto": "Keď sa Task presunie do {rule}, presuňte ho do {rule2}.",
+  "settings.whenATaskMovesInto": "Keď sa Task presunie do {rule}, presunúť ho do {rule2}.",
   "settings.mon": "po",
   "settings.tue": "ut",
   "settings.wed": "st",
@@ -9092,7 +9153,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Uchované, ako ste to napísali, a nič to nečíta. O tom, či Thread tejto roly smie spustiť podagenta, rozhoduje prepínač podagentov v Nástrojoch, tam, kde sa agent najprv pýta Tervinu.",
   "settings.aRoleNeedsAName": "Rola potrebuje názov. Ten ponúka výber pri spustení.",
   "settings.pickATileARole":
-    "Vyberte dlaždicu. Rola bez nej je to, ako toto zostavenie zaznamenáva rolu napísanú predtým, než uchovávalo tvar, a Vlastná je voľba pre rolu, ktorú ostatné štyri neopisujú.",
+    "Vyberte dlaždicu. Rola bez nej je to, ako tento build zaznamenáva rolu napísanú predtým, než uchovával tvar, a Vlastná je voľba pre rolu, ktorú ostatné štyri neopisujú.",
   "settings.isNotAnEnvironmentVariable": "`{text}` nie je premenná prostredia. Každý riadok je NAME=value.",
   "settings.in": "v {cwd}",
   "settings.worktree": "Worktree",
@@ -9126,7 +9187,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.at": "{host} na {guest}",
   "settings.theContainerLaunchAtMounted": "Spustenie kontajnera o {at} pripojilo: {mounts}.",
   "settings.everyCheckHeldAWrite":
-    "každá kontrola držala (zápis vnútri pripojenia, žiadny mimo, žiadne capabilities)",
+    "všetky kontroly prešli (zápis vnútri pripojenia, žiadny mimo, žiadne capabilities)",
   "settings.inObservedAt": "{tier}, {agent} v {imageId}, pozorované o {at}: {saw}",
   "issuesSheet.filedIssues": "Založené issue: {n}",
   "issuesSheet.on": "{filed} na {repo}.",
@@ -9158,7 +9219,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.noTasksYet": "zatiaľ bez Taskov",
   "specFiles.n1LineShownRaw": "1 riadok zobrazený surovo",
   "specFiles.linesShownRaw": "riadky zobrazené surovo: {unparsedLines}",
-  "specFiles.traceability": "sledovateľnosť",
+  "specFiles.traceability": "Sledovateľnosť",
   "specFiles.questions": "otázky",
   "specFiles.addsEachAnswerUnderClarifications":
     "Pridá každú odpoveď pod Clarifications v spec.md a nič iné v ňom nezmení.",
@@ -9197,13 +9258,13 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.approveThisSpec": "Schváliť tento Spec",
   "specFiles.readsTheFileAgainAnd":
     "Prečíta súbor znova a nahlási, čo validácia nájde teraz. Tervin ho nesleduje, takže úprava spravená mimo tohto okna sa nezaznamená, kým toto nestlačíte.",
-  "specFiles.tasks2": "úlohy {n}",
+  "specFiles.tasks2": "Tasky {n}",
   "specFiles.thisSpecWasApprovedAnd":
     "Tento Spec bol schválený a súbor sa odvtedy zmenil. To, čo je vyššie, nie je text, ktorý niekto schválil.",
   "specFiles.proposedTasks": "navrhované Tasky",
   "specFiles.noCriteriaYet": "{name} · zatiaľ bez kritérií",
   "specFiles.roleIsSetOnThe": "rola sa nastavuje na karte · zatiaľ bez kritérií",
-  "specFiles.roleFor": "Rola pre \"{title}\"",
+  "specFiles.roleFor": "Rola pre „{title}“",
   "specFiles.noRole": "Bez roly",
   "specFiles.roles": "Roly",
   "specFiles.thisPlanHasAlreadyBeen":
@@ -9211,7 +9272,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.filesEveryStepOfThe": "Zaradí každý krok plánu nižšie ako Task pod týmto Specom",
   "specFiles.planFiled": "Plán zaradený",
   "specFiles.filing": "Zaraďuje sa",
-  "specFiles.approveTaskList": "Schváliť zoznam úloh",
+  "specFiles.approveTaskList": "Schváliť zoznam Taskov",
   "specFiles.theCardsThemselvesAreOn": "Samotné karty sú na Boarde.",
   "specFiles.noTasksAreFiledUnder":
     "Pod týmto Specom nie sú zaradené žiadne Tasky. Schválenie plánu nižšie ich zaradí: pripravené pre agenta pod schváleným Specom, v Zásobníku pod tým, ktorý nikto neschválil.",
@@ -9232,6 +9293,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.resolve": "Vyriešiť",
   "specs.theRolesToolsRefusedIt": "odmietli to nástroje roly {role}",
   "specs.tervinRulesStoppedIt": "zastavili to Tervin Rules",
+  "specs.refusalNotConfirmed":
+    "Tervin odovzdal odmietnutie ďalej; nič nepotvrdzuje, že sa ním niečo zastavilo",
   "specs.aStandingTervinRuleStopped": "zastavilo to trvalé pravidlo Tervinu a nikoho sa nepýtalo",
   "specs.theRuntimeStoppedItTervin": "zastavil to runtime; Tervin to len pozoroval",
   "specs.whoStoppedItWasNot": "kto to zastavil, sa nezaznamenalo",
@@ -9263,6 +9326,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.specs2": "Specy",
   "specs.noRequirementInThisFile":
     "Žiadna požiadavka v tomto súbore nemá id. Pred požiadavku napíšte `R1:` a na kritérium, ktoré ju dokazuje, `(for: R1)`.",
+  "specs.noTestNamed":
+    "Žiadne kritérium tu nemenuje test. Napíšte k niektorému `(test: <filePath>::<name>)` a Warden zaň môže odpovedať.",
   "specs.noCriterion": "žiadne kritérium",
   "specs.task": "Task {taskKeys}",
   "specs.noTask": "žiadny Task",
@@ -9271,7 +9336,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.saved": "Uložené {path}",
   "specs.noSpecIsSelected": "Nie je vybraný žiadny Spec.",
   "specs.theBoxHoldsAnEdit":
-    "Pole drží úpravu, ktorú nikto neuložil. Schváliť menuje text na disku, takže ho najprv uložte alebo pole vráťte do pôvodného stavu.",
+    "Pole drží úpravu, ktorú nikto neuložil. „Schváliť“ sa týka textu na disku, takže ho najprv uložte alebo pole vráťte do pôvodného stavu.",
   "specs.thisSpecsFileCouldNot": "Súbor tohto Specu sa nedal prečítať, takže niet textu na schválenie.",
   "specs.approvedOneTaskUnderThis": "Schválené. Jeden Task pod týmto Specom je teraz pripravený pre agenta.",
   "specs.approvedTasksUnderThisSpec":
@@ -9303,7 +9368,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.recordedByOrbitAs": "Orbit to zaznamenal ako {foreignId}",
   "specs.on": "na {taskKey}",
   "specs.unblocks": "odblokuje {unblocks}",
-  "specs.theFileNoLongerAsks": "súbor sa to už nepýta",
+  "specs.theFileNoLongerAsks": "súbor túto otázku už nekladie",
   "composer.turnInFlight": "kolo prebieha",
   "defaultAgentChip.sensitiveProfile": "citlivý profil",
   "defaultAgentChip.ordinaryProfile": "bežný profil",
@@ -9411,7 +9476,7 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.kind.Text": "Text",
   "palette.kind.Workspace": "Pracovný priestor",
   "palette.kind.Agents": "Agenti",
-  "palette.kind.Terminal profiles": "Terminálové profily",
+  "palette.kind.Terminal profiles": "Profily terminálu",
   "palette.kind.Panes": "Panely",
   "palette.kind.History": "História",
   "palette.kind.Alias": "Alias",
@@ -9442,7 +9507,7 @@ export const LINES: LanguageFile["LINES"] = {
   "originals.show": "Zobraziť angličtinu",
   "originals.hide": "Skryť angličtinu",
   "originals.label": "Anglické znenie toho, čo sa tu hovorí",
-  "app.replaceWith": "Nahradiť „{title}“ za „{name}“?",
+  "app.replaceWith": "Vymeniť „{title}“ za „{name}“?",
   "app.closeTitle": "Zavrieť „{title}“?",
   "app.finishedStatus": "Dokončené ({status}): {command}",
   "app.aProgramOwnsTheGrid": "mriežku vlastní program: nezaznamenáva sa",
@@ -9473,7 +9538,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tmuxtabs.notBracketed":
     "Príkazy tu sa nezachytávajú ako Blocky: bajty tohto panela prichádzajú cez riadiaci režim tmux, ktorý Tervin neohraničuje.",
   "triggers.named": "Spúšťač „{name}“",
-  "triggers.matched": "Spúšťač „{name}“ sa zhodoval: {line}",
+  "triggers.matched": "Spúšťač „{name}“ našiel zhodu: {line}",
   "templates.worktreeTab": "Nová karta v Git worktree",
   "terminal.filterDidNotStart": "vlákno hľadania sa nespustilo",
   "board.offBoard":

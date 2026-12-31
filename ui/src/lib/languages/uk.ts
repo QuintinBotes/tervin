@@ -5519,7 +5519,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Програма повідомляє про активність і не назвала обсягу, тож відсоток показати не можна",
   "codeBlock.thisFenceIsNotClosed": "Цей блок коду не закрито у файлі, тож усе після нього показано як код.",
   "commandHistory.moreLines":
-    "… {n, plural, one {ще # рядок} few {ще # рядки} many {ще # рядків} other {ще # рядка}} …",
+    "… {n, plural, one {ще # рядок} few {ще # рядки} many {ще # рядків} other {ще # рядка}}",
   "commandHistory.thereIsNoPaneTo": "Немає панелі, куди надіслати команду.",
   "commandHistory.theFocusedPaneHasNo":
     "Панель у фокусі не має оболонки, до якої це вікно може дотягтися, тож нічого не набрано.",

@@ -70,3 +70,8 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | renderer | визуализатор | |
 | Appearance (settings) | „Изглед“ | |
 | Reconnect | „Свързване отново“ | |
+| merge | сливане | |
+| exit code | изходен код | |
+| overlay | наслагване | |
+| file (a Task) | завеждам | |
+| issue | issue | neuter: това issue |

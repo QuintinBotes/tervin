@@ -67,3 +67,10 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | waiting on you | venter på deg | |
 | window | vindu | |
 | workflow | arbeidsflyt | |
+| well | terminalflaten | |
+| check | sjekk | |
+| issue | sak | |
+| Keychain | nøkkelringen | |
+| exit code | sluttkode | |
+| flaky | ustabil | |
+| Role | Role | plural Roles, definite Rolen, Rolene |

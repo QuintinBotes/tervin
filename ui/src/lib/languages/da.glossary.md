@@ -59,3 +59,11 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | vurdering | |
 | waiting on you | venter på dig | |
 | window | vindue | |
+| Run | Run | et Run, Runnet |
+| commit | commit | en commit |
+| hunk | hunk | et hunk |
+| Role | Role | Rolen, Rolens |
+| tile | flise | |
+| sidebar | sidepanel | |
+| Warden store | lager | |
+| flaky | ustabil | |

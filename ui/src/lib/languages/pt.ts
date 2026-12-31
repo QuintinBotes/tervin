@@ -5519,7 +5519,7 @@ export const LINES: LanguageFile["LINES"] = {
     "O programa comunica atividade e não indicou quantidade, por isso não se pode mostrar percentagem",
   "codeBlock.thisFenceIsNotClosed":
     "Este bloco delimitado não é fechado no ficheiro, por isso tudo o que vem depois é mostrado como código.",
-  "commandHistory.moreLines": "{n, plural, one {… mais # linha} other {… mais # linhas}}",
+  "commandHistory.moreLines": "… {n, plural, one {mais # linha} other {mais # linhas}}",
   "commandHistory.thereIsNoPaneTo": "Não há painel para onde enviar um comando.",
   "commandHistory.theFocusedPaneHasNo":
     "O painel com o foco não tem uma shell a que esta janela chegue, por isso nada foi escrito.",

@@ -5537,7 +5537,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Die program rapporteer aktiwiteit en het geen hoeveelheid genoem nie, dus kan geen persentasie gewys word nie",
   "codeBlock.thisFenceIsNotClosed":
     "Hierdie omheining is nie in die lêer gesluit nie, dus word alles daarna as kode gewys.",
-  "commandHistory.moreLines": "{n, plural, one {… nog # reël} other {… nog # reëls}}",
+  "commandHistory.moreLines": "… {n, plural, one {nog # reël} other {nog # reëls}}",
   "commandHistory.thereIsNoPaneTo": "Daar is geen paneel om 'n opdrag heen te stuur nie.",
   "commandHistory.theFocusedPaneHasNo":
     "Die gefokusde paneel het geen shell wat hierdie venster kan bereik nie, dus is niks getik nie.",

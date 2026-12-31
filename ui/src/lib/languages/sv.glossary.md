@@ -64,3 +64,10 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | utslag | |
 | waiting on you | väntar på dig | |
 | window | fönster | |
+| broadcast | broadcast(en), broadcasta | |
+| host (Tervin's own process) | värdprocess | |
+| issue | ärende | |
+| space | utrymme | |
+| file (a Task) | lägga upp | |
+| Warden store | lager | |
+| flaky | instabil | |

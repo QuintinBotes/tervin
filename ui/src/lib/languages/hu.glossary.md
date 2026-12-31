@@ -70,3 +70,10 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | ítélet | |
 | waiting on you | rád vár | |
 | window | ablak | |
+| host (the agent program) | gazda | gazdagép is a machine |
+| project directory | projektkönyvtár | |
+| container image | kép | |
+| criterion | feltétel | |
+| key binding | kötés | |
+| overlay | rátét | |
+| flaky | ingadozó | |

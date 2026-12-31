@@ -93,3 +93,8 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | trigger | spouštěč | |
 | scrollback | historie posouvání | |
 | key bindings | klávesové vazby | |
+| broadcast | vysílání | |
+| warning (of a compiler) | varování | |
+| Specs | Specy | |
+| Runs (the view) | Runy | |
+| circuit-breaker | circuit-breaker | a program name |

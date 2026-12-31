@@ -4,13 +4,13 @@ import type { LanguageFile } from "../language";
 export const LINES: LanguageFile["LINES"] = {
   "app.rail.label": "Tööruumi olek",
   "app.resize.label": "Muuda veergude suurust",
-  "app.profile.label": "Agendi profiil",
+  "app.profile.label": "Agendiprofiil",
   "app.profile.default": "Uued Thread'id kasutavad seda profiili",
   "app.tabClose.label": "Kinnitage vahelehe sulgemine",
   "app.tabClose.running":
-    "{n, plural, one {Sellel vahelehel alustati üht käsku, mis pole lõpetanud:} other {Sellel vahelehel alustati # käsku, mis pole lõpetanud:}}",
+    "{n, plural, one {Sellel vahelehel alustati üht käsku, mis pole lõppenud:} other {Sellel vahelehel alustati # käsku, mis pole lõppenud:}}",
   "app.tabClose.conversation":
-    "{n, plural, one {Üks paan siin näitab vestlust.} other {# paani siin näitavad vestlust.}} Selle sulgemine ei peata agenti ega eemalda ühtegi Thread'i.",
+    "{n, plural, one {Üks paan siin näitab vestlust.} other {# paani siin näitavad vestlust.}} Ühe sulgemine ei peata agenti ega eemalda ühtegi Thread'i.",
   "app.tabClose.endsInTmux":
     "tmux lõpetab selle, mis seal töötab. Et see edasi töötaks, ühendage seanss selle asemel jaotises „Ühendused“ lahti.",
   "tmux.new": "Uus seanss",
@@ -137,7 +137,7 @@ export const LINES: LanguageFile["LINES"] = {
   "sideTab.pull.open": "avatud",
   "sideTab.pull.draft": "mustand",
   "sideTab.pull.closed": "suletud",
-  "sideTab.pull.merged": "ühendatud (merged)",
+  "sideTab.pull.merged": "merge'itud",
   "sideTab.pull.unread": "pull request lugemata",
   "sideTab.pull.old": "Uuesti ei loetud: {reason}",
   "settings.label.sideTabs": "Külgvahelehed",
@@ -178,7 +178,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hiddenTabs.broadcast": "Levisaade on sees",
   "hiddenTabs.tab.waiting": "ootab teid",
   "hiddenTabs.tab.running": "käsk töötab",
-  "hiddenTabs.tab.finished": "käsk lõpetas ({status})",
+  "hiddenTabs.tab.finished": "käsk lõppes ({status})",
   "hiddenTabs.tab.ended": "paan on väljunud",
   "hiddenTabs.tab.broadcast": "levisaade jõuab paanidele {panes}",
   "hiddenTabs.new": "Uus terminal",
@@ -200,7 +200,7 @@ export const LINES: LanguageFile["LINES"] = {
   "broadcast.otherTabs": "Teise vahelehe paani jaoks otsige paletist „Saada levisaade ka“.",
   "settings.label.tabCycle": "Ctrl+Tab",
   "settings.tabCycle.recent": "Viimati kasutatud",
-  "settings.tabCycle.position": "Asukoht",
+  "settings.tabCycle.position": "Järjestus",
   "settings.tabCycle.recent.why":
     "Liigub vahelehele, kus olite enne seda. Hoidke Ctrl all, et minna kaugemale tagasi; Shift pöörab suuna.",
   "settings.tabCycle.position.why": "Liigub riba järgmisele vahelehele. Shift pöörab suuna.",
@@ -263,11 +263,11 @@ export const LINES: LanguageFile["LINES"] = {
   "launch.handoff.title": "Anna see Task üle",
   "launch.handoff.lanes":
     "Üks agent võtab Task'i üle. Kahe või enama puhul töötab igaüks oma checkout'is sama paketi põhjal ja te valite ühe Review's.",
-  "checks.title": "Kontrollid, virna kaupa",
+  "checks.title": "Kontrollid, virna järgi",
   "checks.run": "Käivita Ponytail",
   "checks.asking": "Küsin Claude'ilt tema pluginaid",
   "checks.with": "Käivita {name}",
-  "checks.running": "{name} töötab selles checkout'is Thread'ina. Selle leiud jõuavad siia, kui see lõpetab.",
+  "checks.running": "{name} töötab selles checkout'is Thread'ina. Selle leiud jõuavad siia, kui see lõpeb.",
   "checks.notStarted": "Kontroll ei käivitunud: {reason}",
   "checks.empty": "Selle muudatuste kogumi kohta pole ühtegi kontrolli leidu. Käivitage mõni ülalt.",
   "checks.sends":
@@ -275,7 +275,7 @@ export const LINES: LanguageFile["LINES"] = {
   "checks.held":
     "Kaustas {cwd}, käivitatud ilma Claude Code'i enda tööriistadeta muutmiseks, käsu käivitamiseks või teise agendi alustamiseks. Faile saab ta lugeda ja MCP-serveri tööriistu pole välja jäetud: Tervin Rules otsustab need ainult siis, kui selle hook on paigas, mida Thread ütleb.",
   "checks.held.ponytail":
-    "Ponytail leiti pluginate loendist, mille annab `claude`, mitte ei otsitud oma seadetega profiili alt.",
+    "Ponytail leiti pluginate loendist, mille annab `claude`; oma seadetega profiili alt seda ei otsitud.",
   "checks.held.tool":
     "Agendil kästakse kutsuda {tool} ja see server võib muudatuste kogumi mujale saata. Tervin ei kutsu seda ega tea, kas sellel profiilil see on. Leid jäetakse alles ainult siis, kui Tervin nägi tööriista vastamas, ja see on agendi kirjeldus sellest vastusest.",
   "checks.files": "Saadetavad failid",
@@ -290,7 +290,7 @@ export const LINES: LanguageFile["LINES"] = {
   "clarify.cancel": "Tühista",
   "clarify.starting": "Käivitan agenti.",
   "clarify.started":
-    "Täpsustamine töötab Thread'ina. Selle küsimused loetletakse funktsiooni juures, kui see lõpetab.",
+    "Täpsustamine töötab Thread'ina. Selle küsimused loetletakse funktsiooni juures, kui see lõpeb.",
   "clarify.notStarted": "Täpsustamine ei käivitunud: {reason}",
   "clarify.asked": "Küsis selle funktsiooni täpsustamine",
   "clarify.raw": "ülejäänud täpsustamise vastus, nagu kirjutatud",
@@ -301,7 +301,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Käivitab Claude Code'i profiiliga {profile}, mudel {model}, selle profiili enda konto ja seadetega ning ilma selle lisaargumentideta, ja saadab talle alloleva sõnumi. See on tasuline agendi käivitus.",
   "judge.model.own": "see, mida profiil ise kasutab",
   "judge.held":
-    "Tööriistu see ei saa: Tervin ei paku talle ühtegi ja keeldub igast tema väljakutsest. See käivitub tühjas kataloogis, mitte selles projektis ega rajal.",
+    "Tööriistu see ei saa: Tervin ei paku talle ühtegi ja keeldub igast tema kutsest. See käivitub tühjas kataloogis, mitte selles projektis ega rajal.",
   "judge.beside":
     "Claude Code lisab oma süsteemiprompti ja selle, mida teie seaded sinna lisavad: teie kasutajataseme CLAUDE.md ja teie hook'ide väljundi. Tervin neid ei loe ega näita neid siin.",
   "judge.opinion": "Selle vastus on arvamus. See ei vali rada ega salvesta otsust.",
@@ -318,7 +318,7 @@ export const LINES: LanguageFile["LINES"] = {
   "judge.cancel": "Tühista",
   "judge.starting": "Käivitan kohtunikku.",
   "judge.running":
-    "Kohtunik töötab Thread'ina. Selle vastus jõuab siia, kui see lõpetab. Valik seda ei oota ja selles aknas antud otsus peatab selle. Kui Tervin enne sulgub, selle vastust alles ei hoita.",
+    "Kohtunik töötab Thread'ina. Selle vastus jõuab siia, kui see lõpeb. Valik seda ei oota ja selles aknas antud otsus peatab selle. Kui Tervin enne sulgub, selle vastust alles ei hoita.",
   "judge.notStarted": "Kohtunik ei käivitunud: {reason}",
   "judge.by": "Arvamus: profiil {profile}, mudel {model}",
   "judge.shown": "Talle saadeti {lanes}. Arvamus ei vali midagi ega salvesta otsust.",
@@ -335,7 +335,7 @@ export const LINES: LanguageFile["LINES"] = {
   "partner.review": "Partneri ülevaatus",
   "partner.hand": "Anna partnerile",
   "partner.title.review": "Partneri ülevaatus stack-partner'i kaudu",
-  "partner.title.implement": "Anna partnerile stack-partner'i kaudu",
+  "partner.title.implement": "Anna üle partnerile stack-partner'i kaudu",
   "partner.agent": "Partner",
   "partner.base": "Alus",
   "partner.spec": "Ülesandekirjelduse fail",
@@ -389,7 +389,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.read.board": "Board",
   "scf.read.approvals": "Heakskiidud",
   "scf.read.specs": "Spec'id",
-  "scf.read.runs": "Run'id",
+  "scf.read.runs": "Run",
   "scf.read.label": "Mida SCF-ist lugeda",
   "scf.project": "SCF-i projekt",
   "scf.runId": "SCF-i run'i id",
@@ -405,7 +405,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.approval.missing":
     "SCF-il pole seda, mille kohta heakskiit käib, seega heakskiitmist ei pakuta: {why}",
   "scf.approval.runHeld": "SCF ütleb, et ükski agent ei saaks töötada isegi pärast heakskiitmist: {why}",
-  "scf.approval.cannot": "SCF ei võtaks teie vastust vastu: {why}",
+  "scf.approval.cannot": "SCF ei võtnud teie vastust vastu: {why}",
   "scf.approval.needsToken":
     "Ainult lugemiseks. Siin vastamiseks hoidke ülal otsustustokenit või vastake SCF-is.",
   "scf.approval.whose":
@@ -431,7 +431,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.deciding.forget": "Unusta see",
   "scf.deciding.held": "Tervin hoiab serveri {server} otsustustokenit kuni sulgumiseni.",
   "scf.deciding.why":
-    "Vastamiseks on vaja tokenit, mille SCF on loonud otsustamiseks pinnale tervin. Tervin hoiab seda ainult mälus selle serveri jaoks ega kirjuta seda kuhugi. Ärge pange seda muutujasse: iga paani agent saaks seda lugeda ja vastata omaenda gate'ile.",
+    "Vastamiseks on vaja token'it, mille SCF on loonud otsustamiseks pinnale tervin. Tervin hoiab seda ainult mälus selle serveri jaoks ega kirjuta seda kuhugi. Ärge pange seda muutujasse: iga paani agent saaks seda lugeda ja vastata omaenda gate'ile.",
   "scf.noRunList": "forge-cli-l pole käsku, mis run'id loetleks. Sisestage run'i id.",
   "scf.follow": "Jälgi seda run'i Thread'ina",
   "scf.following": "Jälgin SCF-i run'i {id} jaotises „Agendid“.",
@@ -451,7 +451,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.description": "Kirjeldus",
   "scf.start.criteria": "Vastuvõtukriteeriumid",
   "scf.start.needsTask":
-    "SCF käitab oma gate'e enda tahvli task'il ja run'e käivitav token ei pruugi saada seda luua. Valige SCF-i task, mille jaoks see run on; kui seda pole, looge see enne SCF-is. Ka selle id saadetakse.",
+    "SCF käitab oma gate'e enda tahvli task'il ja run'e käivitav token ei tohi seda luua. Valige SCF-i task, mille jaoks see run on; kui seda pole, looge see enne SCF-is. Ka selle id saadetakse.",
   "scf.start.readBoard": "Loe SCF-i tahvlit",
   "scf.start.pick": "SCF-i tahvli task'id",
   "scf.start.taskId": "SCF-i task'i id",
@@ -514,7 +514,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.runner.what":
     "SCF saab veel käivitamata run'i anda käitajale. Tervin võtab selle ainult siis, kui te seda soovides vajutate, ühe korraga ja ainult repositooriumist, mis on selles projektis remote'ina.",
   "scf.runner.token":
-    "Registreerimiseks on vaja tokenit, mille SCF on loonud õigustega start_runs ja register_runners. SCF-ile saadetakse nimi Tervin ja mitte midagi selle Maci kohta.",
+    "Registreerimiseks on vaja token'it, mille SCF on loonud õigustega start_runs ja register_runners. SCF-ile saadetakse nimi Tervin ja mitte midagi selle Maci kohta.",
   "scf.runner.register": "Registreeri serveris {server}",
   "scf.runner.registered": "Registreeritud serveris {server} käitajana {id}.",
   "scf.runner.holding":
@@ -547,7 +547,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.lease.card": "SCF-i run {id}: {words}",
   "integrations.scf": "Swarm Code Factory (SCF)",
   "integrations.scf.url": "SCF-i server",
-  "integrations.scf.tokenEnv": "Tokeni muutuja",
+  "integrations.scf.tokenEnv": "Token'i muutuja",
   "integrations.scf.tokenLine": "Tervin hoiab nime alles ja loeb väärtuse ühendumisel.",
   "integrations.scf.mcp":
     "SCF-i MCP-server räägib HTTP-d ja Tervin annab HTTP-serveri ACP-agendile, kes teatab selle toetusest. Siin salvestamine ei lisa ühtegi: kirjutage see faili {file} tüübina http, selle url-i ja seda muutujat nimetava bearerTokenEnv'iga.",
@@ -616,7 +616,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.own": "Orbit lisas {n, plural, one {# oma kriteeriumi} other {# oma kriteeriumi}}",
   "orbit.range": "Muudatused vahemiku {range} järgi",
   "orbit.cut":
-    "„Kiida heaks ja merge'i“ lõikab haru {branch} Orbit'i kandidaadi {candidate} juurest, squash'ib selle harusse {target} ja kustutab selle haru. Kui teine heakskiit ootab või {target} on edasi liikunud, ootab see merge'i järjekorras omaette checkout'is.",
+    "„Kiida heaks ja merge'i“ loob haru {branch} Orbit'i kandidaadi {candidate} juurest, squash'ib selle harusse {target} ja kustutab loodud haru. Kui teine heakskiit ootab või {target} on edasi liikunud, ootab see merge'i järjekorras omaette checkout'is.",
   "orbit.cut.delivered":
     "Orbit jättis samad failid harusse {branch}. See haru kuulub Orbit'ile ja jääb alles.",
   "orbit.cut.kept": "Task'i varasem worktree {path} pole see, mis merge'itakse, ja jääb alles.",
@@ -640,7 +640,7 @@ export const LINES: LanguageFile["LINES"] = {
   "nav.places": "Kohad",
   "nav.search": "Otsi",
   "nav.more": "Veel",
-  "nav.more.on": "Veel, kohal {place}",
+  "nav.more.on": "Veel, praegu: {place}",
   "nav.surface": "Vaade",
   "waiting.label": "Ootab teid",
   "waiting.none": "Miski ei oota teid",
@@ -691,7 +691,7 @@ export const LINES: LanguageFile["LINES"] = {
   "clipboardRead.why.no-text": "lõikelaual pole teksti.",
   "clipboardRead.why.too-large": "tekst on suurem kui 256 KB.",
   "clipboardRead.why.timed-out": "keegi ei vastanud 30 sekundi jooksul.",
-  "clipboardRead.why.program-gone": "programm lõpetas.",
+  "clipboardRead.why.program-gone": "programm lõppes.",
   "clipboardRead.why.clipboard-changed": "lõikelaud muutus pärast küsimist.",
   "app.notice.noPaneToClose": "Ühelgi paanil pole fookust, seega pole midagi sulgeda.",
   "app.notice.noTabToClose": "Ühtegi vahelehte pole avatud, seega pole midagi sulgeda.",
@@ -710,10 +710,12 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notice.storedCommandNoShell":
     "Paanil, kuhu see käsk taastati, pole shelli, milleni see aken ulatuks, seega seda ei tipitud.",
   "app.toast.storedCommand":
-    "„{title}“ on käsk ootel. „Tipi“ paneb selle paani viibale. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed. Käsk: {command}",
+    "Paanil „{title}“ on käsk ootel. „Tipi“ paneb selle paani viibale. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed. Käsk: {command}",
   "app.toast.storedCommand.type": "Tipi",
   "app.toast.resumeAgent":
     "Enne Tervini taaskäivitamist nähti paanil „{title}“ Claude Code'i seanssi. „Tipi“ paneb seda jätkava käsu paani viibale. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed. Selle käivitamine võib kulutada token'eid. Käsk: {command}",
+  "app.toast.resumeCodex":
+    "Enne Tervini taaskäivitamist oli Codexil paanil „{title}“ seanss avatud. „Tipi“ paneb seda jätkava käsu paani viibale. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed. Selle käivitamine võib kulutada token'eid. Käsk: {command}",
   "app.toast.heldCommand":
     "„{title}“ avati käsuga, mis võib käivitada agendi, seega Tervin seda ise ei käivitanud. „Tipi“ paneb selle paani viibale. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed. Selle käivitamine võib kulutada token'eid. Käsk: {command}",
   "app.notice.noThreadToInterrupt": "Ühtegi Thread'i pole valitud, seega pole vooru, mida katkestada.",
@@ -733,7 +735,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notice.noBlockBoundaries":
     "Sellel paanil pole veel ühtegi käsupiiri salvestatud, seega pole millegi vahel liikuda.",
   "menu.label": "Rakenduse menüü",
-  "menu.title": "Tervin: see järk ja koht, kus on selle seaded, klaviatuur, logi ja dokumentatsioon.",
+  "menu.title": "Tervin: see versioon ja koht, kus on selle seaded, klaviatuur, logi ja dokumentatsioon.",
   "menu.heading": "Tervin",
   "menu.version": "Versioon {version}",
   "menu.newer": "Tervin {latest} on avaldatud",
@@ -750,7 +752,7 @@ export const LINES: LanguageFile["LINES"] = {
   "menu.releases": "Väljalaskemärkmed",
   "menu.issues": "Teata probleemist",
   "menu.external.title": "Avab {url} teie brauseris või teie valitud rakenduses.",
-  "menu.external.none": "Sellel järgul pole avajat, seega ei saa linki teie brauserile anda.",
+  "menu.external.none": "Sellel versioonil pole avajat, seega ei saa linki teie brauserile anda.",
   "inspector.label": "Konteksti inspektor",
   "inspector.noThread": "Thread puudub",
   "inspector.tierUnknown": "Tase teadmata",
@@ -843,7 +845,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin võtab selle aadressiga ühendust ainult siis, kui vajutate nuppu. Ta ei saada sisselogimist. github.com-i aadressi puhul küsib ta ka api.github.com-ilt repositooriumi numbrit omaniku ja nime järgi, et hilisem kontroll saaks öelda, kui nimi kuulub teisele repositooriumile. Uuemat commit'i ei otsi ta enne, kui vajutate „Kontrolli uuendust“.",
   "extensions.git.reading": "Loen aadressi {address}",
   "extensions.fromUnknown": "Tervinil pole kirjet selle kohta, kust need failid pärinevad.",
-  "extensions.fromSource": "Paigaldatud allikast {source}, {when}.",
+  "extensions.fromSource": "Paigaldatud {when}, allikas: {source}.",
   "extensions.update.check": "Kontrolli uuendust",
   "extensions.update.check.label": "Kontrolli laienduse {id} uuendust",
   "extensions.update.revision": "Laienduse {id} commit, haru või silt",
@@ -900,7 +902,7 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.runsProgram": "Käivitab programmi",
   "extensions.kindUnknown": "Pole teada, kas käivitab programmi",
   "extensions.program.warning":
-    "Käivitab programmi teie nimel. Tervin ei peata seda, mida see programm ise teeb.",
+    "Käivitab programmi teie õigustega. Tervin ei peata seda, mida see programm ise teeb.",
   "extensions.program.confined":
     "macOS hoiab selle programmi teie failidest ja võrgust eemal. Tervin kontrollis seda selles Macis, kui see käivitus. Programm saab lugeda oma kausta ning macOS-i, Xcode'i ja Homebrew kaustu ning kirjutada omaenda kausta.",
   "extensions.program.confined.network":
@@ -915,7 +917,7 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.program.asks": "Mida see võib Tervinilt küsida:",
   "extensions.program.asksNothing": "Ta ei küsi Tervinilt midagi.",
   "extensions.program.switches":
-    "Mida see võib Tervinilt küsida. Väljalülitatule keeldutakse alates tema järgmisest väljakutsest. Lüliti ei muuda seda, mida programm ise teeb.",
+    "Mida see võib Tervinilt küsida. Väljalülitatust keeldutakse alates järgmisest kutsest. Lüliti ei muuda seda, mida programm ise teeb.",
   "extensions.program.switch": "{ask}, laiendusele {id}",
   "extensions.program.reason": "Autori põhjendus:",
   "extensions.program.start.label": "Käivita laienduse {id} programm",
@@ -971,7 +973,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{id} lülitati uuesti sisse. Uus põhjus kataloogist lülitab selle jälle välja. Selle programmi, kui tal see on, ei käivitatud.",
   "catalogues.title": "Kataloogid",
   "catalogues.about":
-    "Kataloog on allkirjastatud laienduste loend, mida keegi hoiab avalikus Git'i repositooriumis. Tervin ei tule ühegagi kaasa. Ta võtab aadressiga ühendust ainult siis, kui vajutate siin nuppu, seega jõuab see, mida kataloog tühistab, teieni ainult siis, kui selle uuesti loete.",
+    "Kataloog on allkirjastatud laienduste loend, mida keegi hoiab avalikus Git'i repositooriumis. Tervinil pole ühtegi kaasas. Ta võtab aadressiga ühendust ainult siis, kui vajutate siin nuppu, seega jõuab see, mida kataloog tühistab, teieni ainult siis, kui selle uuesti loete.",
   "catalogues.loading": "Loen, millised kataloogid lisasite.",
   "catalogues.none": "Ühtegi kataloogi pole loetletud.",
   "catalogues.unread": "Tervin ei saanud lugeda, millised kataloogid lisasite.",
@@ -1031,8 +1033,8 @@ export const LINES: LanguageFile["LINES"] = {
   "form.choose": "Valimata",
   "form.required": "{label} vajab vastust enne, kui selle saab saata.",
   "form.requiredMark": "(vajab vastust)",
-  "form.whole": "{label} võtab täisarvu.",
-  "form.number": "{label} võtab arvu.",
+  "form.whole": "{label} peab olema täisarv.",
+  "form.number": "{label} peab olema arv.",
   "workspace.entry.panes": " · {n, plural, one {# paan} other {# paani}}",
   "workspace.tag.notRunning": "ei tööta",
   "workspace.tag.notRunning.why": "See trigger ei tööta, seega ei leia see midagi.",
@@ -1062,7 +1064,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.action.notify": "Teatab",
   "workspace.action.capture": "Märgib selle Block'ile",
   "workspace.active.highlight":
-    "Ei tehta: miski selles järgus ei märgista rida paanil. Vaste jätab märgiks märkuse oma Block'il.",
+    "Ei tehta: miski selles versioonis ei märgista rida paanil. Vaste jätab märgiks märkuse oma Block'il.",
   "workspace.active.notify":
     "Juba aktiivne: üks rida teie teateribal, selle triggeri nimega sellest failist. See ei käivita midagi ega saada midagi.",
   "workspace.active.capture": "Juba aktiivne: see ei käivita midagi ega saada midagi.",
@@ -1135,7 +1137,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.component.agentInterrupt":
     "Seda käsitleb Thread'i sõnumiväli ise; siin ümbersidumine seda ei liiguta. Escape katkestab vooru ainult native-režiimis prompt'i muutmisel ja ainult seal, kus runtime ütleb, et vooru saab katkestada; vim- ja emacs-režiimis teeb seda ⌘.",
   "keymap.component.composerRoute":
-    "Seda käsitleb Thread'i sõnumiväli ise; siin ümbersidumine seda ei liiguta. ⌘I ja ⌃I vahetavad mõlemad marsruuti ning sõnumivälja lüliti Agent | Terminal on sama lüliti klõpsuna.",
+    "Seda käsitleb Thread'i sõnumiväli ise; siin ümbersidumine seda ei liiguta. ⌘I ja ⌃I vahetavad mõlemad marsruuti ning sõnumivälja lüliti „Agendile | Terminali“ on sama lüliti klõpsuna.",
   "keymap.sendText.empty": "Pole midagi saata. Kirjutage tekst koos paojadadega.",
   "keymap.sendText.controlChar":
     "Tekst sisaldab sõnasõnalist juhtmärki, mida seose silt näidata ei saa. Kirjutage see hoopis kui \\r, \\n, \\t või \\xHH.",
@@ -1154,7 +1156,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.terminal.enter": "Enter käivitab käsu.",
   "keymap.terminal.backspace": "Backspace muudab käsurida.",
   "disclosure.note.guided": "Käsu all üks lihtsas keeles lause ja mitte teist.",
-  "disclosure.note.standard": "Vaikimisi. Selgitused seal, kus vaatel on neid anda.",
+  "disclosure.note.standard": "Vaikevalik. Selgitused seal, kus vaatel on neid anda.",
   "disclosure.note.expert":
     "Ei selgitavat teksti ega kinnitust, mis pole ohutusega seotud. Ohutuskinnitused jäävad: ükski tase Tervinis neid ei eemalda.",
   "disclosure.readsToday":
@@ -1168,14 +1170,15 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.actor.external":
     "Midagi Tervini-välist, mis nimetas end {tool}. Sokkel ei saa tõestada, kes sellega ühendus.",
   "ledger.actor.sidecar":
-    "Kaasprogramm {name} selle projekti .tervin/-ist, mille Tervin käivitas: taotlus kandis nonce'i, mille Tervin talle andis. Teie nimel töötav protsess, mis luges kaasprogrammi keskkonda, hoiaks sama nonce'i.",
+    "Kaasprogramm {name} selle projekti .tervin/-ist, mille Tervin käivitas: taotlus kandis nonce'i, mille Tervin talle andis. Teie õigustega töötav protsess, mis luges kaasprogrammi keskkonda, hoiaks sama nonce'i.",
   "ledger.actor.extension":
     "Laienduse {id} programm, mille palusite käivitada. Selle otsustas Tervin Rules ja Tervin ei peata seda, mida programm ise teeb.",
   "ledger.actor.unresolved":
     "Tervin ei suutnud kindlaks teha, kes selle käivitas. See töötas Thread'i jaoks avatud paanil ja ükski Tervini nähtud lähetus ei vastanud sellele.",
-  "ledger.actor.unreadable": "Tegija, keda see järk ei suuda lugeda. Kes selle käivitas, pole siin teada.",
+  "ledger.actor.unreadable":
+    "Tegija, keda see versioon ei suuda lugeda. Kes selle käivitas, pole siin teada.",
   "ledger.gate.unreadable":
-    "Gate, mida see järk ei suuda lugeda. Miski siin ei ütle, kas see oleks saanud seda peatada.",
+    "Gate, mida see versioon ei suuda lugeda. Miski siin ei ütle, kas see oleks saanud seda peatada.",
   "ledger.gate.held": "Tervin hoidis seda enne käivitumist ja ootas vastust.",
   "ledger.gate.observed":
     "Tervin nägi seda ega saanud seda peatada. See on salvestatud, mitte heaks kiidetud.",
@@ -1194,13 +1197,13 @@ export const LINES: LanguageFile["LINES"] = {
     "näidatud {shown} / {loaded} · uusimad ees · uusimad {limit}, nii kaugele see loend ulatub",
   "ledger.thread.open": "Thread",
   "ledger.thread.why":
-    "Avage Tervini kirje agendi seansist, mille alla see run on arhiveeritud: selle prompt'id, mida see muutis ja millest keelduti.",
+    "Avage Tervini kirje agendi seansist, mille all see run kirjas on: selle prompt'id, mida see muutis ja millest keelduti.",
   "ledger.thread.gone":
     "Seda Thread'i selles tööruumis enam pole. Säilitusreegel kärbib agentide ajalugu ja Ledger'i rida elab kauem kui see, mida ta nimetab.",
   "ledger.back": "Tagasi Ledger'isse",
   "ledger.seal.check": "Kontrolli pitserit",
   "ledger.seal.checking": "Kontrollin…",
-  "ledger.seal.checkRunning": "läbikäik töötab",
+  "ledger.seal.checkRunning": "läbikäik käib",
   "ledger.seal.export": "Ekspordi Ledger",
   "ledger.seal.exportRefused":
     "Ükski tee ei ekspordi Ledger'it tervikuna; ühe jälje saab jaotises „Run'id“ kopeerida Markdownina või allkirjastamata in-toto avaldusena.",
@@ -1218,14 +1221,14 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.seal.state.broken": "pitser katki",
   "ledger.seal.detail.broken": "rida {seq} ei klapi",
   "ledger.seal.why.broken": "Üks rida ei vasta oma pitserile.",
-  "ledger.seal.state.unsealable": "pitserit ei saa otsustada",
+  "ledger.seal.state.unsealable": "pitseri kohta ei saa otsustada",
   "ledger.seal.detail.unsealable": "rida {seq} ei saa pitseerida",
   "ledger.seal.why.unsealable":
     "Üks rida sisaldab baiti, millega pitser välju eraldab, seega ei saa miski öelda, kas seda on muudetud.",
   "ledger.seal.state.unreadable": "pitser loetamatu",
   "ledger.seal.detail.unreadable": "rida {seq} ei saa lugeda",
   "ledger.seal.why.unreadable":
-    "Ühes reas on gate, tulemus või tegija, mida see järk ei suuda lugeda, seega ei saa selle pitserit siin kontrollida.",
+    "Ühes reas on gate, tulemus või tegija, mida see versioon ei suuda lugeda, seega ei saa selle pitserit siin kontrollida.",
   "ledger.unreadable": "loetamatu",
   "ledger.seal.state.endMismatch": "lõpp ei klapi",
   "ledger.seal.detail.endMismatch": "viimane rida pole salvestatud lõpp",
@@ -1233,7 +1236,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Iga olemasolev rida klapib eelnevaga ja Ledger'i kirje viimase rea kohta puudub või nimetab teist lõppu.",
   "ledger.endMismatch.empty": "Lõpp ei klapi: {detail}.",
   "ledger.endMismatch":
-    "Lõpp ei klapi: {detail}. {n, plural, one {# olemasolev rida on verifitseeritav.} other {# olemasolevat rida on verifitseeritavad.}}",
+    "Lõpp ei klapi: {detail}. {n, plural, one {Olemasolev # rida läbib verifitseerimise.} other {Olemasolevad # rida läbivad verifitseerimise.}}",
   "ledger.intact.empty": "Ridu pole. Tühi Ledger on terve.",
   "ledger.intact.walked":
     "{n, plural, one {Käidi läbi # run. Selle pitser klapib.} other {Käidi läbi kõik # run'i. Iga pitser klapib eelneva reaga.}}",
@@ -1241,9 +1244,9 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.intact.head":
     "Viimane läbi käidud rida on {seq}, pitser {hash}. Read, mis on lõpust lõigatud koos Ledger'i kirjega selle lõpu kohta, poleks siit eristatavad.",
   "ledger.broken":
-    "Rida {seq} ei klapi: {detail} {n, plural, one {# sellele eelnev rida on verifitseeritav.} other {# sellele eelnevat rida on verifitseeritavad.}}",
+    "Rida {seq} ei klapi: {detail} {n, plural, one {Sellele eelnev # rida läbib verifitseerimise.} other {Sellele eelnevad # rida läbivad verifitseerimise.}}",
   "ledger.unsealable":
-    "Rida {seq} ei saa pitseerida: {detail} {n, plural, one {# sellele eelnev rida on verifitseeritav.} other {# sellele eelnevat rida on verifitseeritavad.}}",
+    "Rida {seq} ei saa pitseerida: {detail} {n, plural, one {Sellele eelnev # rida läbib verifitseerimise.} other {Sellele eelnevad # rida läbivad verifitseerimise.}}",
   "ledger.row.refusal": "{by}: {detail}",
   "ledger.row.refusal.why": "Mida auditilogi selle keeldumise kohta ütleb. Pitser seda ei kata.",
   "ledger.row.does":
@@ -1318,6 +1321,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Selle Block'i jaoks hosti ei salvestatud. Tervin ei tea, millises masinas see töötas, ega eelda, et selles.",
   "gate.stoppable": "saab peatada",
   "gate.unstoppable": "ei saa peatada",
+  "gate.unconfirmed": "kinnitamata",
+  "gate.unconfirmed.why":
+    "Agent ootab teie vastust ja tegutseb siis ise. Tervin annab keeldumise edasi ja miski ei kinnita, et see midagi peatas.",
   "inbox.label": "Teid ootavad otsused",
   "inbox.count": "{n, plural, one {# otsus ootab teid} other {# otsust ootavad teid}}",
   "inbox.order": "järjestatud selle järgi, kuhu need ulatuvad",
@@ -1393,6 +1399,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.refusedVia.audit": "Audit",
   "approval.defer.held":
     "Midagi pole otsustatud. Taotlus jääb ootele ja toiming jääb blokeerituks; vastate sellele siin: {where}.",
+  "approval.defer.waits":
+    "Midagi pole otsustatud. Taotlus jääb ootele ja agent ootab; vastate sellele siin: {where}.",
   "approval.defer.observed":
     "Midagi pole otsustatud. Taotlus jääb ootele ja liigub asukohta {where}. Tervin poleks saanud seda toimingut nii või teisiti peatada.",
   "approval.defer.label": "Vastake siin: {where}",
@@ -1428,7 +1436,7 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.heading.unread": "Selle projekti käitatut ei õnnestunud lugeda",
   "deck.heading.none": "Agente veel pole",
   "deck.heading.waiting":
-    "{waiting} {total, plural, one {# agendist} other {# agendist}} {waiting, plural, one {vajab} other {vajavad}} teid",
+    "{total, plural, one {# agendist} other {# agendist}} {waiting} {waiting, plural, one {vajab} other {vajavad}} teid",
   "deck.heading.calm": "{n, plural, one {# agent, ükski ei oota teid} other {# agenti, ükski ei oota teid}}",
   "deck.newThread.why": "Alustage Thread'i, jättes töötavad edasi töötama",
   "deck.newThread.whyChord": "Alustage Thread'i, jättes töötavad edasi töötama ({chord})",
@@ -1475,7 +1483,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Seda Thread'i ei käivitatud rolliga Task'ist, seega ühtegi ei nimetata. Profiil nimetab seadistust ja runtime'i id programmi ning kumbki pole roll.",
   "agents.spec.none": "spec puudub",
   "agents.spec.none.why":
-    "Miski selles järgus ei kirjuta spec'i, seega pole ühelgi Thread'il, millele linkida. Vaade „Spec'id“ täidab selle 3. etapis.",
+    "Miski selles versioonis ei kirjuta spec'i, seega pole ühelgi Thread'il, millele linkida. Vaade „Spec'id“ täidab selle 3. etapis.",
   "agents.duration.why":
     "Aeg esimese asja, mida selle Thread'i tegemas nähti, ja viimase vahel. Töötava Thread'i viimane asi pole lõppenud, seega loeb see edasi.",
   "agents.duration.none.why":
@@ -1502,7 +1510,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.answerTerminal": "Vasta terminalis",
   "agents.open": "Ava",
   "agents.stop": "Peata",
-  "agents.running.for": "töötanud {span}",
+  "agents.running.for": "töötab juba {span}",
   "agents.pinned.label": "Agendid, kinnitatud terminali kõrvale",
   "agents.pinned.title": "Agendid",
   "agents.pinned.word": "Kinnitatud",
@@ -1577,7 +1585,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.route.agent.why": "Saatke tekst agendile prompt'ina. ⌘I vahetab marsruudi.",
   "thread.route.terminal.why":
     "Tipib teksti fookuses paani viibale. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed. ⌘I vahetab marsruudi.",
-  "thread.profile.label": "Agendi profiil",
+  "thread.profile.label": "Agendiprofiil",
   "thread.profile.why": "Millist agenti ja kontot kasutada",
   "thread.profile.shadowedTag": " · teine profiil selle id all",
   "thread.profile.sensitive": "See profiil kasutab töö- või ühiskontot",
@@ -1643,7 +1651,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.deadline.open.why": "Agent ootab nii kaua, kui teil kulub.",
   "threads.deadline.hook": "hoitakse umbes {n} sekundit",
   "threads.deadline.hook.why":
-    "Claude Code'i hook: hoitakse umbes {n} sekundit, seejärel tööriista väljakutsest keeldutakse. Taotlus jääb siia ja teie vastus salvestatakse ikkagi.",
+    "Claude Code'i hook: hoitakse umbes {n} sekundit, seejärel tööriistakutsest keeldutakse. Taotlus jääb siia ja teie vastus salvestatakse ikkagi.",
   "threads.deadline.passed": "õigel ajal ei vastatud",
   "threads.kebab.pause": "Peata ajutiselt",
   "threads.kebab.kill": "Lõpeta sunniviisiliselt",
@@ -1670,8 +1678,8 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.fork.confirm": "Hargne",
   "threads.fork.done":
     "Alustati Thread'i „{title}“ haru selle oma worktree's. Commit'imata muudatusi üle ei kantud ja prompt'i ei saadetud.",
-  "threads.fork.from": "Hargnetud: „{title}“",
-  "threads.fork.fromForgotten": "Hargnetud Thread'ist, mida see aken ei loetle",
+  "threads.fork.from": "Hargnes Thread'ist „{title}“",
+  "threads.fork.fromForgotten": "Hargnes Thread'ist, mida see aken ei loetle",
   "threads.fork.off": "Hargnemine pole saadaval: {why}",
   "threads.fork.busy": "voor on pooleli. Hargnege selle Thread'i pealt, kui see lõpeb.",
   "threads.fork.task":
@@ -1695,7 +1703,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.pause.none":
     "„Peata ajutiselt“ vajutamise ajaks ei olnud enam ühtegi vooru pooleli, seega midagi ei peatatud.",
   "threads.kebab.reason.idle":
-    "Ühtegi vooru pole pooleli, seega pole midagi peatada. Tervinil pole ka käsku, mis avaks Thread'i teises aknas.",
+    "Ühtegi vooru pole pooleli, seega pole midagi ajutiselt peatada. Tervinil pole ka käsku, mis avaks Thread'i teises aknas.",
   "threads.kebab.reason.both":
     "See runtime pole teatanud, et vooru saab katkestada, ja Tervinil pole käsku, mis avaks Thread'i teises aknas.",
   "threads.bundle.copied":
@@ -1742,7 +1750,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Töötavat protsessi, millel režiimi määrata, pole. Selle kõrval olev valija määrab, millises režiimis järgmine Thread alustab.",
   "thread.mode.why": "Kuidas see agent lube käsitleb",
   "thread.mode.inert": "pole töötavat protsessi, millel seda määrata",
-  "thread.mode.refused": "{modes} pole pakutud",
+  "thread.mode.refused": "{modes} ei pakuta",
   "thread.mode.refused.why":
     "Tervin ei paku režiimi, mis lülitab korraga kõik loakontrollid välja, sest toode, mis ütleb teile, et teie toimingud on üle vaadatavad, ei saa ühtlasi anda teile üht klõpsu, mis nende ülevaatamise lõpetab.",
   "thread.end": "Lõpeta Thread",
@@ -1783,7 +1791,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.briefing.refusalsRefused":
     "{n, plural, one {Ühest toimingust keelduti ja see liigub ülevaatega kaasa:} other {# toimingust keelduti ja need liiguvad ülevaatega kaasa:}}",
   "thread.briefing.refusalTo": ", agendile {who} enne seda Thread'i",
-  "thread.briefing.undrawn": "veel {n}, loetletud allolevas ülevaates.",
+  "thread.briefing.undrawn": "Veel {n}, loetletud allolevas ülevaates.",
   "thread.briefing.notPredictive":
     "Ükski neist ei tähenda, et ka järgmine agent peatatakse; ülevaade palub tal neid mitte uuesti proovida ilma teilt küsimata.",
   "thread.briefing.omissions": "Ei ole kaasas: {list}.",
@@ -1799,7 +1807,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.hook.times": "{n} korda",
   "thread.hook.ran": "{n, plural, one {# hook'i käivitus lõpetatud} other {# hook'i käivitust lõpetatud}}",
   "thread.hook.events": "Tervini hook",
-  "thread.hook.event.fired": "rakendus",
+  "thread.hook.event.fired": "käivitus",
   "thread.hook.event.registered": "registreeritud, veel pole temalt küsitud",
   "thread.hook.blocked": "{n} blokeeris toimingu",
   "thread.diagnostics.undrawn":
@@ -1833,7 +1841,7 @@ export const LINES: LanguageFile["LINES"] = {
   "handoff.prepareSuperseded":
     "Pakett Thread'ist {title} sai valmis pärast teise üleandmisakna avamist, seega seda selle kohal ei näidatud. Selle avamiseks vajutage Thread'il {title} uuesti „Anna üle“.",
   "handoff.sendingNote": "Saadan. Selle akna sulgemine ei peata saatmist; vastus ilmub teatena.",
-  "handoff.sending": "Saatmine pole veel naasnud.",
+  "handoff.sending": "Saatmisele pole veel vastust tulnud.",
   "handoff.empty": "Kast on tühi, seega pole midagi saata. Sulgege see, et pakett saatmata jätta.",
   "handoff.usedUp":
     "See pakett on ära kasutatud. Sulgege see ja vajutage uue koostamiseks uuesti „Anna üle“.",
@@ -1890,7 +1898,7 @@ export const LINES: LanguageFile["LINES"] = {
   "picture.copied": "Pilt on hostis {alias} asukohas {path}.",
   "thread.slash.lead": "Käsud, millest {agent} teatas. Valimine täidab kasti; midagi ei saadeta.",
   "thread.slash.label": "Agendi enda käsud",
-  "thread.slash.more": "veel {n}. Kitsendamiseks tippige edasi.",
+  "thread.slash.more": "Veel {n}. Kitsendamiseks tippige edasi.",
   "thread.slash.unfit": "{n} loetlemata: nimi peidab märki või tühikut.",
   "thread.at.lead": "Lisa. Näete teksti ja selle suurust enne saatmist.",
   "thread.at.label": "Käsud, vestlused, commit'id ja töövood",
@@ -1952,7 +1960,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nende käskude väljastatud pordid, loetud nende väljundist. Tervin pole süsteemilt küsinud, mis neid praegu kuulab.",
   "debug.dock.scope": "loetud {n, plural, one {# käsust} other {# käsust}}",
   "debug.dock.scope.capped":
-    "loetud {n} käsust {reporting}-st, mis {n, plural, one {sellest teatas} other {sellest teatasid}}",
+    "loetud {n}/{reporting} {n, plural, one {käsust, mis sellest teatas} other {käsust, mis sellest teatasid}}",
   "debug.dock.group.show": "Näita {what}",
   "debug.dock.group.errors": "{n, plural, one {viga} other {vead}}",
   "debug.dock.group.warnings": "{n, plural, one {hoiatus} other {hoiatused}}",
@@ -1962,7 +1970,7 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.diagnostic.open": "Ava {path} Review's. Review näitab faili diff'i, mitte rida {line}.",
   "debug.diagnostic.noRoute": "{where}. Tervin pole seda teed kettal näinud, seega pole kuhugi minna.",
   "debug.diagnostic.from": "{message}, käsust {command}",
-  "debug.diagnostic.route.opens": "Parser nägi seda faili kettal, kui käsk lõpetas.",
+  "debug.diagnostic.route.opens": "Parser nägi seda faili kettal, kui käsk lõppes.",
   "debug.diagnostic.route.dead": "Tee, mis ei lahendu, pole sama fakt mis tee, mis lahendub.",
   "debug.diagnostic.route.none": "Parser ei teatanud selle kohta faili, seega pole teed lahendada.",
   "palette.label": "Käsupalett",
@@ -2030,7 +2038,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Kus: üks krüptitud fail selles Macis, mille võti on teie võtmehoidjas. Safarist ega teisest brauserist ei võeta midagi.",
   "keptSignIns.agents": "Agendid ei saa seda akent kasutada ja Tervin ei ütle neile, et see olemas on.",
   "keptSignIns.programs":
-    "Ka agent on programm, mis töötab teie nimel. Sellise programmi hoiab võtmest eemal macOS-i enda küsimus, mis pole müür: kui programm küsib „Tervin browser profile“ ja te ei avanud just seda akent, vastake „Keela“.",
+    "Ka agent on programm, mis töötab teie õigustega. Sellise programmi hoiab võtmest eemal macOS-i enda küsimus, mis pole müür: kui programm küsib „Tervin browser profile“ ja te ei avanud just seda akent, vastake „Keela“.",
   "keptSignIns.not":
     "Google'iga sisselogimine siin ei tööta, samuti mitte pääsuvõtmed, hüpikaknad ega allalaadimised. Pärast 30 päeva kasutamata kustutab Tervin hoitava.",
   "keptSignIns.make": "Loo profiil",
@@ -2164,7 +2172,7 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.group.placeholder": "Rühma nimi",
   "palette.makeTask": "Tee selle paani viimasest Block'ist Task",
   "maketask.notice": "Tee Task",
-  "maketask.unfinished": "See Block pole lõpetanud, seega pole veel midagi salvestatut, millest Task teha.",
+  "maketask.unfinished": "See Block pole lõppenud, seega pole veel midagi salvestatut, millest Task teha.",
   "maketask.none": "Sellel paanil pole lõpetatud Block'i, millest Task teha.",
   "maketask.unread": "Block'i ei õnnestunud lugeda, seega Task'i ei alustatud: {reason}",
   "palette.fill.noPane": "Pole fookuses paani, kuhu „{text}“ panna.",
@@ -2227,7 +2235,7 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.none.yet": "Veel vasteid pole.",
   "search.text.reading": "Seni loetud {n, plural, one {# fail} other {# faili}}.",
   "search.text.read": "Loetud {n, plural, one {# fail} other {# faili}}.",
-  "search.text.scope": "Faile, mida git eirab, ja peidetud faile, näiteks .env, ei otsita.",
+  "search.text.scope": "Failidest, mida git eirab, ja peidetud failidest, näiteks .env, ei otsita.",
   "search.text.matches":
     "See peatus {n} vaste juures. Kuni {most} vaste saamiseks valige ainult „Tekst failides“.",
   "search.text.matches.all": "See peatus {n} vaste juures, seega võib neid olla rohkem.",
@@ -2251,11 +2259,11 @@ export const LINES: LanguageFile["LINES"] = {
   "search.set.tag": "silt",
   "search.set.errors": "vead",
   "search.scrollback.bound":
-    "{panes, plural, one {# paan otsitud} other {# paani otsitud}}, uusim rida ees, kuni {rows} vastavat rida paani kohta. Vahelehel, mida pole avatud, pole terminali, kust otsida. {find}",
+    "{panes, plural, one {# paan läbi otsitud} other {# paani läbi otsitud}}, uusim rida ees, kuni {rows} vastavat rida paani kohta. Vahelehel, mida pole avatud, pole terminali, kust otsida. {find}",
   "search.scrollback.secret":
-    "{n, plural, one {# paan loeb sisendit, mida ei näita, näiteks parooli, ja seda} other {# paani loevad sisendit, mida ei näita, näiteks parooli, ja neid}} ei otsitud.",
+    "{n, plural, one {# paan loeb sisendit, mida ei näita, näiteks parooli, ja seda} other {# paani loevad sisendit, mida ei näita, näiteks parooli, ja neid}} läbi ei otsitud.",
   "search.scrollback.inPart":
-    "{n, plural, one {# pikka käsku} other {# pikka käsku}} otsiti osaliselt. „Block'id“ otsib sellest, mida need väljastasid.",
+    "{n, plural, one {# pikast käsust} other {# pikast käsust}} otsiti läbi ainult osa. „Block'id“ otsib sellest, mida need väljastasid.",
   "search.scrollback.regex":
     "Ei otsitud: avatud terminalidest otsitakse ainult lihtteksti, sest regulaaravaldis võiks akna kinni hoida. {find}",
   "search.scrollback.filtered":
@@ -2281,13 +2289,13 @@ export const LINES: LanguageFile["LINES"] = {
   "keys.unbound":
     "Seos eemaldati seadetes, jaotises Klaviatuur. Vaikeväärtuse tagasi saamiseks lähtestage seal rida.",
   "keys.unreadable":
-    "Salvestatud klahvidega, mida see järk ei suuda lugeda. Seaded loetlevad selle jaotises Klaviatuur.",
+    "Salvestatud klahvidega, mida see versioon ei suuda lugeda. Seaded loetlevad selle jaotises Klaviatuur.",
   "keys.footer":
     "Teile kehtivad klahvikombinatsioonid, ka vaikimisi omad. Kombinatsioon, millele Tervin ei vasta, jõuab paani programmini puutumata.",
   "keys.settings": "Ava Seaded",
   "keys.close": "Sulge",
   "explorer.label": "Failid",
-  "explorer.root.none": "Kataloogi pole",
+  "explorer.root.none": "Kausta pole",
   "explorer.dotfiles.show": "Punktfailid",
   "explorer.dotfiles.hide": "Peida punktfailid",
   "explorer.dotfiles.show.why": "Näita punktfaile",
@@ -2322,7 +2330,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ükski tekst ei vasta, {n, plural, one {# avatud failis} other {# avatud failis}}.",
   "explorer.search.content.empty":
     "Ühtegi faili pole avatud, seega pole teksti, millest otsida. Faili avamine lisab selle siia.",
-  "explorer.search.content.refused": "Faili {name} ei otsitud. {reason}",
+  "explorer.search.content.refused": "Failist {name} ei otsitud. {reason}",
   "explorer.search.content.line": "rida {line}",
   "explorer.search.content.more":
     "{n, plural, one {# veel vaste selles failis} other {# veel vastet selles failis}}",
@@ -2586,7 +2594,7 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.language.why":
     "Parsitud kui {name}, valitud selle faili nime järgi. Värv on see parsimine ja muud ei kontrollitud.",
   "viewer.footer.editor":
-    "Salvestamata muudatust hoitakse, kuni vaatate teisi faile ja kuni see paneel on suletud, ning see tuleb koos failiga tagasi. Värv on parsimine: faili nimi valib kindlast tabelist ühe grammatika, ühegi kirjega nime ei värvita ja Tervin ei kontrolli, kas fail kompileerub. Mida ütleb teie sisse lülitatud keeleserver, on ülemisel ribal.",
+    "Salvestamata muudatust hoitakse, kuni vaatate teisi faile ja kuni see paneel on suletud, ning see tuleb koos failiga tagasi. Värv on parsimine: faili nimi valib kindlast tabelist ühe grammatika, nime, mida üheski kirjes pole, ei värvita ja Tervin ei kontrolli, kas fail kompileerub. Mida ütleb teie sisse lülitatud keeleserver, on ülemisel ribal.",
   "viewer.footer.editor.press": "Midagi ei kirjutata, enne kui vajutate „Salvesta“.",
   "viewer.footer.editor.autosave":
     "Muudatus kirjutatakse sekund pärast tippimise lõpetamist, kui see fail on ekraanil. Seda ei kirjutata, kui fail on kettal muutunud.",
@@ -2663,7 +2671,7 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.link.external": "Avab {url} teie brauseris või teie valitud rakenduses",
   "viewer.link.here": "Avab {path} siin",
   "viewer.link.anchor": "Liigub selles dokumendis sinna kohta",
-  "viewer.link.noOpener": "{url} ei saanud avada: sellel järgul pole avajat.",
+  "viewer.link.noOpener": "{url} ei saanud avada: sellel versioonil pole avajat.",
   "review.count": "{n, plural, one {# muudatuste kogum} other {# muudatuste kogumit}}",
   "review.files": "{n, plural, one {# fail} other {# faili}}",
   "review.filesChanged": "{n, plural, one {# fail muudetud} other {# faili muudetud}}",
@@ -2672,7 +2680,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.scopeWord.uncommitted": "Commit'imata",
   "review.refresh": "Värskenda",
   "review.refresh.busy": "Värskendan",
-  "review.checkout.project": "Teie projekti kataloog",
+  "review.checkout.project": "Teie projekti kaust",
   "review.notice.noChangeInScope":
     "Failil {path} pole commit'imata muudatust. Review näitab seda, millel on.",
   "review.notice.worktreeGone":
@@ -2700,7 +2708,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.reject.do": "Hülga",
   "review.reject.cancel": "Tühista",
   "review.applying": "Rakendan",
-  "review.applied": "Rakendatud {done}, {n, plural, one {# failist} other {# failist}}.",
+  "review.applied": "{n, plural, one {# failist} other {# failist}} rakendati {done}.",
   "review.failed": "Faili {path} ei rakendatud: {reason}",
   "review.changedSince":
     "see muutus pärast seda, kui Review seda luges. Vaadake seda enne vastuvõtmist või tagasilükkamist uuesti.",
@@ -2811,7 +2819,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.consent.stale":
     "Selle projekti .tervin/ oli heaks kiidetud ja on sellest ajast muutunud, seega vastus seda enam ei kata.",
   "triggers.notOffered.highlight":
-    "Vaste saanud rea märgistamist paanil ei tehta selles järgus kusagil. Vaste jätab märgiks juuspeene joone Block'i märkuse kohale, mis ongi ülalolev toiming.",
+    "Vaste saanud rea märgistamist paanil ei tehta selles versioonis kusagil. Vaste jätab märgiks juuspeene joone Block'i märkuse kohale, mis ongi ülalolev toiming.",
   "connections.field.arrangementName": "Paigutuse nimi",
   "connections.field.connectionName": "Ühenduse nimi",
   "connections.field.workingDirectory": "Töökataloog",
@@ -2903,7 +2911,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tailscale.none": "Tailscale ei tea teie tailnet'is ühtegi muud masinat.",
   "tailscale.unreadable": "Loetlemata, sest nende nime ja aadressi ei õnnestunud lugeda: {n}",
   "hostCopy.open": "Kopeeri faile",
-  "hostCopy.open.why": "Näitab enne käsku. Return'i vajutate sellel ise.",
+  "hostCopy.open.why": "Näitab kõigepealt käsku. Return'i vajutate sellel ise.",
   "hostCopy.sheet": "Kopeeri faile: {host}",
   "hostCopy.from": "Fail hostist {host}",
   "hostCopy.folder": "Kaust hostist {host}",
@@ -3018,7 +3026,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.nav.appearance.line": "Aken, terminali värvid ja font ning paani käitumine.",
   "settings.nav.approvals": "Heakskiidud",
   "settings.nav.approvals.line":
-    "Tervin hoiab agenti kinni ja küsib teilt enne, kui agent küsib mõnda neist käivitada. Iga vastus salvestatakse Ajalukku.",
+    "Kui agent küsib luba mõnda neist käivitada, hoiab Tervin teda kinni ja küsib kõigepealt teilt. Iga vastus salvestatakse Ajalukku.",
   "settings.nav.providers": "Mudeli teenusepakkujad",
   "settings.nav.providers.line":
     "Milline teenusepakkuja teenindab iga agenti, kas selle võtmemuutuja on määratud ja mida teatab teie vajutatud test.",
@@ -3038,9 +3046,9 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.result.refused": "Hostis {host} ei vasta midagi. Kontrollitud {time}.",
   "providers.result.undecided":
     "Ei õnnestunud kindlaks teha, mis on hostis {host}: {reason}. Kontrollitud {time}.",
-  "providers.result.signedIn": "{command} teatab, et sisse logitud, {time}.",
+  "providers.result.signedIn": "{command} teatab, et on sisse logitud, {time}.",
   "providers.result.notSignedIn": "{command} teatab, et sisse logimata, {time}.",
-  "providers.result.noKey": "Võtit pole määratud. Ka {binary} ei leitud PATH-ist.",
+  "providers.result.noKey": "Võtit pole määratud. Ka programmi {binary} ei leitud PATH-ist.",
   "providers.result.unset":
     "{name} pole teie keskkonnas määratud: seda pole Tervini ega teie sisselogimisshelli keskkonnas. Midagi ei saadetud.",
   "providers.result.unusable": "{name} {where} {reason}, seega midagi ei saadetud.",
@@ -3051,11 +3059,11 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.reading": "Loen Tervinilt teenusepakkujaid.",
   "providers.error": "Teenusepakkujaid ei õnnestunud lugeda: {error}",
   "providers.runtimes": "Teenindab: {ids}.",
-  "providers.runtimes.none": "Selles järgus registreeritud runtime'idest ei teeninda {name} ühtegi.",
+  "providers.runtimes.none": "Selles versioonis registreeritud runtime'idest ei teeninda {name} ühtegi.",
   "providers.ownConfiguration": "{names}: teenusepakkuja valitud nende enda seadistuses; Tervin seda ei loe.",
   "providers.local.notRun": "Tuvastamine pole selles aknas veel töötanud.",
   "providers.local.checked": "Kontrollitud {time}.",
-  "providers.local.none": "Selles järgus pole ühtegi mudeli lõpp-punkti registreeritud.",
+  "providers.local.none": "Selles versioonis pole ühtegi mudeli lõpp-punkti registreeritud.",
   "providers.local.answeredNamed":
     "{product} aadressil {address} vastas, {models, plural, one {# mudel} other {# mudelit}}.",
   "providers.local.answered": "{address} vastas, {models, plural, one {# mudel} other {# mudelit}}.",
@@ -3107,7 +3115,7 @@ export const LINES: LanguageFile["LINES"] = {
   "integrations.mcp": "MCP-konnektorid",
   "integrations.mcp.count": "{n} registreeritud",
   "integrations.mcp.none": "Üheski Tervini loetud seadistusfailis pole ühtegi MCP-serverit nimetatud.",
-  "integrations.mcp.session": "{name}: {status}, {thread}",
+  "integrations.mcp.session": "{name}: {status}, Thread'is {thread}",
   "settings.nav.notifications": "Teavitused",
   "settings.nav.notifications.line": "Millal agent teid ootab ja mida macOS lubab Tervinil postitada.",
   "notices.how": "Kuidas macOS-i teavitus saabub",
@@ -3163,8 +3171,8 @@ export const LINES: LanguageFile["LINES"] = {
   "notifications.runFailed": "Run ebaõnnestus",
   "notifications.gateRefused": "Gate keeldus käsust",
   "notifications.threadEnd": "Thread lõppes",
-  "notifications.longCommand": "Pikk käsk lõpetas",
-  "notifications.program": "Programm küsib teie teavitamist",
+  "notifications.longCommand": "Pikk käsk lõppes",
+  "notifications.program": "Programm soovib teid teavitada",
   "notifications.program.local": "Programmi tekst jääb sellesse Maci.",
   "notifications.noWebhook": "webhooki pole määratud",
   "notifications.includeCommand": "Lisa Slacki postitustesse käsu tekst",
@@ -3180,7 +3188,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Agendid, mille Tervin selles masinas leidis, ja profiilid, mis neid käivitavad.",
   "settings.nav.advanced": "Täpsemad",
   "settings.nav.advanced.line":
-    "Klaviatuur, shelli hook, rollid, hostid, Ledger, macOS ja mis see järk on. Välimust, klahve ja teadete heli hoitakse ka failis settings.toml Tervini seadistuskataloogis.",
+    "Klaviatuur, shelli hook, rollid, hostid, Ledger, macOS ja mis see versioon on. Välimust, klahve ja teadete heli hoitakse ka failis settings.toml Tervini seadistuskataloogis.",
   "settings.other": "Seaded teisest terminalist",
   "settings.other.line":
     "Mis on iTerm2, Terminalis või Alacrittys määratud, näidatud enne, kui midagi neist võtate.",
@@ -3234,7 +3242,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.sets.line":
     "Teie välimuse, terminaliseadete ja klahvide nimelised koopiad, mille vahel lülituda.",
   "settings.sets.hint":
-    "Igaüks on ka käsupaletis. Komplektis pole: kui palju Tervin selgitab, Ghostty lüliti, kas terminalid jäävad tööle ja agendid pausile, teie ise tehtud võtmed ning kõik, mis piirab programmi või agendi tegevust.",
+    "Igaüks on ka käsupaletis. Komplektis pole: kui palju Tervin selgitab, Ghostty lüliti, kas terminalid jäävad tööle ja agendid pausile, teie ise tehtud klahvid ning kõik, mis piirab programmi või agendi tegevust.",
   "settings.sets.name": "Nimi",
   "settings.sets.save": "Salvesta praegused seaded",
   "settings.sets.needsName": "Andke komplektile enne nimi.",
@@ -3255,7 +3263,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.sets.deleteNamed": "Kustuta {name}",
   "settings.sets.deleted": "Kustutati {name}.",
   "settings.sets.same": "Komplektist {name} ei erine miski.",
-  "settings.sets.used": "Lülituti komplektile {name}. Muudetud seadeid: {n}.",
+  "settings.sets.used": "Lülitatud komplektile {name}. Muudetud seadeid: {n}.",
   "settings.sets.history": "Muudatuste ajalugu saab seaded ja klahvid tagasi panna.",
   "settings.sets.palette": "Selle terminali paletti enam pole, seega jääb teie oma.",
   "settings.sets.key": "Toimingu {name} klahv jäeti nagu oli, sest see klahv on nüüd millelgi muul.",
@@ -3272,7 +3280,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.ghostty.keys": "Teie Ghostty seadistuse klahvid",
   "settings.ghostty.from": "Teie Ghostty seadistusest: {line} ({at})",
   "settings.ghostty.inUse": "Ghosttyst",
-  "settings.ghostty.otherMode": "Pole kasutusel: see on heleda ja tumeda teise jaoks",
+  "settings.ghostty.otherMode": "Pole kasutusel: see on teise teema (heleda või tumeda) jaoks",
   "settings.ghostty.tervins": "Määratud Tervinis, mis jääb peale",
   "settings.ghostty.take": "Kasuta Ghostty oma",
   "settings.ghostty.takeNamed": "Kasuta Ghostty väärtust: {name}",
@@ -3333,7 +3341,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.rules.form.reason": "Põhjus, mis agendile öeldakse",
   "settings.rules.form.reasonDefault": "Sobis reegel „name“.",
   "settings.rules.form.effect":
-    "Alati keela. Siin lisatud reeglid ainult keelduvad; küsimist ja lubamist selles järgus aknast ei lisata.",
+    "Alati keela. Siin lisatud reeglid ainult keelduvad; küsimist ja lubamist selles versioonis aknast ei lisata.",
   "settings.rules.kind.prefix": "Algab sõnadega",
   "settings.rules.kind.exact": "Täpne",
   "settings.rules.kind.program": "Programm",
@@ -3401,7 +3409,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.unknotPane": "Paanil käivitatud host ei kanna muutujat TERVIN_AGENT.",
   "settings.hostPlugins.unread": "Tervin ei saanud hostidelt nende pluginaid küsida. {reason}",
   "settings.hostPlugins.readAt": "Pluginad, nagu iga host need kell {time} loetles.",
-  "settings.hostPlugins.notInstalled": "{binary} ei leitud sisselogimise PATH-ist.",
+  "settings.hostPlugins.notInstalled": "Programmi {binary} ei leitud sisselogimise PATH-ist.",
   "settings.hostPlugins.unproven": "Ei õnnestunud öelda, kas {binary} on paigaldatud: {reason}",
   "settings.hostPlugins.failed": "`{command}` ebaõnnestus: {reason}",
   "settings.hostPlugins.timedOut": "`{command}` ei vastanud 10 s jooksul.",
@@ -3483,7 +3491,7 @@ export const LINES: LanguageFile["LINES"] = {
   "template.asks": "küsib: {names}",
   "template.in": "asukohas",
   "template.runs": "Avab",
-  "template.notStarted": "{command} ei käivitatud vahelehel {title}. {reason}",
+  "template.notStarted": "Käsku {command} ei käivitatud vahelehel {title}. {reason}",
   "template.chosenGone":
     "Paigutus, mida „Uus vaheleht“ avab, on kadunud, seega on see terminal. „Seaded, Välimus“ ütleb, mida „Uus vaheleht“ avab.",
   "template.opensIn": "Avaneb",
@@ -3574,6 +3582,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.addAnAcpAgent": "Lisa ACP agent",
   "settings.label.agentProfiles": "Agendiprofiilid",
   "settings.label.keepRunning": "Jäta tööle, kui Tervin sulgub",
+  "settings.label.acpVersion": "ACP versioon",
   "settings.label.secretAddress": "Saladused kohaliku aadressiga",
   "settings.label.mcpFile": "MCP-serverid ACP-agentidele",
   "settings.label.routingRules": "Teie marsruutimisreeglid",
@@ -3585,7 +3594,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.bypasspermissions": "bypassPermissions",
   "settings.label.chrome": "Kest",
   "settings.label.clipboardWritesFromPrograms": "Programmide lõikelauakirjutused",
-  "settings.label.completion": "Lõpetamine",
+  "settings.label.completion": "Lõpetus",
   "settings.label.copyOnSelect": "Kopeeri valimisel",
   "settings.label.cursor": "Kursor",
   "settings.label.discoveredRuntimes": "Tuvastatud runtime'id",
@@ -3599,7 +3608,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.agentTeams": "Ava Claude'i agendimeeskonnad poolitustena",
   "settings.label.ctlMode": "Kellele väline juhtimine vastab",
   "settings.ctlMode.spawned": "Tervini paanil käivitatud programmid",
-  "settings.ctlMode.sameUser": "Mis tahes teie nimel töötav programm",
+  "settings.ctlMode.sameUser": "Mis tahes teie õigustega töötav programm",
   "settings.label.flagCompletionFromHelp": "Lippude lõpetamine --help põhjal",
   "settings.label.followTheSystemLight": "Järgi süsteemi heleda/tumeda seadet",
   "settings.label.foundOnThisMachine": "Leitud selles masinas",
@@ -3615,7 +3624,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.layout": "Paigutus",
   "settings.label.ligaturesInTheInterface": "Liidese ligatuurid",
   "settings.label.emojiWidths": "Emoji laiused",
-  "settings.label.localFirst": "Kohalik enne",
+  "settings.label.localFirst": "Eelkõige kohalik",
   "settings.label.mcpServer": "MCP-server",
   "settings.label.knowledge": "Projekti teadmised MCP kaudu",
   "settings.label.serveKnowledge": "Lase agentidel projekti märkmeid pakkuda ja lugeda",
@@ -3662,7 +3671,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.label.thisProjectSOwn": "Selle projekti enda triggerid",
   "triggers.label.yourTriggers": "Teie triggerid",
   "triggers.placeholder.command": "cargo check --message-format short",
-  "triggers.placeholder.prompt": "See järk ebaõnnestus. Selgita välja miks.",
+  "triggers.placeholder.prompt": "Build ebaõnnestus. Selgita välja miks.",
   "triggers.placeholder.sample": "error[E0308]: mismatched types",
   "triggers.title.offInFile": "Commit'itud fail lülitas selle triggeri välja.",
   "settings.section.appearance": "Kui palju Tervin ennast selgitab ja milline ta seda tehes välja näeb.",
@@ -3799,7 +3808,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.changes.name.explorerShowHidden": "Peidetud failid uurijas",
   "settings.changes.name.explorerShowIgnored": "Eiratud failid uurijas",
   "settings.changes.name.newButtonAction": "Mida avavad „Uus terminal“ ja nupp +",
-  "settings.section.about": "Mis see järk on, kus ta teie andmeid hoiab ja kus ta võrku jõuab.",
+  "settings.section.about": "Mis see versioon on, kus ta teie andmeid hoiab ja kus ta võrku jõuab.",
   "settings.group.show": "Näita {name}",
   "settings.group.hide": "Peida {name}",
   "settings.group.showLabel": "Näita",
@@ -3864,20 +3873,20 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.newer.check": "Kontrolli kohe",
   "settings.newer.checking": "Kontrollin…",
   "settings.newer.notChecked": "Veel kontrollimata.",
-  "settings.newer.newer": "Tervin {latest} on avaldatud. See järk ütleb {build}.",
+  "settings.newer.newer": "Tervin {latest} on avaldatud. See versioon ütleb {build}.",
   "settings.newer.same":
-    "Uuemat väljalaset pole. Uusim on {latest}, mis ongi see, mida see järk enda kohta ütleb.",
+    "Uuemat väljalaset pole. Uusim on {latest}, mis ongi see, mida see versioon enda kohta ütleb.",
   "settings.newer.ahead":
-    "Uuemat väljalaset pole. See järk ütleb {build}, mis on uusimast väljalaskest {latest} eespool.",
+    "Uuemat väljalaset pole. See versioon ütleb {build}, mis on uuem kui viimane väljalase, {latest}.",
   "settings.newer.failed": "Ei õnnestunud kontrollida. {reason}",
   "settings.newer.asked": "Küsitud {time}.",
   "settings.newer.numbers":
-    "Võrreldakse ainult versiooninumbreid. Lähtekoodist ehitatud järk võib sisaldada muud koodi, kui selle number ütleb.",
+    "Võrreldakse ainult versiooninumbreid. Lähtekoodist ehitatud versioon võib sisaldada muud koodi, kui selle number ütleb.",
   "settings.newer.steps": "Tervin seda ei paigalda. Selle ehitamiseks, oma Tervini checkout'is:",
   "settings.newer.releases":
-    "Seejärel sulgege Tervin ja avage uus järk. Väljalasked on aadressil https://github.com/QuintinBotes/tervin/releases.",
+    "Seejärel sulgege Tervin ja avage uus versioon. Väljalasked on aadressil https://github.com/QuintinBotes/tervin/releases.",
   "settings.newer.stops":
-    "Thread'id ei jätku, kui Tervin sulgub: selles Macis tema käivitatud agendid kaotavad temaga ühenduse ja agent, mis seda eirab, võib edasi töötada. Tema käivitatud pordiedastused, gate'id, kaasprogrammid, ülevaatused ja partneri käivitused peatatakse ning paanide shellid töötavad edasi, kui terminalide töös hoidmine pole välja lülitatud. Uus järk ei pruugi saada kasutada protsessi, mis neid hoiab. Sel juhul ta nimetab need ja küsib enne, kui ühegi lõpetab.",
+    "Thread'id ei jätku, kui Tervin sulgub: selles Macis tema käivitatud agendid kaotavad temaga ühenduse ja agent, mis seda eirab, võib edasi töötada. Tema käivitatud pordiedastused, gate'id, kaasprogrammid, ülevaatused ja partneri käivitused peatatakse ning paanide shellid töötavad edasi, kui terminalide töös hoidmine pole välja lülitatud. Uus versioon ei pruugi saada kasutada protsessi, mis neid hoiab. Sel juhul ta nimetab need ja küsib enne, kui ühegi lõpetab.",
   "settings.localFirst.hint": "Tervin saadab vooru sisuna ainult teie prompt'i ja teie valitud manused.",
   "settings.auditLog.hint":
     "Salvestab, mida taotleti, mida otsustati, kes otsustas ja mis käivitati. Ajaloo seadest vanemad kirjed kustutatakse.",
@@ -3914,7 +3923,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roleForm.skillsLaunch":
     "Käivitus nimetab igaühe oma prompt'is seal, kus host dokumentatsiooni järgi seda loeb, ja ütleb, miks mitte, kus ei loe.",
   "settings.roles.hint":
-    "Millena Task käivitatakse: nimi, paan, aktsentvärv ja selle tekst. Määratakse projekti kaupa ja käivitus salvestab teie valitu.",
+    "Millena Task käivitatakse: nimi, märk, aktsentvärv ja selle tekst. Määratakse projekti kaupa ja käivitus salvestab teie valitu.",
   "settings.roleForm.hint":
     "Märgi kuju on üks disaini viiest ja värv on rolli aktsentvärv. See joonistatakse nime kõrvale, seega pole see kunagi ainus, mis ütleb, milline roll see on.",
   "settings.roles.held":
@@ -3970,21 +3979,21 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.externalControl.hint":
     "Vaikimisi väljas. Sees pakub Tervin kohalikku sokklit käsule tervin ctl (loetleb paanid, loeb Block'i, paneb teksti viibale, küsib vahelehte, loetleb kinni hoitud loataotlused ja keeldub ühest) ning vastab kahele AppleScripti verbile: uus vaheleht ja käivita töövoog; väljas pole sokklit ja mõlemad verbid keelduvad sõnadega, mis seda lülitit nimetavad. Viibale pandud tekst tipitakse ilma Return'ita ja juhtmärkideta. Käsuga --submit saadetud käsk läbib Tervin Rules'i välise tegijana, antakse siin teile, kui see vajab heakskiitu, ja jõuab mõlemal juhul auditilogisse. Sõnastiku kolm kirjutuskaitstud omadust (paanide arv, projekti juur, versioon) vastavad mõlemal juhul ega saa tegutseda. Kõik, mis töötab teie kasutajana, jõuab sokklini, kui see on sees; allolev valik otsustab, millistele neist programmidest see vastab.",
   "settings.ctlMode.spawned.why":
-    "Ainult Tervini paanil käivitatud programm, kontrollitud igal päringul, ka uus vaheleht ja töövoo käivitamine. See on kitsendus, mitte piir: teie nimel töötav programm saab ikkagi paanile tippida.",
+    "Ainult Tervini paanil käivitatud programm, kontrollitud igal päringul, ka uus vaheleht ja töövoo käivitamine. See on kitsendus, mitte piir: teie õigustega töötav programm saab ikkagi paanile tippida.",
   "settings.ctlMode.sameUser.why":
     "Tervin vastab igale teie käivitatud programmile, ükskõik kus selles Macis, nagu enne selle valiku olemasolu, ka uus vaheleht ja töövoo käivitamine. Ainult kaasprogramm ja selle käivitatud programmid saavad tegutseda selle nime all.",
   "settings.agentTeams.why":
-    "Vaikimisi väljas. Sees öeldakse uuel paanil viibalt käivitatud claude'ile, et ta töötab tmux'i sees, ja antakse talle Tervini asendaja, nii et iga agendimeeskonna liige avaneb poolitusena, kuni neli. Iga liikme kiidate heaks enne käivitamist, igaühe korra, olenemata sellest, mida teie reeglid lubavad. Iga muu tmux'i väljakutse käivitab teie enda tmux'i. Claude Code avab paane ainult siis, kui selle seadetes on agendimeeskonnad sees ja teammateMode on auto. Kuni see on sees, mähitakse selle pildid, teavitused ja kopeerimised tmux'i jaoks ega pruugi Tervinisse jõuda. Teise masina või konteineri shell ei saa sellest midagi.",
+    "Vaikimisi väljas. Sees öeldakse uuel paanil viibalt käivitatud claude'ile, et ta töötab tmux'i sees, ja antakse talle Tervini asendaja, nii et iga agendimeeskonna liige avaneb poolitusena, kuni neli. Iga liikme kiidate enne tema käivitamist ühe korra heaks, olenemata sellest, mida teie reeglid lubavad. Iga muu tmux'i kutse käivitab teie enda tmux'i. Claude Code avab paane ainult siis, kui selle seadetes on agendimeeskonnad sees ja teammateMode on auto. Kuni see on sees, mähitakse selle pildid, teavitused ja kopeerimised tmux'i jaoks ega pruugi Tervinisse jõuda. Teise masina või konteineri shell ei saa sellest midagi.",
   "settings.agentTeams.needs":
     "Väline juhtimine on väljas, seega hoiab claude oma meeskonda omas aknas, kuni selle sisse lülitate.",
   "settings.mcpServer.hint":
     "Vaikimisi väljas. Sees saab agent, mis käitab `tervin mcp`, lugeda selles masinas käivitatut, seda, mida iga agendi Thread viimati tegi, ja kontrollida, et Ledger'i pitserid endiselt klapivad. See ei tee teie masinas midagi ja kliendilt shellini teed pole. See ei saada käsuväljundit, failide sisu ega keskkonda ja iga vastus salvestatakse Ledger'isse välise tööriistana, mitte kunagi teie nimel.",
   "settings.knowledge.hint":
-    "Vaikimisi väljas ja ainult siis, kui ülalolev server on sees. Sees saab agent, mis käitab `tervin mcp`, pakkuda oma projekti kohta märkme ja lugeda teie heaks kiidetud märkmeid. Ta ei saa Tervini kaudu märget heaks kiita: seda teete Diagnostikas ja ühelegi agendile ei näidata märget enne seda. Worktree's käivitatud agent töötab teie nimel ja võiks Tervini enda failides märkida märkme heaks kiidetuks, seega peab see lubadus paika konteineris või gVisoris töötavate agentide puhul, kui ükski projekti jaoks salvestatud haakepunkt ei ulatu Tervini andmekaustani. See ei saada failide sisu ja iga vastus salvestatakse Ledger'isse välise tööriistana, mitte kunagi teie nimel.",
+    "Vaikimisi väljas ja ainult siis, kui ülalolev server on sees. Sees saab agent, mis käitab `tervin mcp`, pakkuda oma projekti kohta märkme ja lugeda teie heaks kiidetud märkmeid. Ta ei saa Tervini kaudu märget heaks kiita: seda teete Diagnostikas ja ühelegi agendile ei näidata märget enne seda. Worktree's käivitatud agent töötab teie õigustega ja võiks Tervini enda failides märkida märkme heaks kiidetuks, seega peab see lubadus paika konteineris või gVisoris töötavate agentide puhul, kui ükski projekti jaoks salvestatud haakepunkt ei ulatu Tervini andmekaustani. See ei saada failide sisu ja iga vastus salvestatakse Ledger'isse välise tööriistana, mitte kunagi teie nimel.",
   "settings.passages.hint":
     "Vaikimisi väljas ja ainult siis, kui mõlemad ülalolevad lülitid on sees. Sees saab agent, mis käitab `tervin mcp`, otsida projekti tekstist, mille jaoks Diagnostikas otsingu sisse lülitasite, ja saab leitud read: korraga kuni 20 faili lõiku, nagu need viimasel indekseerimisel olid. See on failide sisu, mis läheb sellele agendile, kes serverit käitab, seega on sellel oma lüliti. Väljas vastab otsing ilma tekstita. Iga otsing salvestatakse Ledger'isse välise tööriistana koos selle sõnadega ja sellega, mitu lõiku läks.",
   "settings.completions.key":
-    "Tervin küsib shellilt, mis rea lõpetab, kui vajutate ⌘E, ja muul ajal mitte. Iga Tab kuulub teie shellile.",
+    "Tervin küsib shellilt, millega rida lõpetada, kui vajutate ⌘E, ja muul ajal mitte. Iga Tab kuulub teie shellile.",
   "settings.completions.tab":
     "Tab ootab kuni sekundi, kuni Tervin küsib shellilt, mille ta selles kaustas ilma võrguta käivitab. Kaks või enam vastust avavad menüü; muidu saab teie shell Tab'i. Menüüs uuesti Tab annab selle teie shellile, mille enda seadistus võib teada rohkem. Teie lõpetusskriptid käivituvad iga sellise Tab'i korral ja veel kord, kui shell selle saab.",
   "settings.completions.typing":
@@ -4011,13 +4020,47 @@ export const LINES: LanguageFile["LINES"] = {
     "Loetud teie shelli aliastest ja seadistuskataloogidest ning midagi ei võeta automaatselt üle.",
   "settings.agentProfiles.hint":
     "Üks profiil paigalduse või konto kohta ja see määrab täielikult, milline konto töötab: shelli aliased ei kehti ja ümbritsev CLAUDE_CONFIG_DIR tühjendatakse, seda ei päri kunagi.",
+  "settings.acpVersion.hint":
+    "Tervin küsib agendilt versiooni ACP 1, välja arvatud juhul, kui küsite siin versiooni ACP 2. Iga rida ütleb, mida siinne seanss näitas, ega ütle midagi enne, kui mõni seanss on avatud.",
+  "settings.acpVersion.unverified": "Kontrollimata",
+  "settings.acpVersion.none":
+    "Küsib versiooni ACP {version}. Selle versiooniga pole ühtegi seanssi salvestatud.",
+  "settings.acpVersion.opened":
+    "Küsib versiooni ACP {version}. Seanss avati viimati {date} ja ühelegi agendi küsimusele pole vastatud.",
+  "settings.acpVersion.answered":
+    "Küsib versiooni ACP {version}. Seanss avati viimati {date} ja agendi küsimusele vastati esimest korda {answered}.",
+  "settings.acpVersion.request": "Küsi ACP {version}",
+  "settings.acpVersion.requestFor": "Küsi profiilile {name} versiooni ACP {version}",
+  "settings.acpVersion.covers":
+    "Teie heakskiidud katavad siis ainult seda, mille kohta agent küsib. Ta ootab teie vastust ja Tervin annab selle edasi. Miski ei kinnita, et keeldumine midagi peatas.",
+  "settings.acpVersion.differs":
+    "ACP 1 korral saab agent anda oma käsud ja failimuudatused Tervini kätte ja kui mõnest neist keeldutakse, siis see peatatakse. ACP 2 korral käivitab agent oma käsud ise ja kirjutab oma failid ise.",
+  "settings.acpVersion.once":
+    "Iga jah on teie oma ja kehtib ühe korra. Reegel, mis midagi lubab, ei vasta teie eest; reegel, mis keelab, vastab endiselt.",
+  "settings.acpVersion.unasked":
+    "Seda, mida agent küsimata teeb, näidatakse täheldatuna pärast seda, kui ta sellest teatas.",
+  "settings.acpVersion.otherwise":
+    "Kui ta vastab teise versiooniga, sulgeb Tervin ühenduse enne seansi alustamist ega proovi uuesti.",
+  "settings.acpVersion.limits":
+    "ACP 2 pole lõplik ja pole nähtud, et Tervin seda ühegi tootja agendiga kasutaks. Töötav seanss säilitab oma versiooni. Rutiinid ei käivita seda profiili, kuni see küsib versiooni ACP 2.",
+  "settings.acpVersion.program":
+    "See kehtib allolevale programmile. Programmi, selle argumentide või keskkonna muutmine seadetes viib tagasi versioonile ACP 1. Ilma teeta nimi otsitakse üles iga kord, kui seanss algab.",
+  "settings.acpVersion.keep": "Jäta ACP 1",
+  "settings.keepRunning.hint":
+    "Väljas, kuni selle sisse lülitate. Uus Codexi või Claude Code'i Thread, mille käivitate omaette worktree's, töötab siis pärast Tervini sulgemist edasi, kuni Tervini uuesti avate või ööpäev on möödunud. Kõik muud lõpevad koos Terviniga.",
   "settings.keepRunning.asks":
     "Kuni Tervin on suletud, ei vasta ta millelegi: agendi küsitu ootab ja antakse teile, kui Tervini avate. See, mida Codex teeb küsimata, jätkub ilma kellegi jälgimiseta: käsud, mida selle liivakast lubab, ja tööriistad teie enda MCP-serveritest, mis töötavad väljaspool seda liivakasti.",
+  "settings.keepRunning.claude":
+    "Claude Code ootab oma järgmise tööriistakutse juures, ka sellise juures, mida teie reeglid lubavad, sest teie reeglid on Tervinis. Tööriist, mida ta parajasti käitab, ja see, mida ta parajasti kirjutab, jätkuvad. Kui ta pole Tervini sulgemise ajaks veel ühegi tööriistakutse kohta Tervinilt küsinud või pole vastanud millelegi, mille Tervin talle saatis, lõpeb ta koos Terviniga.",
   "settings.keepRunning.risk":
-    "Risk: iga teie nimel töötav programm võib saada agendini, kuni Tervin on suletud, ja kiita heaks selle küsitu. Tervini kontrollid teevad selle raskemaks, kuid ei hoia seda ära.",
+    "Risk: iga teie õigustega töötav programm võib saada agendini, kuni Tervin on suletud, ja kiita heaks selle küsitu. Tervini kontrollid teevad selle raskemaks, kuid ei hoia seda ära.",
+  "settings.keepRunning.limits":
+    "On nähtud, et Tervin teeb seda ühe päris Codexi ja ühe päris Claude Code'iga, kummagagi kõige rohkem ühe minuti. Pole nähtud, et see kestaks tunde või üle paigaldatud rakenduse uuenduse. Uuem Tervin, mis on pandud praeguse asemele, jätkab agendiga. Teises kaustas olev ei saa agendiga jätkata ega teda peatada. Ärge avage vanemat Tervinit, kuni mõnda agenti töös hoitakse: see võib suuta agenti ainult peatada või mitte teada, et ta olemas on.",
   "settings.keepRunning.switch": "Hoia {name} töös, kui Tervin sulgub",
   "settings.keepRunning.secret":
     "See profiil kasutab saladust kohaliku aadressi kaudu ja see aadress sulgub koos Terviniga.",
+  "settings.keepRunning.none":
+    "Ühtegi teie agendiprofiili ei saa töös hoida: seda saab ainult Codexiga, selle app-server'i kaudu, ja Claude Code'iga.",
   "settings.secretAddress.hint":
     "Laseb agendil saladusega saidilt lugeda, ilma et Tervin talle saladust annaks. Iga saladus on ühe saidi jaoks. Väljas, kuni seadistate siin ühe.",
   "settings.secretAddress.route":
@@ -4082,14 +4125,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcp.signedIn": "Logiti sisse serverisse {name}. Agendil on see alates järgmisest seansist.",
   "settings.mcp.sheet.title": "Logi sisse serverisse {name}",
   "settings.mcp.sheet.server": "Token läheb",
-  "settings.mcp.sheet.issuer": "Sisse logib",
+  "settings.mcp.sheet.issuer": "Sisselogimise teeb",
   "settings.mcp.sheet.opens": "Teie brauser avab",
   "settings.mcp.sheet.exchanges": "Vahetatakse aadressil",
   "settings.mcp.sheet.registers": "Tervin registreerib aadressil",
   "settings.mcp.sheet.scopes": "See küsib",
-  "settings.mcp.sheet.noScopes": "nime järgi midagi, seega otsustab teenus",
+  "settings.mcp.sheet.noScopes": "nimeliselt mitte midagi, seega otsustab teenus",
   "settings.mcp.sheet.kept":
-    "Need aadressid nimetas server ja siin pole keegi kontrollinud, kes nende taga on. Token hoitakse teie võtmehoidjas. Agendile antakse tokeni asemel selle Maci aadress ja ta saab kasutada seda, mida sisselogimine lubab.",
+    "Need aadressid nimetas server ja siin pole keegi kontrollinud, kes nende taga on. Token'it hoitakse teie võtmehoidjas. Agendile antakse token'i asemel selle Maci aadress ja ta saab kasutada seda, mida sisselogimine lubab.",
   "settings.mcp.sheet.needsId":
     "Kliendi id, mida see teenus vajab. Registreerige seal http://127.0.0.1/callback mis tahes pordiga",
   "settings.mcp.sheet.ownId": "Kliendi id, kui teil on oma",
@@ -4151,7 +4194,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Loetud teie shellist, et alias laiendataks enne riski liigitamist ja näeksite, mis tegelikult käivitub.",
   "settings.supervisor.hint":
     "Milline protsess omab teie paanide pseudoterminale: omaette taustaprotsess nimega deemon või see aken, kui seda ei saanud kasutada. Deemon hoiab paanid töös üle kokku jooksnud akna, iga paan ütleb omaenda tõendite põhjal, kas tema seanss tuli tagasi, ja paani, mille deemon kadus, ei teatata kunagi väljunuks: miski ei näinud seda väljumas.",
-  "settings.pauseAgents": "Peata jõude agendid",
+  "settings.pauseAgents": "Pane jõude agendid pausile",
   "settings.pauseAgents.hint":
     "Paani agendi jaoks, mis ütleb, millal tema voor lõpeb, nagu Claude Code. Mitte kunagi töötamise ega teie ootamise ajal. Seejärel ei tee ta koos oma MCP-serveritega midagi, kuni sinna lähete või tipite.",
   "settings.pauseAgents.never": "Mitte kunagi",
@@ -4185,13 +4228,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.orphanBindings.hint":
     "Toimingud, mida sellel Tervini versioonil pole: ükski neist ei seo nüüd midagi ja ühe eemaldamine muudab ainult salvestatut.",
   "settings.customBindings.hint":
-    "Toiming klahvikombinatsioonil või kahekombinatsioonilisel jadal; läbikukkumist pakutakse ainult toimingutele, mis saavad öelda, kas midagi juhtus.",
+    "Toiming klahvikombinatsioonil või kahekombinatsioonilisel jadal; klahvi edasilaskmist pakutakse ainult toimingutele, mis saavad öelda, kas midagi juhtus.",
   "settings.hotkey.hint":
     "Üks kombinatsioon, mida hoiab operatsioonisüsteem ja mis toob Tervini ette ning viib selle jälle ära.",
   "settings.quickHotkey.hint":
     "Teine kombinatsioon, mis avab ekraani servas ühe shelli iga rakenduse kohal ja viib selle jälle ära. Tööruumi akent ei puudutata.",
   "settings.renderer.hint":
-    "WebGL hoiab voogedastatava järgulogi kaadrisagedusel; DOM-renderdaja on aeglasem ja sama õige.",
+    "WebGL hoiab voogedastatava build'i logi kaadrisagedusel; DOM-renderdaja on aeglasem ja sama õige.",
   "settings.promptEditing.hint":
     "Ainult sõnumiväli; terminali paan saab alati iga klahvivajutuse puutumata. ⌘⏎ saadab igas režiimis, tavaline ⏎ on reavahetus.",
   "settings.layout.hint": "Kus asuvad vahelehtede riba ja failiuurija.",
@@ -4248,7 +4291,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandField.never.otherShell":
     "Sellel paanil tekstivälja pole: see vajab zsh-i või bash-i selles Macis koos Tervini shelli integratsiooniga.",
   "commandField.never.keyTaken":
-    "Sellel paanil tekstivälja pole: teine klahviseos on selle kohal, millega Tervin rea üle annab, või reamuutmine on väljas.",
+    "Sellel paanil tekstivälja pole: teine klahviseos on selle asemel, millega Tervin rea üle annab, või reamuutmine on väljas.",
   "settings.fileAutosave.hint":
     "Failipaneelil, sekund pärast tippimise lõpetamist ja ainult kui fail on ekraanil. Kettal muutunud või kirjutamatut faili ei salvestata kunagi iseenesest.",
   "settings.formatOnSave.hint":
@@ -4256,15 +4299,15 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.scrollOnInput.hint":
     "Klahvivajutus viib vaate tagasi värskeimasse kohta; väljund ei lohista vaadet kunagi kaasa.",
   "settings.translucency.refused":
-    "Keeldutud, mitte puudu: see vajab kompileerimisaegset lülitit, mida sel järgul pole.",
+    "Keeldutud, mitte puudu: see vajab kompileerimisaegset lülitit, mida sel versioonil pole.",
   "settings.translucency.why":
-    "Mõlemad vajavad läbipaistvat akent, mis macOS-is on privaatne API, mille Tauri kompileerib kogu järku macOSPrivateApi taga. Asendus, terminali hajutamine läbipaistmatus aknas, näitaks Tervini tausta, mitte töölauda.",
+    "Mõlemad vajavad läbipaistvat akent, mis macOS-is on privaatne API, mille Tauri kompileerib macOSPrivateApi taga kogu build'i jaoks. Asendus, terminali hajutamine läbipaistmatus aknas, näitaks Tervini tausta, mitte töölauda.",
   "settings.terminalFont.hint":
     "powerlevel10k ja starshipi glüüfid vajavad Nerd Fonti; ilma selleta näitavad viibad kastikesi.",
   "settings.disclosure.hint":
     "Ükski tase ei eemalda ohutuskinnitust ega muuda seda, mida agendil on lubatud teha.",
   "settings.chrome.hint":
-    "Sama paigutus ja kiri teisel tokenite komplektil. Terminali ala jääb mõlemas tumedaks, seega programmi värvid ei liigu.",
+    "Sama paigutus ja kiri teisel token'ite komplektil. Terminali ala jääb mõlemas tumedaks, seega programmi värvid ei liigu.",
   "settings.chrome.systemDeciding": "süsteem valib",
   "triggers.project.hint":
     "Commit'itud repositooriumi faili .tervin/triggers.toml ja loetakse sealt. Tervin ei kirjuta kataloogi .tervin/, seega need loetletakse siin ja muudetakse seal. Need leiavad selle projekti väljundit juba, sest leidmine ei käivita midagi; selle kataloogi kohta vastust ootavad triggeri käivitatav käsk ja selle alustatav Thread.",
@@ -4272,7 +4315,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.own.hint":
     "Regulaaravaldis iga avatud paani väljundi kohta, sobitatakse rida korraga. Leidmine ise ei käivita ega saada midagi: mida vaste teeb, valitakse allpool triggeri kaupa.",
   "connections.layouts.hint":
-    "Nimelised paanide paigutused, mida saate uuesti avada. Salvestatud käsk pakutakse ja Return on teie oma, kui paigutus teilt midagi ei küsi: siis näete iga käsku ja „Ava“ käivitab need.",
+    "Nimelised paanide paigutused, mida saate uuesti avada. Salvestatud käsku pakutakse ja Return on teie oma, välja arvatud juhul, kui paigutus teilt midagi küsib: siis näete iga käsku ja „Ava“ käivitab need.",
   "connections.wsl.hint": "Windows Subsystem for Linuxi distributsioonid.",
   "connections.multiplexers.hint":
     "Olemasolevad seansid. Ühendamine kasutab seanssi uuesti, mitte ei alusta uut.",
@@ -4354,23 +4397,24 @@ export const LINES: LanguageFile["LINES"] = {
   "tasks.fillInWorkflows": "Täida need töövoogudes",
   "tasks.run": "Käivita",
   "tasks.cancel": "Tühista",
-  "tasks.unused.keys": "{keys} {n, plural, one {on võti} other {on võtmed}}, mille peale see järk ei tegutse",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {on võti} other {on võtmed}}, mille peale see versioon ei tegutse",
   "tasks.unused.arguments":
-    "{names} {n, plural, one {on deklareeritud} other {on deklareeritud}} ja ükski käsk ei kasuta",
+    "{names} {n, plural, one {on deklareeritud, aga seda ei kasuta ükski käsk} other {on deklareeritud, aga neid ei kasuta ükski käsk}}",
   "tasks.unused.adoptedByNothing": ". Loetud ja loetletud ning miski ei võta neid üle.",
   "tasks.detail.reading": "Loen käske, mille see jada edastaks…",
   "tasks.detail.unfilled":
     "{names}: {n, plural, one {sellel} other {neil}} pole väärtust ega deklareeritud vaikeväärtust, seega ei saa seda jada siit käivitada.",
   "tasks.step.notClassified": "liigitamata",
-  "tasks.run.inFlight": "„{name}“ pole lõpetanud.",
+  "tasks.run.inFlight": "„{name}“ pole veel lõppenud.",
   "tasks.run.unfilled": "Selles jadas on väärtusi ilma vaikeväärtuseta.",
   "tasks.run.unread": "Käske, mille see jada edastaks, pole loetud.",
   "tasks.run.unobserved": "See paan ei suuda teatada, mida samm tegi.",
   "tasks.consent.noCommandLine": "Sellel failil pole käsurida: pole midagi käivitada ega millegagi nõustuda.",
   "tasks.consent.stale":
-    "Selle projekti .tervin/ muutus pärast teie nõusolekut. Lugege uued read ja andke nõusolek uuesti: ülal „Ava „Projekti kataloog““.",
+    "Selle projekti .tervin/ muutus pärast teie nõusolekut. Lugege uued read ja andke nõusolek uuesti: ülal „Ava Projekti kataloog“.",
   "tasks.consent.unasked":
-    "Selle projekti .tervin/ pole lubatud, seega ei saa siit midagi käivitada. Ülal „Ava „Projekti kataloog““.",
+    "Selle projekti .tervin/ pole lubatud, seega ei saa siit midagi käivitada. Ülal „Ava Projekti kataloog“.",
   "tasks.consent.notRead":
     "Ülalolevad read on faili enda omad. Seda, mida see jada edastaks, pole loetud, seega „Käivita“ ei pakuta.",
   "tasks.consent.inFlight": "Midagi ei edastata, kuni „{name}“ veel käib.",
@@ -4517,7 +4561,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tokenLimit.field": "Token'eid",
   "tokenLimit.hint":
     "Nii paljude token'ite juures jääb Task'i agent pausile ja küsib teilt. Loetakse iga token, millest tema runtime teatab, ka vahemälus olevad, ja agenti, kes ühestki ei teata, ei peatata kunagi. Piiri puudumiseks jätke tühjaks.",
-  "tokenLimit.notANumber": "Nullist suurem täisarv, näiteks 50 000.",
+  "tokenLimit.notANumber": "Nullist suurem täisarv, näiteks 50,000.",
   "tokenLimit.save": "Salvesta",
   "tokenLimit.raise": "Tõsta piiri",
   "tokenLimit.raise.above": "Määrake see juba kasutatud {used} kohale.",
@@ -4557,7 +4601,7 @@ export const LINES: LanguageFile["LINES"] = {
   "glyph.waitingAnswer": "Ootab vastust",
   "glyph.observed": "Täheldatud",
   "glyph.queued": "Järjekorras",
-  "glyph.merging": "Liidan",
+  "glyph.merging": "Merge'in",
   "glyph.finished": "Lõpetatud",
   "glyph.failed": "Ebaõnnestus",
   "glyph.stopped": "Peatatud",
@@ -4710,24 +4754,24 @@ export const LINES: LanguageFile["LINES"] = {
   "glyph.unreachable": "Kättesaamatu",
   "launchpad.title": "Launchpad",
   "launchpad.where":
-    "Launchpad loetleb selle repositooriumi avatud probleemid ja pull request'id ning teeb probleemist Task'i. Avage see paletist või muudatuste kogumist.",
-  "launchpad.reading": "Loen avatud probleeme ja pull request'e gh kaudu.",
+    "Launchpad loetleb selle repositooriumi avatud issue'd ja pull request'id ning teeb issue'st Task'i. Avage see paletist või muudatuste kogumist.",
+  "launchpad.reading": "Loen avatud issue'sid ja pull request'e gh kaudu.",
   "launchpad.sentence":
-    "Avatud aadressil github.com/{repo}, nagu gh need luges. „Tee Task“ loeb selle probleemi gh kaudu ja lisab selle Board'ile. See ei muuda GitHubis midagi ega käivita agenti.",
+    "Avatud aadressil github.com/{repo}, nagu gh need luges. „Tee Task“ loeb selle issue gh kaudu ja lisab selle Board'ile. See ei muuda GitHubis midagi ega käivita agenti.",
   "launchpad.more": "GitHubis võib olla rohkem kui kummagi {n}, mida loetakse.",
-  "launchpad.issues": "Probleemid",
+  "launchpad.issues": "Issue'd",
   "launchpad.pulls": "Pull request'id",
   "launchpad.none": "Avatuid pole.",
   "launchpad.take": "Tee Task",
-  "launchpad.takeOne": "Tee Task probleemist #{n}",
+  "launchpad.takeOne": "Tee Task issue'st #{n}",
   "launchpad.held": "Task'is {key}",
   "launchpad.voice": "Küsi Review Voice'ilt, mis vajab teie ülevaatust",
   "launchpad.voice.sentence":
-    "Käivitab review-voice'i teie gh-s hoitava sisselogimisega. See otsib kogu teie GitHubi kontolt pull request'e, mis küsivad teid, on teile määratud või mille te üle vaatasite, ja loetleb need, mis on repositooriumides, mida selle projekti .review-voice/config.yaml nimetab. See fail võib lasta tal lugeda ka teie meeskondi, CODEOWNERS'it ja pull request'e, mille kohta keegi teilt ei küsinud. See ei alusta ühtegi ülevaatust.",
+    "Käivitab review-voice'i teie gh-s hoitava sisselogimisega. See otsib kogu teie GitHubi kontolt pull request'e, mis paluvad teie ülevaatust, on teile määratud või mille te üle vaatasite, ja loetleb need, mis on repositooriumides, mida selle projekti .review-voice/config.yaml nimetab. See fail võib lasta tal lugeda ka teie meeskondi, CODEOWNERS'it ja pull request'e, mille kohta keegi teilt ei küsinud. See ei alusta ühtegi ülevaatust.",
   "launchpad.voice.title": "Vajab teie ülevaatust, review-voice'i järgi",
   "launchpad.voice.none": "See ei loetle ühtegi.",
   "launchpad.voice.more":
-    "{reached} selles käigus ei jõutud, {outside} otsingutulemust väljaspool loetletavaid repositooriume.",
+    "Selles käigus jäi kätte saamata: {reached}; otsingutulemusi väljaspool loetletavaid repositooriume: {outside}.",
   "launchpad.voice.cut": "See ütleb, et selle otsing võib olla puudulik.",
   "launchpad.voice.asking": "Küsin review-voice'ilt",
   "launchpad.took": "#{n} on Board'il {key}.",
@@ -4743,7 +4787,7 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.checks.many": "sellel käivitatakse projekti {n} kontrolli",
   "mergeQueue.next": "Merge'i järgmine",
   "mergeQueue.first": "Järgmisena merge'itakse sihtmärki {target}.",
-  "mergeQueue.now": "Liidan praegu sihtmärki {target}.",
+  "mergeQueue.now": "Merge'in praegu sihtmärki {target}.",
   "mergeQueue.behind": "Järjekorras {key} järel.",
   "mergeQueue.behind.paths": "Järjekorras {key} järel. Mõlemad puudutavad faili {path}.",
   "mergeQueue.behind.more": "Järjekorras {key} järel. Mõlemad puudutavad faili {path} ja veel {n}.",
@@ -4753,8 +4797,11 @@ export const LINES: LanguageFile["LINES"] = {
     "„Merge'i järgmine“ proovib seda uuesti. Otsuse „Kiida heaks ja merge'i“ alustab uuesti Orbit'i kandidaadist ja need kontrollid käivituvad uuesti.",
   "mergeQueue.breaker": "circuit-breaker, küsitud enne merge'i: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
-  "mergeQueue.lane": "Areena rada {lane}, teie valitud. {then}",
+  "mergeQueue.lane": "Areeni rada {lane}, teie valitud. {then}",
   "mergeQueue.check": "{name}: {said}, nagu Tervin täheldas.",
+  "mergeQueue.warden": "warden: {said}",
+  "mergeQueue.warden.ran": "{ran}. Järjekord ei käivita etappe e2e, agent ja snapshot.",
+  "mergeQueue.warden.not": "Järjekord ei käivita etappe e2e, agent ja snapshot.",
   "mergeQueue.with": "Merge'itakse koos Task'iga {key}: kõik või mitte ükski.",
   "mergeQueue.waits": "Heaks kiidetud. Ootab oma komplektist: {keys}.",
   "mergeQueue.stopped.set":
@@ -4780,7 +4827,7 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeSet.break": "Võta lahti",
   "mergeSet.approved": "{key}: heaks kiidetud",
   "mergeSet.unapproved": "{key}: veel heaks kiitmata",
-  "mergeSet.left": "{key}: pole enam ülevaatuses",
+  "mergeSet.left": "{key}: pole enam Review's",
   "mergeSet.deleted": "{key}: Board'ilt kustutatud",
   "mergeQueue.approved":
     "Heaks kiidetud ja merge'i järjekorras. Veel pole midagi merge'itud. Järjekorra esimene algab nüüd; „Merge'i järgmine“ alustab igaüht pärast seda. Komplektis olev Task ootab ülejäänud komplekti.",
@@ -4834,7 +4881,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.tasks.none": "Selles seansis pole taustal midagi töötanud.",
   "diagnostics.search": "Projekti otsing",
   "diagnostics.search.line":
-    "Otsige selle projekti failide sõnu. Sisse lülitatult loeb Tervin projekti tekstifailid selles masinas indeksisse; väljas ei loe ta ühtegi ja unustab loetu. Selle tekst lahkub sellest masinast ainult vektorteenusesse, mille selle projekti jaoks allpool valite, ja sellest masinast väljas asuvasse alles pärast seda, kui olete näinud kaustu, mis talle saadetakse.",
+    "Otsige selle projekti failide sisust sõnu. Sisse lülitatult loeb Tervin projekti tekstifailid selles masinas indeksisse; väljas ei loe ta ühtegi ja unustab loetu. Selle tekst lahkub sellest masinast ainult vektorteenusesse, mille selle projekti jaoks allpool valite, ja sellest masinast väljas asuvasse alles pärast seda, kui olete näinud kaustu, mis talle saadetakse.",
   "diagnostics.search.switch": "Otsing projektis {project}",
   "diagnostics.search.on": "Sees",
   "diagnostics.search.off": "Väljas",
@@ -4857,7 +4904,8 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.search.embedder.answered": "{model} hostis {host}, vastas {when}",
   "diagnostics.search.embedder.chosen": "{model} hostis {host}",
   "diagnostics.search.embedder.local": "Selles masinas: projekti tekst jääb sellesse masinasse.",
-  "diagnostics.search.embedder.remote": "Kaugel: saadetud tekst kaustadest {folders}, millele ütlesite jah.",
+  "diagnostics.search.embedder.remote":
+    "Kaugteenus: talle saadetakse kaustade {folders} tekst, millega nõustusite.",
   "diagnostics.search.embedder.address": "Vektorteenuse aadress",
   "diagnostics.search.embedder.model": "Vektormudel",
   "diagnostics.search.embedder.key": "Võtmemuutuja (valikuline)",
@@ -4917,7 +4965,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{label}: {n, plural, one {# vanemat päringut} other {# vanemat päringut}} enam ei loetleta. Tervin hoiab iga liigi {kept} uusimat.",
   "diagnostics.knowledge": "Projekti märkmed",
   "diagnostics.knowledge.line":
-    "Mida agendid peaksid selle projekti kohta teadma. Heaks kiidetud märkmed kirjutatakse asukohta {path} ja teie käivitatud Task alustab selle failiga. Ühelegi agendile ei näidata märget, mida te pole heaks kiitnud, välja arvatud juhul, kui agent, kes saab kirjutada Tervini enda faile, selle seal heaks kiidab: teie nimel väljaspool konteinerit töötav agent või konteineris, millele andsite Tervini andmekausta haakepunkti.",
+    "Mida agendid peaksid selle projekti kohta teadma. Heaks kiidetud märkmed kirjutatakse asukohta {path} ja teie käivitatud Task alustab selle failiga. Ühelegi agendile ei näidata märget, mida te pole heaks kiitnud, välja arvatud juhul, kui agent, kes saab kirjutada Tervini enda faile, selle seal heaks kiidab: teie õigustega väljaspool konteinerit töötav agent või konteineris, millele andsite Tervini andmekausta haakepunkti.",
   "diagnostics.knowledge.reading": "Loen selle projekti märkmeid…",
   "diagnostics.knowledge.unread": "Märkmeid ei õnnestunud lugeda: {detail}",
   "diagnostics.knowledge.written": "Kirjutati {path}.",
@@ -5007,7 +5055,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.overlay.notIncluded": "{title} pole kaasatud: see aken ei hoia selle sündmusi.",
   "graph.code.overlay.cut":
     "{title}: laaditi ainult selle uusimad lugemised, seega varaseim loetu pole sellel kaardil.",
-  "graph.view.label": "Graafi vaade",
+  "graph.view.label": "Graph'i vaade",
   "graph.view.trace": "Jälg",
   "graph.view.trace.tip": "Üks veerg Thread'i kohta, selles toimunu järjekorras",
   "graph.view.threads": "Thread'id",
@@ -5075,9 +5123,9 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.flag.stalled": "{name} pole {for} jooksul väljundit andnud. Miski ei ebaõnnestunud.",
   "graph.flag.stalled.tool":
     "{name} pole {for} jooksul väljundit andnud. Miski ei ebaõnnestunud; ta ootab tööriista, mis ei oota midagi.",
-  "graph.flag.bottleneck": "{tag} on olnud lahti {for}, {n} korda kauem kui pikim lõppenud väljakutse.",
+  "graph.flag.bottleneck": "{tag} on olnud lahti {for}, {n} korda kauem kui pikim lõppenud kutse.",
   "graph.flag.bottleneck.only":
-    "{tag} on olnud lahti {for} ja sellel Thread'il pole ühtegi väljakutset lõppenud, millega seda võrrelda.",
+    "{tag} on olnud lahti {for} ja sellel Thread'il pole ühtegi kutset lõppenud, millega seda võrrelda.",
   "graph.flag.waiting": "Rollil {role} on otsus lahtine. Selle rolli taga olev töö ei liigu, kuni vastate.",
   "graph.role.agents": "{n, plural, one {# agent} other {# agenti}}",
   "graph.role.waiting": "{n} ootab",
@@ -5121,12 +5169,12 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.at.untimed": "ajal, mida ei õnnestunud lugeda",
   "usage.cost.none": "Ükski selle akna agent pole kulu teatanud.",
   "usage.cost.some":
-    "{usd} on teatanud {priced} {agents, plural, one {# agendist} other {# agendist}} selles aknas.",
+    "Selles aknas on {agents, plural, one {# agendist} other {# agendist}} {priced} teatanud kokku {usd}.",
   "usage.cost.all":
     "{usd} on teatanud {agents, plural, one {see üks agent} other {kõik # agenti}} selles aknas.",
   "usage.work": "Task'i, haru ja pull request'i kaupa",
   "usage.work.about":
-    "Mida agendid selles projektis teatasid, selles Macis hoitavast agendiajaloost. Vestlus loetakse ühe korra, ükskõik kui sageli seda jätkati: jooksev kogusumma selle suurima teate järgi ja merge'itakse ainult üksiku vooru teated. Pull request on see, mille GitHub Task'i haru kohta viimati teatas, ja see jäetakse välja, kus Task töötas rohkem kui ühel harul.",
+    "Mida agendid selles projektis teatasid, selles Macis hoitavast agendiajaloost. Vestlus loetakse ühe korra, ükskõik kui sageli seda jätkati: jooksev kogusumma selle suurima teate järgi ja liidetakse ainult üksiku vooru teated. Pull request on see, mille GitHub Task'i haru kohta viimati teatas, ja see jäetakse välja, kus Task töötas rohkem kui ühel harul.",
   "usage.work.reading": "Loen, mida agendid teatasid…",
   "usage.work.unread": "Agentide teatatut ei õnnestunud lugeda: {problem}",
   "usage.work.none": "Ühtegi selles Macis hoitava ajaloo vestlust ei saanud selle projekti kohta loendada.",
@@ -5159,7 +5207,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Uusimad {n} run'i selle masina Ledger'is selle järgi, mis igaühe ja käivitumise vahel seisis. Vanemad run'id on Ajaloos.",
   "usage.gates.count": "{count} {n}-st",
   "usage.gates.unknown":
-    "Gate'i sõna, mida see järk ei tunne, loetakse loetamatuks, mitte kunagi üheks ülaltoodud gate'idest.",
+    "Gate'i sõna, mida see versioon ei tunne, loetakse loetamatuks, mitte kunagi üheks ülaltoodud gate'idest.",
   "usage.gates.reading": "Loen Ledger'i…",
   "usage.board": "Selle projekti Board'il",
   "usage.board.about":
@@ -5168,8 +5216,8 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.board.unread": "Board'i ei õnnestunud lugeda: {problem}",
   "usage.verdicts": "Otsuste tulemused",
   "usage.verdicts.total":
-    "Aknas on salvestatud {n, plural, one {# otsus} other {# otsust}}. Need on endiselt salvestatud otsused: tagasi saadetud ja siis heaks kiidetud Task on kumbagi üks ja kustutatud Task'i otsused kaovad koos sellega.",
-  "usage.verdicts.none": "Aknas pole ühtegi otsust salvestatud.",
+    "Ajavahemikus on salvestatud {n, plural, one {# otsus} other {# otsust}}. Need on endiselt salvestatud otsused: tagasi saadetud ja siis heaks kiidetud Task on kumbagi üks ja kustutatud Task'i otsused kaovad koos sellega.",
+  "usage.verdicts.none": "Ajavahemikus pole ühtegi otsust salvestatud.",
   "usage.verdicts.approve": "Kiida heaks",
   "usage.verdicts.sendBack": "Saada tagasi",
   "usage.verdicts.reject": "Lükka tagasi",
@@ -5179,13 +5227,13 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# otsust Task'il, millel pole projekti salvestatud, ei loendata, ükskõik millal see anti: seda ei saa} other {# otsust Task'idel, millel pole projekti salvestatud, ei loendata, ükskõik millal need anti: neid ei saa}} projekti paigutada.",
   "usage.waits": "Kui kaua gate'id ootasid",
   "usage.waits.about":
-    "Board'i ülevaatuse gate'id, igaüks aknas selle küsimise aja järgi. Agendi loataotlus pole üks neist.",
+    "Board'i ülevaatuse gate'id, igaüks ajavahemikus selle küsimise aja järgi. Agendi loataotlus pole üks neist.",
   "usage.waits.median":
-    "Ooteaja mediaan {wait}, {answered} vastatu põhjal, aknas tehtud {requests, plural, one {# gate'i taotlusest} other {# gate'i taotlusest}}.",
+    "Ooteaja mediaan {wait}, {answered} vastatu põhjal, ajavahemikus tehtud {requests, plural, one {# gate'i taotlusest} other {# gate'i taotlusest}}.",
   "usage.waits.noMedian":
-    "Aknas tehti {requests, plural, one {# gate'i taotlus} other {# gate'i taotlust}}, ühelgi pole vastatud ooteaega, seega mediaani pole.",
-  "usage.waits.none": "Aknas ei küsitud ühtegi gate'i.",
-  "usage.waits.open": "{n, plural, one {# on} other {# on}} veel lahtised.",
+    "Ajavahemikus tehti {requests, plural, one {# gate'i taotlus} other {# gate'i taotlust}}, ühegi ootus pole lõppenud vastusega, seega mediaani pole.",
+  "usage.waits.none": "Ajavahemikus ei küsitud ühtegi gate'i.",
+  "usage.waits.open": "{n, plural, one {# on veel lahtine.} other {# on veel lahtised.}}",
   "usage.waits.negative":
     "{n, plural, one {# vastati enne küsimist ja see pole} other {# vastati enne küsimist ja need pole}} üheski mediaanis.",
   "usage.waits.unreadable":
@@ -5218,14 +5266,14 @@ export const LINES: LanguageFile["LINES"] = {
   "verdicts.column.note": "Märkus",
   "verdicts.column.who": "Kes",
   "verdicts.column.when": "Millal",
-  "usage.cycles": "Kui kaua Task'id võtsid",
+  "usage.cycles": "Kui kaua Task'idel aega läks",
   "usage.cycles.about":
-    "Iga Task alates esimesest liikumisest olekusse „Töös“ kuni esimese liikumiseni olekusse „Valmis“, aknas selle esimese valmimise aja järgi.",
+    "Iga Task alates esimesest liikumisest olekusse „Töös“ kuni esimese liikumiseni olekusse „Tehtud“, ajavahemikus selle esimese valmimise aja järgi.",
   "usage.cycles.median":
-    "Mediaan {time} esimesest alustamisest esimese lõpetamiseni, {n, plural, one {# Task'i} other {# Task'i}} põhjal, mis said aknas esimest korda valmis. „Saada tagasi“ ei taaskäivita kella.",
-  "usage.cycles.none": "Aknas ei saanud ükski Task esimest korda valmis.",
+    "Mediaan {time} esimesest alustamisest esimese lõpetamiseni, {n, plural, one {# Task'i} other {# Task'i}} põhjal, mis said ajavahemikus esimest korda valmis. „Saada tagasi“ ei taaskäivita kella.",
+  "usage.cycles.none": "Ajavahemikus ei saanud ükski Task esimest korda valmis.",
   "usage.cycles.noMedian":
-    "{n, plural, one {# Task sai} other {# Task'i said}} aknas esimest korda valmis, ükski mitte pärast alustamist, seega mediaani pole.",
+    "{n, plural, one {# Task sai} other {# Task'i said}} selles ajavahemikus esimest korda valmis, ükski mitte pärast alustamist, seega mediaani pole.",
   "usage.cycles.unstarted":
     "{n, plural, one {# sai valmis ilma eelnevalt alustamata ja sellel} other {# said valmis ilma eelnevalt alustamata ja neil}} pole aega.",
   "usage.cycles.unreadable":
@@ -5235,15 +5283,30 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.routines": "Mida rutiinid tegid",
   "usage.routines.about":
     "Rutiini rakendumise või vahelejäämise kuupäeva järgi. Kui palju selle käivitatust on teile kinni hoitud või ebaõnnestunud, loetakse praegu, ja taotlust ei hoita üle taaskäivituse.",
-  "usage.routines.none": "Selles aknas pole ükski rutiin rakendunud.",
+  "usage.routines.none": "Selles ajavahemikus pole ükski rutiin rakendunud.",
   "usage.routines.some":
-    "{n, plural, one {# rutiin rakendus või jättis} other {# rutiini rakendusid või jätsid}} selles aknas kuupäeva vahele.",
+    "{n, plural, one {# rutiin rakendus või jättis} other {# rutiini rakendusid või jätsid}} selles ajavahemikus kuupäeva vahele.",
   "usage.routines.count":
     "{fired} rakendumist, {missed} vahele jäänud; {launched} käivitatud, neist {held} teile kinni hoitud ja {failed} ebaõnnestunud; {refused} keeldutud, {notStarted} ei käivitunud",
   "usage.routines.unfinished":
     "{n, plural, one {# rakendumisel} other {# rakendumisel}} pole salvestatud lõppu ja {n, plural, one {seda} other {neid}} ei loeta rakendunuks.",
   "usage.routines.unread":
     "{n, plural, one {# käivitatud Thread'i} other {# käivitatud Thread'i}} ei õnnestunud lugeda, seega pole teada, kas {n, plural, one {see on} other {need on}} kinni hoitud või ebaõnnestunud.",
+  "warden.ask": "Küsi Wardenilt",
+  "warden.asking": "Küsin Wardenilt…",
+  "warden.asks": "Käivitab {cli} hoidlaga {store}.",
+  "warden.asked": "Nagu {cli} hoidla {store} põhjal vastas.",
+  "warden.noStore": "Asukohas {store} pole Wardeni hoidlat. `node scripts/warden.mjs` loob selle.",
+  "warden.openRun": "Ava selle Run",
+  "warden.coverage": "Katvus nõuete kaupa, Wardenilt",
+  "warden.coverage.none": "Hoidlas pole ühtegi nõuet.",
+  "warden.unlinked": "Ükski hoidlas olev käivitus ei sisalda: {keys}",
+  "warden.latest": "viimati vastas {execution}",
+  "warden.flaky": "Ebastabiilsed testid, Wardenilt",
+  "warden.flaky.none": "Warden ei nimeta ühtegi hoidlas olevat testi ebastabiilseks.",
+  "warden.flaky.flaky": "Ebastabiilne",
+  "warden.flaky.quarantined": "Karantiinis",
+  "warden.flaky.events": "{n, plural, one {# karantiinisündmus} other {# karantiinisündmust}}",
   "usage.notDrawn": "Veel joonistamata",
   "usage.notDrawn.days": "Kulu ja token'id päevas",
   "usage.notDrawn.days.why":
@@ -5270,7 +5333,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.repository": "Repositoorium",
   "app.connections": "Ühendused",
   "app.close": "Sulge",
-  "app.finishedInAPaneYou": "{command} lõpetas ({status}) paanil, mida te ei vaata",
+  "app.finishedInAPaneYou": "{command} lõppes ({status}) paanil, mida te ei vaata",
   "app.andMore": ", ja veel {others}",
   "app.changeSetsToReview": "{n, plural, one {# muudatuste kogum} other {# muudatuste kogumit}} üle vaadata",
   "app.commandsStillRunningOldest": "{n} käsku töötab veel, vanim: {masked}",
@@ -5327,7 +5390,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.tervinDidNotWorkThis": "Tervin ei arvutanud seda: see taotlus pole käsurida.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin ei suutnud öelda. Rida koosneb asendustest, seega otsustatakse käivitamisel, kuhu see suunatud on.",
-  "approvalSheet.nothingThisBuildCouldName": "Real pole midagi, mida see järk oskaks nimetada.",
+  "approvalSheet.nothingThisBuildCouldName": "Real pole midagi, mida see versioon oskaks nimetada.",
   "approvalSheet.pathsOutsideTheCopyOf": "Teed väljaspool sellele Thread'ile antud repo koopiat.",
   "approvalSheet.pathsInsideTheCopyOf": "Teed sellele Thread'ile antud repo koopia sees.",
   "blocksPanel.running": "Töötab",
@@ -5386,7 +5449,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Programm teatab tegevusest ega nimetanud hulka, seega ei saa protsenti näidata",
   "codeBlock.thisFenceIsNotClosed":
     "Seda koodiplokki pole failis suletud, seega näidatakse kõike selle järel koodina.",
-  "commandHistory.moreLines": "{n, plural, one {… veel # rida} other {… veel # rida}}",
+  "commandHistory.moreLines": "… {n, plural, one {veel # rida} other {veel # rida}}",
   "commandHistory.thereIsNoPaneTo": "Pole paani, kuhu käsku saata.",
   "commandHistory.theFocusedPaneHasNo":
     "Fookuses paanil pole shelli, milleni see aken ulatuks, seega midagi ei tipitud.",
@@ -5398,7 +5461,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandHistory.noCommandYouHaveRun": "Ükski teie käivitatud käsk ei vasta otsingule „{query}“.",
   "commandHistory.commandsAppearHereAsYou":
     "Käsud ilmuvad siia, kui neid käivitate, kõigil paanidel ja projektides.",
-  "commandHistory.closeBelow": "Sulgemine all",
+  "commandHistory.closeBelow": "Allolev „Sulge“",
   "commandHistory.returnsToThePane": "viib tagasi paanile.",
   "commandHistory.commandHistoryResults": "Käskude ajaloo tulemused",
   "commandHistory.thisFailedTheLastTime": "See ebaõnnestus viimati, kui selle käivitasite",
@@ -5461,7 +5524,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.inTervin": "{workspaceDir} kataloogis .tervin/",
   "commandPalette.notEnabled": "· pole lubatud",
   "commandPalette.readingOnly": "· ainult lugemine",
-  "commandPalette.jumpToADirectory": "Hüppa kataloogi",
+  "commandPalette.jumpToADirectory": "Hüppa kausta",
   "commandPalette.openADifferentProject": "Ava teine projekt",
   "commandPalette.untilTheFocusedPaneMoves": "kuni fookuses paan selle liigutab",
   "commandPalette.findInTerminal": "Otsi terminalist",
@@ -5486,7 +5549,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.inHistory": "Ajaloos",
   "commandPalette.commitGraph": "Commit'ide graaf",
   "commandPalette.inReview": "Review's",
-  "commandPalette.commitAndPush": "Commit ja push",
+  "commandPalette.commitAndPush": "Tee commit ja push",
   "commandPalette.compareWithABranchOr": "Võrdle haru või commit'iga",
   "commandPalette.openAPullRequestFrom": "Ava harust pull request",
   "commandPalette.blameAFile": "Vaata faili blame'i",
@@ -5602,10 +5665,10 @@ export const LINES: LanguageFile["LINES"] = {
   "connectionsPanel.commandsRecordedOnInHistory": "Hostis {recordedName} salvestatud käsud, Ajaloos",
   "connectionsPanel.history": "ajalugu",
   "connectionsPanel.runsMosh": "Käivitab: mosh {alias}",
-  "connectionsPanel.noHostsInSshConfig": "Failis ~/.ssh/config pole hoste. Lisage",
-  "connectionsPanel.stanzaWithA": "plokk, mille",
+  "connectionsPanel.noHostsInSshConfig": "Failis ~/.ssh/config pole hoste. Siia ilmub iga",
+  "connectionsPanel.stanzaWithA": "plokk, milles on ka",
   "connectionsPanel.underItAppearsHereTervin":
-    "all see ilmub siia; Tervin loeb seda faili ega kirjuta sinna kunagi, seega lisage see seal ja",
+    "rida; Tervin loeb seda faili ega kirjuta sinna kunagi, seega lisage see seal ja vajutage",
   "connectionsPanel.below": "allpool.",
   "connectionsPanel.attached": "ühendatud",
   "connectionsPanel.attachAsTabs": "Ühenda vahelehtedena",
@@ -5693,20 +5756,20 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.thereIsNoLineTo": "Veel pole rida, mida täita: küsige enne.",
   "describeCommand.fillThePrompt": "Täida viip",
   "describeCommand.close": "Sulge",
-  "directoryJump.thereIsNoPaneTo": "Pole paani, mille kataloogi muuta.",
-  "directoryJump.jumpToADirectory": "Hüppa kataloogi",
-  "directoryJump.everyDirectoryAPaneHas": "Kõik kataloogid, milles paan on olnud",
-  "directoryJump.directoryQuery": "Kataloogi päring",
-  "directoryJump.noDirectoryYouHaveVisited": "Ükski külastatud kataloog ei vasta otsingule „{query}“.",
-  "directoryJump.directoriesAppearHereAsYou": "Kataloogid ilmuvad siia, kui neisse cd-ga lähete.",
-  "directoryJump.closeBelow": "Sulgemine all",
+  "directoryJump.thereIsNoPaneTo": "Pole paani, mille kausta muuta.",
+  "directoryJump.jumpToADirectory": "Hüppa kausta",
+  "directoryJump.everyDirectoryAPaneHas": "Kõik kaustad, milles paan on olnud",
+  "directoryJump.directoryQuery": "Kausta päring",
+  "directoryJump.noDirectoryYouHaveVisited": "Ükski külastatud kaust ei vasta otsingule „{query}“.",
+  "directoryJump.directoriesAppearHereAsYou": "Kaustad ilmuvad siia, kui neisse cd-ga lähete.",
+  "directoryJump.closeBelow": "Allolev „Sulge“",
   "directoryJump.returnsToThePane": "viib tagasi paanile.",
-  "directoryJump.directories": "Kataloogid",
-  "directoryJump.thisDirectoryNoLongerExists": "Seda kataloogi enam pole",
+  "directoryJump.directories": "Kaustad",
+  "directoryJump.thisDirectoryNoLongerExists": "Seda kausta enam pole",
   "directoryJump.goneClickToForget": "kadunud: unustamiseks klõpsake",
   "directoryJump.visits": "{n, plural, one {# külastus} other {# külastust}}",
   "directoryJump.rankedByHowOftenYou":
-    "Järjestatud selle järgi, kui sageli ja kui hiljuti te seal käite, seejärel tipitu järgi. Täidab sisse",
+    "Järjestatud selle järgi, kui sageli ja kui hiljuti te seal käite, seejärel tipitu järgi. Sisestab",
   "directoryJump.andLeavesTheReturnTo":
     "ja jätab Return'i teile. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed.",
   "directoryJump.close": "Sulge",
@@ -5750,7 +5813,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.efforts": "Pingutused",
   "launchModal.conversationalThisRuntimeWritesNo": "Vestluslik: see runtime ei kirjuta faile.",
   "launchModal.permissionMode": "· loarežiim {permissionMode}",
-  "launchModal.everyCheckHeld": "iga kontroll kinni peetud",
+  "launchModal.everyCheckHeld": "kõik kontrollid läbiti",
   "launchModal.observedAtThrough": "{level}, täheldatud: {evidence}, sihtkoha {destination} kaudu",
   "launchModal.configuredNotYetObserved": "seadistatud, veel täheldamata: {note}",
   "launchModal.configuredNotYetObserved2": "seadistatud, veel täheldamata",
@@ -5774,8 +5837,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Prompt muutus pärast selle eelvaate joonistamist. Lugege see enne käivitamist uuesti üle.",
   "launchModal.theRolesToolsChangedAfter":
     "Rolli tööriistad muutusid pärast selle eelvaate joonistamist. Lugege need enne käivitamist uuesti üle.",
-  "launchModal.startArenaRun": "Alusta areena run'i",
-  "launchModal.startAgentRun": "Alusta agendi run'i",
+  "launchModal.startArenaRun": "Käivita areeni run",
+  "launchModal.startAgentRun": "Käivita agendi run",
   "launchModal.readPreviewAgain": "Loe eelvaade uuesti",
   "launchModal.startingTheReviewedLaunchAttempt": "Käivitan ülevaadatud käivituskatset…",
   "launchModal.readingTheLaunchPreview": "Loen käivituse eelvaadet…",
@@ -5783,7 +5846,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.mainOrAnotherLocalBranch": "main või muu kohalik haru",
   "launchModal.lanes": "Rajad",
   "launchModal.eachLaneIsASeparate":
-    "Iga rada on eraldi agent, mis kasutab oma kvooti, oma checkout'is, saadetud sama prompt. Valite ühe Review's; teised hoitakse alles kuni teie otsuseni.",
+    "Iga rada on eraldi agent, mis kasutab oma kvooti ja töötab oma checkout'is; kõik saavad sama prompt'i. Valite ühe Review's; teised hoitakse alles kuni teie otsuseni.",
   "launchModal.lane": "Rada {letter}",
   "launchModal.lane2": ", rada {letter}",
   "launchModal.roleRecordedOnTheTask": "Task'ile salvestatud roll",
@@ -5905,7 +5968,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.typeANameFirst": "Tippige enne nimi.",
   "notebook.thisNotebookHasNotBeen":
     "Seda notebook'i pole veel kirjutatud. Lahter käivitatakse nii, nagu see failis on, seega salvestage enne.",
-  "notebook.hasNotFinishedTervinFollows": "„{name}“ pole lõpetanud. Tervin jälgib ühte jada korraga.",
+  "notebook.hasNotFinishedTervinFollows": "„{name}“ pole lõppenud. Tervin jälgib ühte jada korraga.",
   "notebook.theFocusedPaneHasNo": "Fookuses paanil ei tööta shelli, seega pole millelegi käsku edastada.",
   "notebook.line": "Rida {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "See notebook on tühi.",
@@ -5949,8 +6012,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Protsess väljus. {closeChord} sulgeb selle paani.",
   "paneTree.processExited": "Protsess väljus.",
   "paneTree.resizePanes": "Muuda paanide suurust",
-  "partnerSheet.reportedPassed": "{command}: teatati edukaks",
-  "partnerSheet.reportedFailed": "{command}: teatati ebaõnnestunuks",
+  "partnerSheet.reportedPassed": "{command}: teatatud, et läbis",
+  "partnerSheet.reportedFailed": "{command}: teatatud, et ebaõnnestus",
   "pasteHistory.thereIsNoPaneTo": "Pole paani, kuhu kleepida.",
   "pasteHistory.pasteHistory": "Kleepimisajalugu",
   "pasteHistory.searchWhatYouCopiedOr": "Otsige siin kopeeritust või kleebitust",
@@ -5962,7 +6025,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pasteHistory.nothingYouCopiedOrPasted": "Ükski siin kopeeritu või kleebitu ei vasta otsingule „{query}“.",
   "pasteHistory.whatYouCopyOrPaste":
     "Siia ilmub see, mida Tervini sees kopeerite või kleebite. Teises rakenduses kopeeritu mitte: Tervin ei saa süsteemi lõikelauda lugeda ega jälgi seda.",
-  "pasteHistory.closeBelow": "Sulgemine all",
+  "pasteHistory.closeBelow": "Allolev „Sulge“",
   "pasteHistory.returnsToThePane": "viib tagasi paanile.",
   "pasteHistory.pasteHistoryEntries": "Kleepimisajaloo kirjed",
   "pasteHistory.enterPastesItAtThe":
@@ -6006,7 +6069,7 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.ignoredIsPresent": "eiratud, {beside} on olemas",
   "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
   "projectInstructions.read": "loetakse",
-  "projectInstructions.ignored": "eiratud",
+  "projectInstructions.ignored": "eiratakse",
   "projectInstructions.readAfterWorkspaceTrust": "loetakse pärast tööruumi usaldamist",
   "projectInstructions.inForce": "kehtib",
   "projectInstructions.afterTrust": "pärast usaldamist",
@@ -6110,7 +6173,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.andOnScreen": "{commands} ja ekraanil",
   "searchOverlay.regularExpression": "Regulaaravaldis",
   "searchOverlay.findInScrollback": "Leia scrollback'ist",
-  "searchOverlay.findInTerminal": "Leia terminalist",
+  "searchOverlay.findInTerminal": "Otsi terminalist",
   "searchOverlay.noPane": "paani pole",
   "searchOverlay.matchCase": "Tõstutundlik",
   "searchOverlay.wholeWord": "Terve sõna",
@@ -6118,7 +6181,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.previous": "Eelmine (⇧⏎)",
   "searchOverlay.nextMatch": "Järgmine vaste",
   "searchOverlay.next": "Järgmine (⏎)",
-  "searchOverlay.closeFindInTerminal": "Sulge terminalist leidmine",
+  "searchOverlay.closeFindInTerminal": "Sulge terminali otsing",
   "searchOverlay.closeEsc": "Sulge (Esc)",
   "terminalPane.onTheAlternateScreen": "alternatiivsel ekraanil",
   "terminalPane.aPaneWasReattachedIts": "Paan ühendati uuesti{boundary}; selle seanss töötab veel.",
@@ -6182,7 +6245,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.hjklMoveWBWords":
     "hjkl liigu · w b sõnad · gg G otsad · / otsi · n järgmine · v V vali · y kopeeri · Esc lahku",
   "terminalPane.finishedCommands": "· {finished} lõpetatud käsku",
-  "terminalPane.recordingIsPausedThisProgram": "Salvestamine on peatatud: see programm valdab ruudustikku",
+  "terminalPane.recordingIsPausedThisProgram": "Salvestamine on pausil: see programm valdab ruudustikku",
   "terminalPane.nothingIsInterceptedWhileThis":
     "Kuni see on ees, ei püüta midagi kinni, ja run'ide loend tuleb tagasi, kui see kaob.",
   "terminalPane.jumpToBottom": "Hüppa lõppu, {distance}",
@@ -6283,7 +6346,7 @@ export const LINES: LanguageFile["LINES"] = {
     "ansi must · {ratio} · pigem täide kui tekstivärv, seega seda mõõdetakse ja ülal ei loendata",
   "themeEditor.swatch": "{key} näidis",
   "threadPanel.noThreadOpenSendOne":
-    "Ühtegi Thread'i pole avatud. Kirjeldage allolevas sõnumiväljal ülesannet ja saatke see nupuga {control}.",
+    "Ühtegi Thread'i pole avatud. Kirjeldage allolevas sõnumiväljal ülesannet ja saatke see: {control}.",
   "threadPanel.theSendButton": "nupp „Saada“",
   "threadPanel.nothingHasHappenedOnThis": "Selles Thread'is pole veel midagi juhtunud.",
   "threadPanel.typesThisAtTheFocused":
@@ -6348,10 +6411,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Praegu ei teki üheski avatud paanis Block'e, seega pole märkusel kuhu minna.",
   "triggers.runACommand": "Käivita käsk",
   "triggers.waitsForTheMatchedCommand":
-    "Ootab, kuni leitud käsk lõpetab, ja annab selle siis Tervin Rules'ile kui järelevalveta toimija: see tipitakse viibale ainult siis, kui reegel või inimene seda lubab. Trigger, mis juba midagi käitab, ei käivita seda uuesti, ja käsupiirideta paani vaste korral keeldutakse, öeldes põhjuse.",
+    "Ootab, kuni leitud käsk lõpeb, ja annab selle siis Tervin Rules'ile kui järelevalveta toimija: see tipitakse viibale ainult siis, kui reegel või inimene seda lubab. Trigger, mis juba midagi käitab, ei käivita seda uuesti, ja käsupiirideta paani vaste korral keeldutakse, öeldes põhjuse.",
   "triggers.startAThreadAboutThe": "Alusta vaste kohta Thread'i",
   "triggers.waitsForTheMatchedCommand2":
-    "Ootab, kuni leitud käsk lõpetab, ja alustab siis ühe Thread'i, millele on lisatud teie prompt ja selle käsu väljund.",
+    "Ootab, kuni leitud käsk lõpeb, ja alustab siis ühe Thread'i, millele on lisatud teie prompt ja selle käsu väljund.",
   "triggers.attachTheOutputOfThe": "Lisa vaste leidnud käsu väljund",
   "triggers.theOnlyThingOnThis":
     "Ainus asi sellel lehel, mis saadab midagi sellest masinast välja, ja ainus nõusolek selleks. Ilma selleta ei alustata ühtegi Thread'i.",
@@ -6411,7 +6474,7 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.tag": "Silt",
   "universalSearch.thereIsNoFocusedPane": "Pole fookuses paani, kuhu „{command}“ panna.",
   "universalSearch.thisBuildDoesNotKnow":
-    "See järk ei tea, millest allikas „{source}“ otsib, seega ei saa ta öelda, mis siin vastaks. Host on sellest liidesest uuem.",
+    "See versioon ei tea, millest allikas „{source}“ otsib, seega ei saa ta öelda, mis siin vastaks. Host on sellest liidesest uuem.",
   "universalSearch.typeToSearchWhatThe":
     "Tippige, et otsida avatud paanide sisust, käivitatud käskudest, iga Thread'i prompt'idest ja vastustest, selle projekti failide nimedest ja tekstist ning selle repositooriumi commit'idest.",
   "universalSearch.blocksPromptsFileNamesAnd":
@@ -6424,20 +6487,20 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.thereIsNoTableBehind":
     "Nende taga pole tabelit, seega see pole sama vastus kui „midagi ei sobinud“.",
   "universalSearch.undrawn":
-    "See allikas teatas {n, plural, one {# vastest} other {# vastest}} ja see järk ei suutnud {n, plural, one {seda} other {neid}} joonistada.",
+    "See allikas teatas {n, plural, one {# vastest} other {# vastest}} ja see versioon ei suutnud {n, plural, one {seda} other {neid}} joonistada.",
   "universalSearch.notSearched": "ei otsitud",
   "universalSearch.matches": "{n, plural, one {# vaste} other {# vastet}}",
   "universalSearch.soFar": "{counted} seni",
-  "universalSearch.theMostAskedFor": "{counted} · suurim, mida küsiti",
+  "universalSearch.theMostAskedFor": "{counted} · rohkem ei küsitud",
   "universalSearch.aPaneThatHasClosed": "suletud paan",
   "universalSearch.open": "avatud",
   "webPage.webPage": "veebileht: {site}",
   "welcome.aTerminalFirstAgentsRun":
     "Eeskätt terminal. Agendid töötavad teie shelli kõrval ja Tervin peab arvestust, mida igaüks neist tegi.",
   "welcome.whereAgentsAreStarted": "Kus agente käivitatakse",
-  "welcome.from": "Kust",
+  "welcome.from": "Vaatest",
   "welcome.agents": "Agendid",
-  "welcome.n3OrACardOn": "(⌘3) või kaart, mis asub",
+  "welcome.n3OrACardOn": "(⌘3) või kaardilt, mis asub",
   "welcome.board": "Board'il",
   "welcome.n2AnAgentStartedThere":
     "(⌘2). Seal käivitatud agent töötab Tervin Rules'i all, oma git'i worktree's, kui te ei vali projekti kausta.",
@@ -6454,13 +6517,13 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.touchIdInFrontOf": "Touch ID kõrge ja kriitilise tasemega heakskiitude ees",
   "welcome.bannersRaisedByAProgram": "Paanil töötava programmi saadetud bännerid (Seaded › Teavitused)",
   "welcome.tokenUseCostMachineLoad":
-    "Tokenikasutus, kulu, masina koormus, tööriistade versioonid ning iga paani Pythoni keskkond, Node'i versioon ja Kubernetese kontekst (Seaded › Näidikud)",
+    "Token'ite kasutus, kulu, masina koormus, tööriistade versioonid ning iga paani Pythoni keskkond, Node'i versioon ja Kubernetese kontekst (Seaded › Näidud)",
   "welcome.nothingLeavesThisMachineThat": "Sellest masinast ei lahku midagi, mida te pole lisanud.",
   "workflows.isNotInAnExtension":
     "{path} pole enam üheski kasutusel olevas laienduses. See loend loeti just praegu.",
   "workflows.isNotInThisProjects":
     "{path} pole enam selle projekti .tervin/ kaustas. See loend loeti just praegu.",
-  "workflows.wroteBytesTo": "{path} kirjutati {bytes} baiti.",
+  "workflows.wroteBytesTo": "Kirjutati {bytes} baiti asukohta {path}.",
   "workflows.thereIsNoPaneTo": "Pole paani, kus töövoogu käivitada.",
   "workflows.workflows": "Töövood",
   "workflows.tervinWorkflowsIn": ".tervin/workflows/ kaustas {projectRoot}",
@@ -6485,7 +6548,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Leitud · pole lubatud. Selle käsuridu ei saa ette valmistada enne, kui selle projekti .tervin/ on lubatud.",
   "workflows.declaredUnderArgumentsAndUsed":
     "{unusedArguments} on arguments: all deklareeritud, kuid ükski käsk neid ei kasuta.",
-  "workflows.keysThisBuildDoesNot": "Võtmed, mille järgi see järk ei tegutse: {unrecognised}",
+  "workflows.keysThisBuildDoesNot": "Võtmed, mille järgi see versioon ei tegutse: {unrecognised}",
   "workflows.valuesAreSubstitutedAsWritten":
     "Väärtused asendatakse nii, nagu kirjutatud, ega panda shelli jaoks jutumärkidesse. Järgmisel ekraanil on käsud ise, enne kui ühtegi neist sisestatakse.",
   "workflows.back": "Tagasi",
@@ -6493,9 +6556,9 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.warpFormatOneCommandWhich": "Warpi vorming: üks käsk, mis kas õnnestub või mitte.",
   "workflows.stepsInThisOrderThe": "{n} sammu selles järjekorras. Käivitus peatub esimesel, mis ei õnnestu.",
   "workflows.notFilledInTheyStay":
-    "{unfilled} pole täidetud. Need jäävad käskudesse, seega samm ebaõnnestub viibal, mitte ei tööta puuduva argumendiga.",
+    "{unfilled} pole täidetud. Need jäävad käskudesse, seega samm ebaõnnestub viibal, selle asemel et puuduva argumendiga käivituda.",
   "workflows.hasNotFinishedTervinFollows":
-    "„{name}“ pole lõpetanud. Tervin jälgib korraga üht järjestust, seega seda ei saa alustada enne, kui too on läbi.",
+    "„{name}“ pole lõppenud. Tervin jälgib korraga üht järjestust, seega seda ei saa alustada enne, kui too on läbi.",
   "workflows.theFocusedPaneHasNo":
     "Fookuses paanil ei tööta shelli, seega pole millelegi järjestust sisestada.",
   "workflows.eachStepIsPutTo":
@@ -6503,7 +6566,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.nothingWillBeSubmittedWhile": "Midagi ei sisestata, kuni teine järjestus veel käib.",
   "workflows.thisPaneCannotReportWhat":
     "See paan ei saa teatada, mida samm tegi, seega midagi sinna ei sisestata.",
-  "workflows.hasNotFinished": "„{name}“ pole lõpetanud.",
+  "workflows.hasNotFinished": "„{name}“ pole veel lõppenud.",
   "workflows.thisPaneCannotReportWhat2": "See paan ei saa teatada, mida samm tegi.",
   "workflows.run": "Käivita",
   "workflows.exit": "{status} · väljumiskood {exitCode}",
@@ -6536,7 +6599,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspaceDirectory.waitingForTheHostTo": "Ootan, et host ütleks, kuhu see kaust viib.",
   "workspaceDirectory.theRepository": "repositoorium",
   "workspaceDirectory.resolvedInsideAtTheLast":
-    "Lahendus oli kausta {root} sees viimasel kontrollil enne shelli käivitumist, see tähendab, et see aken küsib hostilt uuesti, kui vajutatakse „Ava“. Pärast seda kontrolli teisaldatud, asendatud või eemaldatud kausta uuesti ei kontrollita.",
+    "Viimane kontroll enne shelli käivitumist näitas, et tee jääb kausta {root} sisse; see tähendab, et aken küsib hostilt uuesti, kui vajutatakse „Ava“. Pärast seda kontrolli teisaldatud, asendatud või eemaldatud kausta uuesti ei kontrollita.",
   "workspaceDirectory.theRootOf": "{root} juurkaust",
   "workspaceDirectory.theRepositoryRoot": "repositooriumi juurkaust",
   "workspaceDirectory.notResolvedAtThatCheck":
@@ -6561,7 +6624,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspaceDirectory.nothingWasOpenedSinceThis":
     "Midagi ei avatud: pärast selle ülevaate joonistamist muutus projekt või see, kuhu vastused viivad. Allpool küsitakse uuesti.",
   "workspaceDirectory.nothingWasOpened2": "Midagi ei avatud:",
-  "workspaceDirectory.theProjectChangedFrom": "Projekt muutus",
+  "workspaceDirectory.theProjectChangedFrom": "Projekt muutus:",
   "workspaceDirectory.changedTo": "asemel",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "pärast selle ülevaate joonistamist, seega midagi ei avatud. Allolev ülevaade loetakse uuesti projekti jaoks, milles aken on.",
@@ -6646,7 +6709,7 @@ export const LINES: LanguageFile["LINES"] = {
   "history.searchRunsOverCommandText": "Run'ide otsing käib läbi käsuteksti",
   "history.and": "ja",
   "history.outputAShellsHistoryHolds":
-    "väljundi. Shelli ajaloos on ainult see, mida tippisite, seega kuus kuud tagasi järgu parandanud lipp on leitav siin ega kusagil mujal.",
+    "väljundi. Shelli ajaloos on ainult see, mida tippisite, seega kuus kuud tagasi build'i parandanud lipp on leitav siin ega kusagil mujal.",
   "lanes.arenaLanes": "Areeni rajad",
   "lanes.picked": "Valitud",
   "literal.codePoint": "koodipunkt {code}",
@@ -6662,7 +6725,7 @@ export const LINES: LanguageFile["LINES"] = {
   "previewGrantSheet.starting": "Alustan…",
   "previewGrantSheet.start": "Alusta",
   "review.changeSet": "Muudatuste kogum",
-  "review.per": "Ülevaataja {reviewer}, {where}{severity}: {text} {cut}{state}.",
+  "review.per": "Ülevaataja {reviewer} sõnul, {where}{severity}: {text} {cut}{state}.",
   "review.changeSets": "Muudatuste kogumid",
   "review.confirm": "Kinnita",
   "review.blame": "Blame",
@@ -6692,7 +6755,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewCommit.writeAMessageFirst": "Kirjutage kõigepealt teade.",
   "reviewCommit.push": "Push",
   "reviewCommit.commitsThatGo": "Commit'id, mis lähevad",
-  "reviewCommit.staged": "Stage'itud",
+  "reviewCommit.staged": "Indeksis",
   "reviewCommit.compareWithABranch": "Võrdle haruga",
   "reviewCommit.branches": "Harud",
   "reviewCommit.branchTagOrCommit": "Haru, silt või commit",
@@ -6732,7 +6795,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewPull.createRunsThisOnceWith":
     "„Loo“ käivitab selle ühe korra, ülaltoodud pealkirja ja tekstiga. Midagi ei push'ita ja commit'imata tööd selles pole.",
   "reviewPull.writeATitleFirst": "Kirjutage kõigepealt pealkiri.",
-  "reviewRewrite.applyTo": "Rakenda kohale",
+  "reviewRewrite.applyTo": "Kuhu rakendada",
   "reviewRewrite.notText": "Pole tekst.",
   "reviewRewrite.copyOfTheRepo": "Repo koopia",
   "reviewRewrite.copiesOfTheRepo": "Repo koopiad",
@@ -6781,7 +6844,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.started": "Algus",
   "runs.duration": "Kestus",
   "runs.task": "Task {task}",
-  "runs.thisBuildCannotReadThis": "See järk ei oska seda gate'i lugeda.",
+  "runs.thisBuildCannotReadThis": "See versioon ei oska seda gate'i lugeda.",
   "runs.tervinCouldStopThisAction": "Tervin oleks saanud selle tegevuse peatada.",
   "runs.thisWasNotAnEnforceable": "See polnud jõustatav gate.",
   "runs.olderRuns": "Vanemad run'id",
@@ -6791,7 +6854,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.copyingTheSelectedTrace": "Kopeerin valitud jälge…",
   "runs.theStoredInlineOutputCould": "Talletatud reasisest väljundit ei õnnestunud dekodeerida.",
   "runs.checkpoints": "Checkpoint'id",
-  "runs.openInReview": "Ava ülevaatuses",
+  "runs.openInReview": "Ava Review's",
   "runs.after": "pärast {command}",
   "runs.replay": "Taasesitus",
   "runs.replay2": "Taasesita {name}",
@@ -6810,7 +6873,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.selectedRunTrace": "Valitud run'i jälg",
   "runs.run2": "Run {id}",
   "runs.tervinObservedThisActionAnd": "Tervin täheldas seda tegevust ega saanud seda peatada.",
-  "runs.thisBuildCannotReadThe": "See järk ei oska lugeda gate'i, mille see rida salvestas.",
+  "runs.thisBuildCannotReadThe": "See versioon ei oska lugeda gate'i, mille see rida salvestas.",
   "runs.noGateWasAsked": "Ühtegi gate'i ei küsitud.",
   "runs.ended": "Lõppes",
   "runs.exitCode": "Väljumiskood",
@@ -6830,7 +6893,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.recordedRunRowAndSeal": "Salvestatud Run'i rida ja pitser",
   "runs.findingsItLeftOnA": "Leiud, mille see Task'ile jättis",
   "runs.theSidecarsClaimsKeptOn":
-    "Kaasprogrammi väited, mida hoitakse Task'il ülevaatuses jaotise „Ülevaatajatelt“ all. Pitser neid ei kata.",
+    "Kaasprogrammi väited, mida hoitakse Task'il Review's jaotise „Ülevaatajatelt“ all. Pitser neid ei kata.",
   "runs.onlyTheFirst200Are": "Loetakse ainult esimesed 200.",
   "runs.onTask": "{path}:{line} ({side}){kept}: {text} {state}, Task'il {taskId}.",
   "runs.namedBlock": "Nimetatud Block",
@@ -6858,7 +6921,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.handoff": "üleandmine",
   "runs.observedTervinCouldNotStop": "täheldatud: Tervin ei saanud seda tegevust peatada",
   "runs.recordedEvent": "Salvestatud sündmus",
-  "sparkline.noTokensReported": "tokeneid ei teatatud",
+  "sparkline.noTokensReported": "token'eid pole teatatud",
   "tabMenu.renameTab": "Nimeta vaheleht ümber",
   "tabMenu.colour": "Värv: {c}",
   "tabMenu.noColour": "Värvita",
@@ -6870,7 +6933,7 @@ export const LINES: LanguageFile["LINES"] = {
   "timeline.completed": "lõpetatud",
   "timeline.at": "{kind}, {at}",
   "timeline.playhead": "Taasesituspea",
-  "timeline.pause": "Peata",
+  "timeline.pause": "Paus",
   "timeline.play": "Esita",
   "timeline.playbackSpeedTimesPressTo": "Taasesituse kiirus, {speed} korda. Vajutage järgmise valimiseks.",
   "timeline.playbackSpeed": "Taasesituse kiirus",
@@ -6940,23 +7003,23 @@ export const LINES: LanguageFile["LINES"] = {
   "api.heldAndNobodyAnswered": "Peeti kinni ja keegi ei vastanud",
   "api.observedNotGated": "Täheldatud, ilma gate'ita",
   "api.nothingAsked": "Midagi ei küsitud",
-  "api.aGateThisBuildCannot": "Gate, mida see järk lugeda ei oska",
+  "api.aGateThisBuildCannot": "Gate, mida see versioon lugeda ei oska",
   "api.succeeded": "Õnnestus",
   "api.failed": "Ebaõnnestus",
   "api.interrupted": "Katkestatud",
   "api.endedUnobserved": "Lõppes, täheldamata",
   "api.neverRan": "Ei käivitunud",
-  "api.anEndingThisBuildCannot": "Lõpp, mida see järk lugeda ei oska",
+  "api.anEndingThisBuildCannot": "Lõpp, mida see versioon lugeda ei oska",
   "api.endedNoExitStatus": "Lõppes, väljumisolekuta",
   "arena.notObservedRunningInThis": "selles aknas pole selle töötamist täheldatud",
-  "arena.tokensOnlyTok": "ainult tokenid, {tokens} tok",
+  "arena.tokensOnlyTok": "ainult token'id, {tokens} tok",
   "arena.notReported": "teatamata",
-  "board.backlog": "Ootel",
+  "board.backlog": "Backlog",
   "board.inProgress": "Töös",
   "board.reviewAndApproval": "Ülevaatus ja heakskiit",
   "board.toDo": "Teha",
   "board.inReview": "Ülevaatusel",
-  "board.done": "Valmis",
+  "board.done": "Tehtud",
   "board.workNobodyHasStartedHas": "tööl, mida keegi pole alustanud, pole midagi üle vaadata",
   "board.aHeldCardHasNot": "kinnipeetud kaardi kallal pole töötatud, seega pole tulemust, mida hinnata",
   "board.queuedForAnAgentIs": "agendi järjekorras olemine pole sama kui agendi tehtud",
@@ -7021,15 +7084,17 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.ghosttyUsesItOnlyWith": "Ghostty kasutab seda ainult koos font-family'ga ja seda pole määratud.",
   "ghostty.theLineSetsTheWeight": "Rida {key} määrab paksuse.",
   "ghostty.tervinTakesTheBackgroundThe": "Tervin võtab teemast tausta, teksti, kursori ja värvid 0 kuni 15.",
-  "ghostty.tervinStopsAtTheFirst": "Tervin peatub esimesel vahelehel, kus Ghostty liigub ringiga viimasele.",
-  "ghostty.tervinStopsAtTheLast": "Tervin peatub viimasel vahelehel, kus Ghostty liigub ringiga esimesele.",
+  "ghostty.tervinStopsAtTheFirst":
+    "Tervin peatub esimesel vahelehel, samas kui Ghostty liigub ringiga viimasele.",
+  "ghostty.tervinStopsAtTheLast":
+    "Tervin peatub viimasel vahelehel, samas kui Ghostty liigub ringiga esimesele.",
   "ghostty.tervinHasNoKeyTables":
     "Tervinil pole klahvitabeleid, kus klahv tähendab midagi muud, kuni tabelist lahkutakse.",
   "ghostty.thatActionTakesNoParameter": "See tegevus ei võta parameetrit.",
   "ghostty.itDoesNotSayBy": "See ei ütle, kui palju.",
   "ghostty.itWouldSendSomethingTo": "See saadaks midagi terminali ja Tervin sellist klahvi failist ei võta.",
   "ghostty.withFewerTabsTervinSays":
-    "Väiksema vahelehtede arvu korral ütleb Tervin seda, kus Ghostty läheb viimasele.",
+    "Väiksema vahelehtede arvu korral ütleb Tervin seda, samas kui Ghostty läheb viimasele.",
   "ghostty.tervinsStepIs1": "Tervini samm on 1.",
   "ghostty.tervinsStepIsItsOwn": "Tervini samm on tema enda oma.",
   "ghostty.tervinsQuickTerminalHasA":
@@ -7119,7 +7184,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.searchEverywhere": "Otsi kõikjalt",
   "keymap.savedCommands": "Salvestatud käsud",
   "keymap.jumpToADirectory": "Hüppa kausta",
-  "keymap.commandHistory": "Käsuajalugu",
+  "keymap.commandHistory": "Käskude ajalugu",
   "keymap.describeACommand": "Kirjelda käsku",
   "keymap.dictateOrStop": "Dikteeri või lõpeta",
   "keymap.pasteHistory": "Kleepimisajalugu",
@@ -7134,9 +7199,9 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.terminalSurface": "Vaade „Terminal“",
   "keymap.boardSurface": "Vaade „Board“",
   "keymap.agentsSurface": "Vaade „Agendid“",
-  "keymap.reviewSurface": "Vaade „Ülevaatus“",
+  "keymap.reviewSurface": "Vaade „Review“",
   "keymap.historySurface": "Vaade „Ajalugu“",
-  "keymap.graphSurface": "Vaade „Graaf“",
+  "keymap.graphSurface": "Vaade „Graph“",
   "keymap.usageSurface": "Vaade „Kasutus“",
   "keymap.diagnosticsSurface": "Vaade „Diagnostika“",
   "keymap.settingsSurface": "Vaade „Seaded“",
@@ -7209,14 +7274,14 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.aBidirectionalFormattingCharacterWhich":
     "kahesuunalise vorminduse märki, mis muudab käsu joonistamise järjekorda",
   "layouts.aLineOrParagraphSeparator": "rea- või lõigueraldajat, mille vaade võib joonistada reavahetusena",
-  "layouts.aLoneSurrogateHalfOf": "üksikut surrogaati, pool märki, mis tipitaks kui U+FFFD",
+  "layouts.aLoneSurrogateHalfOf": "üksikut surrogaati ehk poolt märki, mis tipitaks kui U+FFFD",
   "layouts.notTypedItHoldsThe":
     "Pole tipitud: see sisaldab {named}. Paan avaneb, ilma et midagi oleks tipitud.",
   "layouts.tab": "Vaheleht {index},",
   "layouts.theRepositoryRoot": "repositooriumi juurkaust",
   "layouts.thisLayoutIsNotValid": "See paigutus pole kehtiv JSON, seega midagi sellest ei avata.",
   "layouts.thisLayoutDoesNotName":
-    "See paigutus ei nimeta paigutuse versiooni, mida see järk loeb, seega midagi sellest ei avata.",
+    "See paigutus ei nimeta paigutuse versiooni, mida see versioon loeb, seega midagi sellest ei avata.",
   "layouts.thisLayoutsSoNothingIn": "Selle paigutuse {problem}, seega midagi sellest ei avata.",
   "layouts.thisLayoutHasNoList": "Sellel paigutusel pole paanide loendit, seega midagi sellest ei avata.",
   "layouts.thisLayoutDefinesMoreThan":
@@ -7251,14 +7316,14 @@ export const LINES: LanguageFile["LINES"] = {
     "pealkirjas on koodipunkt, mida siin joonistatakse paojadana, seega avaneb see pealkirjaga Shell.",
   "layouts.thePane": "Paan",
   "layouts.isDefinedAndNoTab": "on defineeritud ja ükski vaheleht seda ei nimeta, seega see ei avane.",
-  "layouts.andItsCommandIsTyped": "ja selle käsk tipitakse seal.",
+  "layouts.andItsCommandIsTyped": "ja selle käsk tipitakse sinna",
   "layouts.climbsOutOfTheRepository": "ronib repositooriumist välja, seega avaneb see paan asukohas {place},",
   "layouts.thisPaneOpensAt": "See paan avaneb asukohas {place},",
   "layouts.itsNameOrTitleHolds":
     "Selle nimes või pealkirjas on koodipunkt, mida siin joonistatakse paojadana, seega avaneb see nimega Shell, mitte ei kanna seda oma päisesse ja vaheleheribale.",
   "layouts.noTabInThisLayout": "Selle paigutuse üheski vahelehes pole avatavat paani, seega midagi ei avata.",
   "linediff.theseTwoDifferOverLines":
-    "Need kaks erinevad ühel poolel {n} ja teisel {n2} rea ulatuses, mis on rohkem, kui Tervin kõrvuti seab. Mõlemad versioonid on allpool, joondamata. Kumbagi pole midagi kirjutatud.",
+    "Need kaks erinevad ühel poolel {n} ja teisel {n2} rea ulatuses, mis on rohkem, kui Tervin kõrvuti seab. Mõlemad versioonid on allpool, joondamata. Kummalgi juhul pole midagi kirjutatud.",
   "links.open": "Ava {what}",
   "links.composeTo": "Koosta kiri aadressile {what}",
   "links.openAtLine": "Ava {what} real {what2}",
@@ -7281,7 +7346,7 @@ export const LINES: LanguageFile["LINES"] = {
   "markdown.isNotASchemeTervin": "{name}: pole skeem, mida Tervin avab.",
   "overlap.youInYourProjectDirectory": "teie, oma projekti kaustas",
   "overlap.anAgent": "agent",
-  "overlap.on": "{by} tööl {taskKey}",
+  "overlap.on": "{by} Task'il {taskKey}",
   "overlap.yourProjectDirectory": "Teie projekti kaust",
   "overlap.anAgentsCopy": "Agendi koopia",
   "overlap.on2": "{who} runtime'il {runtimeName}",
@@ -7332,7 +7397,7 @@ export const LINES: LanguageFile["LINES"] = {
   "session.tabsSplitsEachPanesDirectory":
     "Vahelehed, poolitused, iga paani kaust ja hiljutine väljund tulevad käivitamisel tagasi.",
   "session.recentOutputIsSavedUnencrypted":
-    "Hiljutine väljund salvestatakse krüptimata, iga 30 sekundi järel, kuni paan midagi väljastab, samasse kohalikku andmebaasi nagu Block'id, ja aegub sama säilitusaja järgi. Selle väljalülitamine kustutab selle ja ütleb, kas see õnnestus.",
+    "Hiljutine väljund salvestatakse krüptimata, iga 30 sekundi järel sel ajal, kui paan midagi väljastab, samasse kohalikku andmebaasi nagu Block'id, ja aegub sama säilitusaja järgi. Selle väljalülitamine kustutab selle ja ütleb, kas see õnnestus.",
   "session.aPaneWhoseSessionThe":
     "Paan, mille seanssi deemon veel hoiab, tuleb tagasi töötavana, rea all, mis ütleb, et ülalolev seanss on elus; paan, mida ta tagasi anda ei saa, käivitab uue shelli vana väljundi all, rea all, mis ütleb, et ülal ei tööta midagi. Iga paan ütleb, kumb neist kahest ta on.",
   "session.theProcessesDoNotThey":
@@ -7368,7 +7433,7 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.stoppedWaitingAtNoBlock":
     "{name} lõpetas ootamise kohas {where}: selle Block'i ei saabunud {n, plural, one {# minuti} other {# minuti}} jooksul. See võib paanil veel töötada. Midagi ei tapetud ega sisestatud juurde.{rest}",
   "steprunner.stoppedAtFinishedInThis":
-    "{name} peatus kohas {where}: `{command}` lõpetas sellel paanil ja käivitus seda ei sisestanud, seega paan ei tee enam seda järjestust.{rest}",
+    "{name} peatus kohas {where}: `{command}` lõppes sellel paanil ja käivitus seda ei sisestanud, seega paan ei tee enam seda järjestust.{rest}",
   "steprunner.stoppedBeforeItIsCommand":
     "{name} peatus enne kohta {where}: see on {n, plural, one {# käsurida} other {# käsurida}} ja selle paani programm pole bracketed paste'i sisse lülitanud, seega saabuksid need {n, plural, one {# eraldi käsuna} other {# eraldi käsuna}}, mitte ühe sammuna. Selle jaoks ei sisestatud midagi.{rest}",
   "steprunner.stoppedAt2": "{name} peatus kohas {where}: {reason}{rest}",
@@ -7390,7 +7455,7 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.itExited": "see väljus olekuga {exitCode}.",
   "steprunner.itWasInterrupted": "see katkestati.",
   "steprunner.tervinCouldNotTellWhether":
-    "Tervin ei saanud öelda, kas see õnnestus, seega järjestus peatus seal.",
+    "Tervin ei suutnud kindlaks teha, kas see õnnestus, seega järjestus peatus seal.",
   "steprunner.thisPaneHasNoShell":
     "Sellel paanil ei tööta shelli, seega pole millelegi järjestust sisestada.",
   "steprunner.aSequenceStopsOnThe":
@@ -7412,13 +7477,13 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.thisStepWasEditedTimes": "Seda sammu muudeti {mAXEDITSPERSTEP} korda ilma heakskiiduta.",
   "steprunner.theEditedCommand": "Muudetud käsk",
   "steprunner.thePermissionRequestCameBack":
-    "Loataotlus tuli tagasi kui „{result}“, mis pole vastus, mille järgi see järk tegutseda oskaks.",
+    "Loataotlus tuli tagasi kui „{result}“, mis pole vastus, mille järgi see versioon tegutseda oskaks.",
   "store.terminalFirst": "Terminal eeskätt",
   "store.terminalInspectorClosed": "Terminal, inspektor suletud",
   "store.missionControl": "Juhtimiskeskus",
   "store.agentsNoInspectorBesideIt": "Agendid, ilma inspektorita kõrval",
-  "store.reviewDesk": "Ülevaatuslaud",
-  "store.reviewInspectorOpen": "Ülevaatus, inspektor avatud",
+  "store.reviewDesk": "Review'i laud",
+  "store.reviewInspectorOpen": "Review, inspektor avatud",
   "store.debugBench": "Silumislaud",
   "store.diagnosticsInspectorOpen": "Diagnostika, inspektor avatud",
   "store.broadcastToPanes": "Levisaade · {total, plural, one {# paan} other {# paani}}",
@@ -7456,12 +7521,12 @@ export const LINES: LanguageFile["LINES"] = {
     "Levisaadet ei lülitatud sisse: see vajab vähemalt kaht paani, mida ta välja ei jäta, ja sellel vahelehel on neid {n}. {leftOut}",
   "store.whatYouTypeInThis": "Sellel paanil tipitu jõuab ainult sellele.",
   "store.focusOneAndChooseIn": "Fokuseerige üks ja valige selle lisamiseks paletis „{add}“.",
-  "store.moreWereAlsoRefused": "veel {n} keelduti samuti.",
+  "store.moreWereAlsoRefused": "Keelduti ka veel {n} paletist.",
   "store.customPalettesLoadedRefused":
     "{n, plural, one {# kohandatud palett} other {# kohandatud paletti}} laaditud. Keelduti: {first}.{more}",
-  "store.moreWereAlsoBroughtForward": "veel {n} toodi samuti esile.",
+  "store.moreWereAlsoBroughtForward": "Samuti toodi esile veel {n}.",
   "store.theStoredWindowThemeIs":
-    "Talletatud akna teemat {jSON} selles järgus pole, seega on aken tume. Valige teema seadetes: Seaded → „Välimus“.",
+    "Talletatud akna teemat {jSON} selles versioonis pole, seega on aken tume. Valige teema seadetes: Seaded → „Välimus“.",
   "store.theStoredTerminalPaletteIs":
     "Talletatud terminali palett {jSON} pole siia installitud, seega joonistatakse paanid paletiga {findPalette}. Asendamiseks valige üks: Seaded → „Välimus“.",
   "store.tervinCouldNotReadWhat":
@@ -7516,7 +7581,7 @@ export const LINES: LanguageFile["LINES"] = {
   "store.hasACommittedTervinDirectory2":
     "Kaustas {projectRoot} on commit'itud .tervin/: {files}, {commands}. {off}{matching} {read}",
   "store.theProjectRootIsNow":
-    "Projekti juurkataloog on nüüd {root}; {kept} ja kolimine kehtib järgmisele käivitatud Thread'ile.",
+    "Projekti juurkataloog on nüüd {root}; {kept} ja muudatus kehtib järgmisele käivitatud Thread'ile.",
   "store.aFew": "mõned",
   "tasklist.inProgress": "töös",
   "tasklist.toDo": "teha",
@@ -7525,7 +7590,7 @@ export const LINES: LanguageFile["LINES"] = {
   "templates.questionsIsNotAList": "`questions` pole loend, milles on kuni {mAXQUESTIONS} küsimust",
   "templates.question": "küsimus {index} {why}",
   "templates.isNotAQuestion": "pole küsimus",
-  "templates.hasNoUsableName": "puudub kasutatav `name`",
+  "templates.hasNoUsableName": "ei sisalda kasutatavat `name`",
   "templates.hasTheNameOfAn": "kannab varasema nime",
   "templates.hasAKindTervinDoes": "on `kind`, mida Tervin ei tunne",
   "templates.hasAChoicesCommandWhich": "on `choices_command`, mida paigutuse küsimusel olla ei saa",
@@ -7544,13 +7609,13 @@ export const LINES: LanguageFile["LINES"] = {
   "threadstate.structured": "Struktureeritud",
   "threadstate.enhancedCli": "Täiustatud CLI",
   "threadstate.genericTerminal": "Üldine terminal",
-  "threadstate.answers": "Vastused",
+  "threadstate.answers": "Vastab",
   "threadstate.cannotAct": "ei saa tegutseda",
   "toastverbs.view": "Näita",
   "toastverbs.review": "Vaata üle",
   "toastverbs.terminal": "Terminal",
   "toastverbs.auditLog": "Auditilogi",
-  "toastverbs.refusedRecordedInTheAudit": "Keeldutud. Auditis salvestatud.",
+  "toastverbs.refusedRecordedInTheAudit": "Keeldutud. Auditisse salvestatud.",
   "toastverbs.verdictRequestedOn": "Otsust küsitud: {title}",
   "triggers.notEnabled": "pole lubatud",
   "triggers.projectDirectoryShowsWhatIs": "„Projekti kataloog“ näitab, mis seal on ja mida lubamine hõlmab.",
@@ -7564,9 +7629,9 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.triggerMatchedAndItComes":
     "Trigger „{triggerName}“ leidis vaste ja see pärineb selle projekti .tervin/ kaustast, mis on {because}. See küsis: {asked}. Tervin seda ei teinud.",
   "triggers.noOtherTriggerRunsA":
-    "Ükski teine trigger ei käivita sellel paanil selle asemel käsku, kuni vaste leidnud käsk lõpetab.",
+    "Ükski teine trigger ei käivita sellel paanil selle asemel käsku, kuni vaste leidnud käsk lõpeb.",
   "triggers.triggerMatchedAgainWhileIt":
-    "Trigger „{triggerName}“ leidis uue vaste, kui see alles ootas vaste leidnud käsu lõpetamist, seega käsku `{first}` ei sisestatud kaks korda. Vaste leidnud käsu kohta käivitatakse üks käsk, mitte üks iga selle rea kohta.",
+    "Trigger „{triggerName}“ leidis uue vaste, kui see alles ootas vaste leidnud käsu lõppemist, seega käsku `{first}` ei sisestatud kaks korda. Vaste leidnud käsu kohta käivitatakse üks käsk, mitte üks iga selle rea kohta.",
   "triggers.triggerMatchedAgainWhileThe":
     "Trigger „{triggerName}“ leidis uue vaste, kui eelmisel korral käivitatud käsk veel töötas, seega käsku `{first}` teist korda ei käivitatud.",
   "triggers.triggerMatchedAgainWithinSeconds":
@@ -7574,7 +7639,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.triggerMatchedInAPane":
     "Trigger „{triggerName}“ leidis vaste paanil, mis pole enam avatud, seega käsku `{first}` ei käivitatud.",
   "triggers.triggerMatchedAndThatPane":
-    "Trigger „{triggerName}“ leidis vaste ja seda paani hoitakse selle projekti .tervin/ triggeri jaoks, mille käsk kinni peeti, kuni vaste leidnud käsk lõpetab, seega käsku `{first}` selle asemel ei sisestatud.",
+    "Trigger „{triggerName}“ leidis vaste ja seda paani hoitakse selle projekti .tervin/ triggeri jaoks, mille käsk kinni peeti, kuni vaste leidnud käsk lõpeb, seega käsku `{first}` selle asemel ei sisestatud.",
   "triggers.triggerMatchedAndTervinIs":
     "Trigger „{triggerName}“ leidis vaste ja Tervin juba käitab midagi selle paani viibal, seega käsku `{first}` ei sisestatud.",
   "triggers.triggerMatchedAndThePane":
@@ -7582,25 +7647,25 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.triggerWaitedMinutesAndDid":
     "Trigger „{triggerName}“ ootas {round} minutit ega näinud, et vaste leidnud käsk oleks viibani jõudnud, seega käsku `{first}` ei sisestatud. Tervin tipib triggeri käsu ainult viibale.",
   "triggers.triggerCouldNotWatchFor":
-    "Trigger „{triggerName}“ ei saanud jälgida vaste leidnud käsu lõpetamist, seega käsku `{first}` ei sisestatud: {reason}",
+    "Trigger „{triggerName}“ ei saanud jälgida vaste leidnud käsu lõppemist, seega käsku `{first}` ei sisestatud: {reason}",
   "triggers.triggerMatchedInAPane2":
-    "Trigger „{triggerName}“ leidis vaste paanil, mis suleti enne vaste leidnud käsu lõpetamist, seega käsku `{first}` ei käivitatud.",
+    "Trigger „{triggerName}“ leidis vaste paanil, mis suleti enne vaste leidnud käsu lõppemist, seega käsku `{first}` ei käivitatud.",
   "triggers.triggerWaitedForTheCommand":
-    "Trigger „{triggerName}“ ootas vaste leidnud käsu lõpetamist ja selleks ajaks käitas Tervin selle paani viibal midagi muud, seega käsku `{first}` ei sisestatud.",
+    "Trigger „{triggerName}“ ootas vaste leidnud käsu lõppemist ja selleks ajaks käitas Tervin selle paani viibal midagi muud, seega käsku `{first}` ei sisestatud.",
   "triggers.triggerCouldNotBeRun":
     "Triggerit „{triggerName}“ ei õnnestunud käitada: {reason} Pole teada, kas `{first}` jõudis paanile.",
   "triggers.triggerAsksToStartA":
-    "Trigger „{triggerName}“ küsib Thread'i alustamist ega küsi leitud väljundi lisamist, seega midagi ei alustatud ja midagi sellest masinast ei lahkunud. See tegevus lisab vaste leidnud käsu väljundi ja teeb seda ainult trigger, mis seda ütleb.",
+    "Trigger „{triggerName}“ küsib Thread'i alustamist ega küsi leitud väljundi lisamist, seega midagi ei alustatud ja midagi sellest masinast ei lahkunud. See tegevus lisab vaste leidnud käsu väljundi ja teeb seda ainult sellise triggeri puhul, mis seda ütleb.",
   "triggers.triggerAsksToStartA2":
     "Trigger „{triggerName}“ küsib Thread'i alustamist koos vaste leidnud käsu väljundiga ja paan, kus see leiti, ei teatanud käsupiire: paan, mis on `ssh` sees, või mille shellil pole Tervini integratsiooni. Lisamiseks pole talletatud väljundit, seega Thread'i ei alustatud.",
   "triggers.triggerMatchedAgainWhileIt2":
-    "Trigger „{triggerName}“ leidis uue vaste, kui see juba ootas vaste leidnud käsu lõpetamist. Selle käsu kohta alustatakse üks Thread, mitte üks iga sobinud rea kohta.",
+    "Trigger „{triggerName}“ leidis uue vaste, kui see juba ootas vaste leidnud käsu lõppemist. Selle käsu kohta alustatakse üks Thread, mitte üks iga sobinud rea kohta.",
   "triggers.triggerStartedAThreadLess":
     "Trigger „{triggerName}“ alustas Thread'i vähem kui {round} sekundit tagasi, seega selle käsu jaoks uut ei alustatud. See takistab ebaõnnestuvate käskude tsüklil muutuda agendiks iga käsu kohta.",
   "triggers.triggerWaitedMinutesAndDid2":
-    "Trigger „{triggerName}“ ootas {round} minutit ega näinud vaste leidnud käsku lõpetamas, seega Thread'i ei alustatud ja midagi ei saadetud.",
+    "Trigger „{triggerName}“ ootas {round} minutit ega näinud vaste leidnud käsku lõppemas, seega Thread'i ei alustatud ja midagi ei saadetud.",
   "triggers.triggerCouldNotWatchFor2":
-    "Trigger „{triggerName}“ ei saanud jälgida vaste leidnud käsu lõpetamist, seega Thread'i ei alustatud: {reason}",
+    "Trigger „{triggerName}“ ei saanud jälgida vaste leidnud käsu lõppemist, seega Thread'i ei alustatud: {reason}",
   "triggers.triggerCouldNotReadThe":
     "Trigger „{triggerName}“ ei saanud lugeda käsu `{command}` väljundit, seega Thread'i ei alustatud: {reason}",
   "triggers.triggerStartedAThreadWith":
@@ -7628,7 +7693,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.commandsItRuns": "{n, plural, one {# käsk} other {# käsku}}, mida see käivitab",
   "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Thread'i}}, mida see alustab",
   "triggers.withheldThisProjectsTervinIs":
-    "Kinni peetud: {held}. Selle projekti .tervin/ on heaks kiidetud ja see trigger loeti teistest failidest kui heaks kiidetud, mille Tervin laadib ise mõne sekundi jooksul. Muster kontrollib nüüd väljundit, mis ei käivita midagi.",
+    "Kinni peetud: {held}. Selle projekti .tervin/ on heaks kiidetud ja see trigger loeti teistest kui heaks kiidetud failidest; heaks kiidetud failid laadib Tervin mõne sekundi jooksul ise. Muster kontrollib nüüd väljundit, mis ei käivita midagi.",
   "triggers.offUntilApproved":
     "Väljas, kuni selle projekti .tervin/ on heaks kiidetud: {held}. Muster kontrollib nüüd väljundit, mis ei käivita midagi.",
   "triggers.offUntilApprovedAgain":
@@ -7695,7 +7760,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostBoard.look": "Küsin hostilt {host}, millisel commit'il see kaust on…",
   "hostBoard.lookAgain": "Küsi uuesti",
   "hostBoard.close": "Sulge",
-  "hostBoard.review": "Vii ülevaatusele",
+  "hostBoard.review": "Vii Review'sse",
   "hostBoard.done": "Märgi valmis",
   "hostBoard.merges": "Töö on harul {branch} hostis {host}. Tervin ei too seda ega merge'i seda.",
   "hostBoard.sendBack": "Saada {key} tagasi",
@@ -7706,7 +7771,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Task'i hoitakse selles Macis, selle kausta jaoks hostis {host}. Sellel käivitatud agendile saadetakse pealkiri ja kriteeriumid.",
   "newTask.newTask": "Uus Task",
   "newTask.anAgentLaunchedOnIt":
-    "Sellel käivitatud agendile saadetakse pealkiri ja kriteeriumid. Spec'i all, mida keegi pole heaks kiitnud, ootab see ootel, kuni keegi seda teeb.",
+    "Sellel käivitatud agendile saadetakse pealkiri ja kriteeriumid. Spec'i all, mida keegi pole heaks kiitnud, jääb see backlog'i, kuni keegi seda teeb.",
   "newTask.title": "Pealkiri",
   "newTask.spec": "Spec",
   "newTask.noSpec": "Spec puudub",
@@ -7731,12 +7796,12 @@ export const LINES: LanguageFile["LINES"] = {
   "lanes.pickedByYou": "{title} teie valitud",
   "lanes.ofLanesStillWorking": "{working}/{n} rada veel töötab",
   "lanes.lanesNotAllObservedIn": "{n} rada, kõiki pole selles aknas täheldatud",
-  "lanes.noLaneIsStillWorking": "Ükski rada enam ei tööta. Valige üks ülevaatuses",
-  "board.backlog2": "Ootel",
+  "lanes.noLaneIsStillWorking": "Ükski rada enam ei tööta. Valige üks Review's",
+  "board.backlog2": "Backlog",
   "board.held": "Kinni peetud",
   "board.blocked": "Blokeeritud",
   "board.aVerdictIsPendingAnswer":
-    "Otsus on ootel. Vastake sellele ülevaatuse otsuseribal enne selle kaardi liigutamist.",
+    "Otsus on ootel. Vastake sellele Review otsuseribal enne selle kaardi liigutamist.",
   "board.portIsAlsoRecordedOn": "Port {port} on kirjas ka {key} juures",
   "board.portIsMentionedListeningIn": "Porti {port} on mainitud kuulavana Block'is {id} Task'il {key}",
   "board.theProjectMovedWhileThat":
@@ -7767,7 +7832,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.noAgentIsOnThis": "Siin pole selle Task'i kallal ühtegi agenti; klõps valib selle.",
   "board.clickToOpenItsThread": "Klõpsake, et avada selle Thread terminalis.",
   "board.aVerdictIsPendingAnswer2":
-    "Otsus on ootel. Vastake sellele ülevaatuse otsuseribal enne selle Task'i arhiveerimist.",
+    "Otsus on ootel. Vastake sellele Review otsuseribal enne selle Task'i arhiveerimist.",
   "board.resolveOpenQuestionsInThis": "Lahendage kõigepealt selle spec'i lahtised küsimused",
   "board.noReasonWasRecorded": "põhjust ei salvestatud",
   "board.noDestinationColumnIsAvailable": "Praegu pole ühtegi sihttulpa saadaval.",
@@ -7780,7 +7845,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.agentLaunchedOn": "Agent käivitatud: {agent}, {title}",
   "board.agentLaunchedOn2": "Agent käivitatud: {title}",
   "board.andItsCriteriaAreGone": "{key} ja selle kriteeriumid on kadunud. Selle Ledger'i read mitte.",
-  "debug.opensInReview": "avaneb ülevaatuses",
+  "debug.opensInReview": "avaneb Review's",
   "debug.noRoute": "marsruuti pole",
   "debug.noPathReported": "teed ei teatatud",
   "debug.numbers": "numbrid",
@@ -7815,7 +7880,7 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.route": "Marsruut",
   "debug.readingCommands": "Loen {n, plural, one {# käsku} other {# käsku}}…",
   "agentGraph.live": "Otse",
-  "graph.graph": "Graaf",
+  "graph.graph": "Graph",
   "codemap.codexReportsChangesNotReads": "Codex teatab muudatustest, mitte lugemistest",
   "codemap.thread": "Thread",
   "codemap.threads": "Thread'id",
@@ -7858,7 +7923,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.stoppedPartway": "peatus poolel teel",
   "ledger.noResultReported": "tulemust ei teatatud",
   "ledger.stoppedBeforeItRan": "peatati enne käivitumist",
-  "ledger.anEndingThisBuildCannot": "lõpp, mida see järk lugeda ei oska",
+  "ledger.anEndingThisBuildCannot": "lõpp, mida see versioon lugeda ei oska",
   "ledger.tervin": "Tervin",
   "ledger.all": "Kõik",
   "ledger.agents": "Agendid",
@@ -7890,7 +7955,7 @@ export const LINES: LanguageFile["LINES"] = {
   "gitViews.commitAndPush": "Commit ja push",
   "gitViews.compare": "Võrdle",
   "gitViews.checkpoints": "Checkpoint'id",
-  "review.review": "Ülevaatus",
+  "review.review": "Review",
   "review.commitAndPush": "Commit ja push",
   "review.compare": "Võrdle",
   "review.pullRequest": "Pull request",
@@ -7900,7 +7965,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdictBar.draftPullRequest": "Pull request'i mustand",
   "verdictBar.createPullRequest": "Loo pull request",
   "verdictBar.mergeRunsThisAndTervin": "Merge käivitab selle ja Tervin ei saa seda tagasi võtta:",
-  "verdictBar.mergePullRequest": "Merge'i pull request",
+  "verdictBar.mergePullRequest": "Tee pull request'i merge",
   "verdictBar.reading": "Loen",
   "verdictBar.hide": "Peida",
   "verdictBar.show": "Näita",
@@ -7931,7 +7996,7 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.thisCloneHasNotSeen":
     "See kloon pole haru {into} origin'is näinud, seega ei saa ta öelda, millised commit'id.",
   "branchPull.commitsMissingThere": "{n, plural, one {# commit} other {# commit'i}}, mida harul {into} pole",
-  "branchPull.olderOnesToo": "ka {n} vanemat.",
+  "branchPull.olderOnesToo": "Ka {n} vanemat.",
   "branchPull.commitsNotOnOrigin":
     "{n, plural, one {# commit} other {# commit'i}} harul {from} siin {n, plural, one {pole} other {pole}} origin'is, seega {n, plural, one {seda} other {neid}} selles pole.{push}",
   "branchPull.openingThePullRequest": "Avan pull request'i",
@@ -7975,7 +8040,7 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.endClosesThisSessionAnd":
     "„Lõpeta“ sulgeb selle seansi ja circuit-breaker lakkab siinseid agente faasis hoidmast.",
   "changes.noAgentReportedChangingThis":
-    "Ükski agent ei teatanud selle faili muutmisest. Muudatused agendi oma repo koopias või shelli käsust siia kirjet ei jäta. Tervin autorit ei arva.",
+    "Ükski agent ei teatanud selle faili muutmisest. Muudatused agendi oma repo koopias või shelli käsust siia kirjet ei jäta. Tervin autorit ei oleta.",
   "changes.authoredByInThread": "{uncommitted}. Autor {runtimeName} Thread'is {threadId}.",
   "changes.alsoChangedByInThread": "Seda muutis ka {runtimeName} Thread'is {threadId}.",
   "changes.thisIsYourProjectDirectory":
@@ -7999,14 +8064,14 @@ export const LINES: LanguageFile["LINES"] = {
   "changes.copiesOfTheRepoFrom":
     "{n, plural, one {# varasema seansi repo koopia on endiselt kettal ja Tervin seda siin ei loe.} other {# varasema seansi repo koopiat on endiselt kettal ja Tervin neid siin ei loe.}} Eemaldage üks käsuga git worktree remove.",
   "changes.changed": "· {uncommitted} muudetud",
-  "changes.moreGitWorktreeListPrints": "veel {n}; git worktree list näitab neid kõiki.",
+  "changes.moreGitWorktreeListPrints": "Veel {n}; git worktree list näitab neid kõiki.",
   "changes.showingTheOpenProjectThe":
     "Näitan projekti {project}, mis on avatud. Fookuses paan on asukohas {paneCwd}, sellest väljas. Avage see projektina, et seda üle vaadata.",
   "changes.allInYourProjectDirectory": "Kõik teie projekti kaustas, mitte repo koopias, mida agent muudab.",
   "changes.allInsideTheAgentsOwn": "Kõik agendi oma repo koopia sees.",
   "changes.commitGraph": "Commit'ide graaf",
   "changes.stashes": "Stash'id",
-  "changes.launchpad": "Käivitusplaat",
+  "changes.launchpad": "Launchpad",
   "changes.rebase": "Rebase",
   "changes.checkpoints": "Checkpoint'id",
   "comments.sentButCouldNotBe":
@@ -8023,7 +8088,7 @@ export const LINES: LanguageFile["LINES"] = {
   "comments.commentsAreKeptOnThe": "Kommentaarid hoitakse Task'il, kuni need saadetakse.{threadId}",
   "comments.theCommentsKeptOnThis": "Sellel Task'il hoitud kommentaare ei õnnestunud lugeda: {unread}",
   "comments.commentsAreHeldInThis":
-    "{typeof}Kommentaare hoitakse selles aknas, kuni lahkute ülevaatusest või vahetate projekti. Neid ei salvestata Task'ile.",
+    "{typeof}Kommentaare hoitakse selles aknas, kuni lahkute Review'st või vahetate projekti. Neid ei salvestata Task'ile.",
   "comments.commentOn": "Kommentaar: {draft}",
   "comments.writtenAgainstAnEarlierDiff":
     "Kirjutatud varasema diff'i kohta: hunk, mille juures see oli, on muutunud või kadunud. Ei saadeta, kui te seda ei lisa.",
@@ -8055,7 +8120,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commit.upstream": "Upstream",
   "commit.noneYetThePushSets": "veel pole; push määrab selleks {to}",
   "commit.whichThisDoesNotPush": "{upstream}, kuhu see ei push'i",
-  "commit.olderOnesGoToo": "ka {n} vanemat lähevad.",
+  "commit.olderOnesGoToo": "Ka {n} vanemat lähevad kaasa.",
   "commit.pushing": "Push'in",
   "commit.pushTo": "Push harule {to}",
   "commit.gitIsRunningWithYour2": "git töötab, teie enda hook'idega. Tervin peatab selle 10 minuti järel.",
@@ -8102,21 +8167,21 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.oursIsWhatWasHere": "„Meie“ on see, mis siin oli, ja „nende“ on see, mis tuli sisse.",
   "conflicts.itThenRuns": "Seejärel käivitab see: {runs}",
   "conflicts.andSoIsAnythingUncommitted": ", ja samuti kõik commit'imata asukohas {lost}.",
-  "conflicts.rebase.continue": "Jätka: rebase",
+  "conflicts.rebase.continue": "Jätka rebase'i",
   "conflicts.rebase.goesOn":
-    "Git jätkab toimingut rebase ja commit'ib siin lahendatu teatega, mille ta ette valmistas.",
+    "Git jätkab rebase'i ja commit'ib siin lahendatu teatega, mille ta ette valmistas.",
   "conflicts.rebase.wentOn": "Rebase jätkus.",
-  "conflicts.rebase.abort": "Katkesta: rebase",
+  "conflicts.rebase.abort": "Katkesta rebase",
   "conflicts.rebase.putsBack":
-    "See viib checkout'i {checkout} tagasi aega enne toimingut rebase. Iga lahendus läheb kaduma",
+    "See viib checkout'i {checkout} tagasi seisu, mis oli enne rebase'i. Iga lahendus läheb kaduma",
   "conflicts.rebase.aborted": "Rebase katkestati.",
-  "conflicts.merge.continue": "Jätka: merge",
+  "conflicts.merge.continue": "Jätka merge'i",
   "conflicts.merge.goesOn":
-    "Git jätkab toimingut merge ja commit'ib siin lahendatu teatega, mille ta ette valmistas.",
+    "Git jätkab merge'i ja commit'ib siin lahendatu teatega, mille ta ette valmistas.",
   "conflicts.merge.wentOn": "Merge jätkus.",
-  "conflicts.merge.abort": "Katkesta: merge",
+  "conflicts.merge.abort": "Katkesta merge",
   "conflicts.merge.putsBack":
-    "See viib checkout'i {checkout} tagasi aega enne toimingut merge. Iga lahendus läheb kaduma",
+    "See viib checkout'i {checkout} tagasi seisu, mis oli enne merge'i. Iga lahendus läheb kaduma",
   "conflicts.merge.aborted": "Merge katkestati.",
   "conflicts.whatYouTypedForWhich":
     "Mida tippisite failile {path}, mis on sellest ajast muutunud. Kasutamiseks kopeerige see.",
@@ -8162,7 +8227,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.anUnrecordedTime": "salvestamata aeg",
   "findings.at": "{judgedBy}, {judgedAt}",
   "findings.perItRead": "{reviewer} sõnul luges see {head}.",
-  "findings.moreFindingsWereNotDrawn": "veel {n} leidu ei joonistatud.",
+  "findings.moreFindingsWereNotDrawn": "Veel {n} leidu ei joonistatud.",
   "findings.reviewWith": "Vaata üle: {name}",
   "findings.wasNotRead": "{file} jäi lugemata: {problem}",
   "findings.sendsThisDiffFilesTo":
@@ -8171,7 +8236,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.theChangeAgainstHeadStaged":
     "Muudatus HEAD-i suhtes, stage'itud ja stage'imata koos, täpselt nii, nagu see saadetakse:",
   "findings.itIsHandedTheseArguments":
-    "Sellele antakse need argumendid, see diff standardsisendisse, ülaltoodud kaust, teie HOME ja PATH=/usr/bin:/bin:/usr/sbin:/sbin. See töötab teie nimel, saab teie faile lugeda ja omal käel võrku pääseda ning sellel pole ajapiirangut. „Peata“ lõpetab protsessi, mille Tervin käivitas, mitte selle, mille see taustal käivitab.",
+    "Sellele antakse need argumendid, see diff standardsisendisse, ülaltoodud kaust, teie HOME ja PATH=/usr/bin:/bin:/usr/sbin:/sbin. See töötab teie õigustega, saab teie faile lugeda ja omal käel võrku pääseda ning sellel pole ajapiirangut. „Peata“ lõpetab protsessi, mille Tervin käivitas, mitte selle, mille see taustal käivitab.",
   "findings.perRun": "{name}, run {id}",
   "findings.stopping": "Peatan",
   "findings.runningFor": "Töötanud {elapsed}",
@@ -8259,14 +8324,14 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.send": "Saada {check}",
   "pullRequest.readingTheLog2": "Loen logi.",
   "pullRequest.itsNameAndLinkAre": "{missing} Saadetakse selle nimi ja link.",
-  "pullRequest.moreReviewThreadsWereNot": "veel {threadsUnread} ülevaatuslõime jäi lugemata.",
+  "pullRequest.moreReviewThreadsWereNot": "Veel {threadsUnread} ülevaatuslõime jäi lugemata.",
   "pullRequest.githubReportsNoReviewThreads": "GitHub ei teata ühtegi ülevaatuslõime.",
   "pullRequest.noAuthor": "Autorit pole",
   "pullRequest.on": "{said}, {t}, {t2}",
   "pullRequest.thread.resolved": "lahendatud",
   "pullRequest.thread.unresolved": "lahendamata",
   "pullRequest.thread.outdated": "{state}, aegunud",
-  "pullRequest.moreCommentsWereNotRead": "veel {commentsUnread} kommentaari jäi lugemata.",
+  "pullRequest.moreCommentsWereNotRead": "Veel {commentsUnread} kommentaari jäi lugemata.",
   "pullRequest.sendTheThreadOn": "Saada lõim: {t}",
   "pullRequest.sendTickedToTheAgent": "Saada märgitud agendile",
   "pullRequest.composingTheDraft": "Koostan mustandit",
@@ -8285,7 +8350,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Siinne commit'imata töö pole kaetud: Proofmesh loeb commit'e, seega kontrollitakse seda, kui agent commit'ib.",
   "reach.whichChangedNeitherChangedNor":
     "{name} {relation} {onName} ({onPath}:{onLine}), mis muutus; pole muudetud ega testitud. Alus: {basis}.",
-  "reach.moreNotListed": "veel {n} pole loetletud.",
+  "reach.moreNotListed": "Veel {n} pole loetletud.",
   "reach.proofmeshFoundNoTestThat": "Proofmesh ei leidnud ühtegi testi, mis selle muudatuseni ulatub.",
   "reach.testsThatReachThisChange": "Testid, mis Proofmeshi järgi selle muudatuseni ulatuvad: {tests}.",
   "reach.theListMayMissTests": "Loendist võib teste puududa: {testsIncomplete}",
@@ -8380,7 +8445,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.itsChangeCouldNotBe": "Selle muudatust ei õnnestunud lugeda",
   "verdict.filesChanged": "{n, plural, one {# fail} other {# faili}} on alusest saadik muutunud",
   "verdict.filesOutside":
-    "{n, plural, one {# fail} other {# faili}} väljaspool selle projekti kausta, mille heakskiit samuti merge'ib",
+    "{n, plural, one {# fail väljaspool selle projekti kausta; heakskiit merge'ib ka selle} other {# faili väljaspool selle projekti kausta; heakskiit merge'ib ka need}}",
   "verdict.filesNotCommitted":
     "{n, plural, one {# fail} other {# faili}} commit'imata, mida heakskiit ei merge'i",
   "verdict.testsReportedInTheOutput2":
@@ -8396,7 +8461,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.chooseTheTaskThisVerdict": "Valige Task, mille kohta see otsus on",
   "verdict.pickALaneFirst": "Valige kõigepealt rada",
   "verdict.thePickedLanesBranchCould": "Valitud raja haru ei õnnestunud lugeda",
-  "verdict.reconcileTheIncompleteLaunchBefore": "Lepitage poolik käivitus enne „Kiida heaks ja merge'i“",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Korrastage poolik käivitus enne „Kiida heaks ja merge'i“",
   "verdict.writeANoteBeforeSend": "Kirjutage märkus enne „Saada tagasi“ või „Lükka tagasi“",
   "verdict.writeTheReasonForApproving":
     "Kirjutage märkusesse põhjus, miks kiidate heaks Unknot'ist hoolimata",
@@ -8419,7 +8484,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.anyVerdictStopsTheOther":
     "Iga otsus peatab teised rajad. „Kiida heaks“ eemaldab seejärel nende worktree'd seal, kus pole midagi commit'imata, ja jätab nende harud alles. Git'i eiratud failid kaovad koos worktree'ga.",
   "verdict.reconcileTheIncompleteLaunchBefore2":
-    "Lepitage poolik käivitus enne „Kiida heaks ja merge'i“; selle haru või worktree kirje puudub.",
+    "Korrastage poolik käivitus enne „Kiida heaks ja merge'i“; selle haru või worktree kirje puudub.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. Tagasilükkamine hoiab selle arhiveerimiseni; „Kiida heaks ja merge'i“ kustutab selle ja selle haru pärast merge'i õnnestumist.",
   "verdict.worktreeAt": "Worktree: {worktree}.",
@@ -8433,7 +8498,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Viimasel värskendamisel ei täheldatud selles aknas ühtegi Thread'i, kellele prompt'i anda. „Saada tagasi“ kontrollib uuesti ja lisab märkuse tulpa „Valmis agendile“, kui ükski ei tööta.",
   "verdict.threadLivenessCoversThisWindow":
     "Thread'i elusoleku teave katab ainult seda akent; siin ei täheldata Thread'i deemoni all, mida see aken pole kunagi käivitanud.",
-  "verdict.squashIntoAsReviewLast": "Squash harusse {landsOn}, nagu ülevaatus seda viimati luges",
+  "verdict.squashIntoAsReviewLast": "Squash harusse {landsOn}, nagu Review seda viimati luges",
   "verdict.squashIntoTheProjectsBranch":
     "Squash projekti harusse, mis nimetatakse siin, kui Task'i muudatus on loetud",
   "verdict.perProjectSquashMergeOr":
@@ -8443,7 +8508,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.theLanesConvergedEveryOne": "Rajad koondusid: iga käivitunud rada commit'is sama sisu",
   "verdict.taskAwaitingVerdict": "Task ootab otsust",
   "verdict.chooseATask": "Valige Task",
-  "verdict.tasksInReview": "Ülevaatusel Task'id",
+  "verdict.tasksInReview": "Review's olevad Task'id",
   "verdict.noGateWasRecordedFor": "Selle Task'i jaoks pole gate'i salvestatud",
   "verdict.sendBack": "Saada tagasi",
   "verdict.reject": "Lükka tagasi",
@@ -8470,7 +8535,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.sidecarTervinStarted": "{name} (Tervini käivitatud kaasprogramm)",
   "runs.extensionsProgram": "{id} (laienduse programm)",
   "runs.notKnown": "teadmata",
-  "runs.anActorThisBuildCannot": "toimija, keda see järk lugeda ei oska",
+  "runs.anActorThisBuildCannot": "toimija, keda see versioon lugeda ei oska",
   "runs.notObserved": "täheldamata",
   "runs.rowsCheckedEverySealAgreed": "Kontrolliti {checked} rida; iga pitser klappis.",
   "runs.firstBrokenSealRowRun":
@@ -8588,7 +8653,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.commandColours": "Käsu värvid",
   "appearance.colourTheCommandAsYou": "Värvi käsku tippimise ajal",
   "appearance.inZshAndBashUnless":
-    "zsh-is ja bash-is, kui teie shell rida juba ei värvi. zsh-is saab programm, mida pole olemas, punktiirjoonega allajoonimise; kus Tervin ei oska öelda, ei joonistata midagi. Shellile ei saadeta midagi.",
+    "zsh-is ja bash-is, kui teie shell rida juba ei värvi. zsh-is tõmmatakse programmi alla, mida pole olemas, punktiirjoon; kus Tervin ei oska öelda, ei joonistata midagi. Shellile ei saadeta midagi.",
   "appearance.onForInterfaceText": "Sees liidese tekstil",
   "appearance.off": "Väljas",
   "appearance.onInTheTerminalGrid": "Sees terminali ruudustikus",
@@ -8642,10 +8707,10 @@ export const LINES: LanguageFile["LINES"] = {
   "checks.saveChecks": "Salvesta kontrollid",
   "fromotherterminals.on": "{name}, klahvid {keys}",
   "hostdisconnect.wait": "Oota",
-  "hostdisconnect.pauseTheRun": "Peata run",
+  "hostdisconnect.pauseTheRun": "Pane run pausile",
   "hostdisconnect.whileNoOneIsAttached": "Kui run'i küljes hostis {alias} pole kedagi ühendatud",
   "hostdisconnect.stopsTheAgentWithSigstop":
-    "Peatab agendi SIGSTOP-iga, kui viimane klient lahutab, ja laseb sel ühendamisel jätkata; pooleli päring võib kaduma minna. Suletud kaas loeb alles siis, kui host seda märkab: võib-olla tundide pärast.",
+    "Peatab agendi SIGSTOP-iga, kui viimane klient lahutab, ja laseb sel ühendamisel jätkata; pooleliolev päring võib kaduma minna. Suletud kaas loeb alles siis, kui host seda märkab: võib-olla tundide pärast.",
   "hostdisconnect.tervinSetsNothingThereWhere":
     "Tervin ei määra seal midagi: kus agendi CLI küsib, ootab tema küsimus oma paanil, kuni uuesti ühendate. Agendi enda seaded hostis, mida Tervin ei loe, võivad lubada tal küsimata tegutseda.",
   "hostdisconnect.aStandingDenyOnlyPolicy":
@@ -8656,7 +8721,7 @@ export const LINES: LanguageFile["LINES"] = {
   "isolation.savingTheImagesIdIs": "Salvestan: tõmmise id loetakse docker'ist.",
   "isolation.checkingShortContainersStartAnd":
     "Kontrollin: lühiajalised konteinerid käivituvad ja eemaldatakse 75 sekundi jooksul.",
-  "isolation.noTerminalPaneIsOpen": "Ühtegi terminalipaani pole avatud, kuhu järgurida tippida.",
+  "isolation.noTerminalPaneIsOpen": "Ühtegi terminalipaani pole avatud, kuhu ehitusrida tippida.",
   "isolation.theFocusedPaneIsOn": "Fookuses paan on teises masinas ja selle projekti faili seal pole.",
   "isolation.thisProjectsPathHoldsA":
     "Selle projekti tee sisaldab jutumärki või kurakaldkriipsu, mida eri shellid jutumärgistavad erinevalt, seega rida ei tipita.",
@@ -8679,7 +8744,7 @@ export const LINES: LanguageFile["LINES"] = {
   "isolation.selectAProfileToCheck": "Valige profiil, et kontrollida selle agenti tõmmises.",
   "isolation.check": "Kontrolli",
   "isolation.saveRecordsYourConsentTo":
-    "„Salvesta“ märgib üles teie nõusoleku täpselt allolevale tekstile, SHA-256 {digest}, ja kinnitab tõmmise {tag}.",
+    "„Salvesta“ märgib üles teie nõusoleku täpselt allolevale tekstile, SHA-256 {digest}, ja fikseerib tõmmise {tag}.",
   "isolation.thisProjectsOwnFileSha":
     "Selle projekti enda fail, SHA-256 {digest}. Lugege see läbi, ehitage ja siis kasutage. „Ehita tõmmis“ tipib docker'i rea teie terminali ega vajuta Return'i.",
   "isolation.buildImage": "Ehita tõmmis",
@@ -8706,7 +8771,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.readingTheSetting": "Loen seadet…",
   "keyboard.notSet": "Määramata",
   "keyboard.isStoredAndThisBuild":
-    "{accelerator} on talletatud ja see järk ei oska seda lugeda. Tühjendage see või salvestage teine klahvikombinatsioon.",
+    "{accelerator} on talletatud ja see versioon ei oska seda lugeda. Tühjendage see või salvestage teine klahvikombinatsioon.",
   "keyboard.registeredWithTheSystem": "süsteemis registreeritud",
   "keyboard.notRegistered": "registreerimata",
   "keyboard.cancel": "Tühista",
@@ -8720,7 +8785,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{keys} on juba {rivals}. Kaks sidumist samadel klahvidel samas ulatuses lahendatakse loendi järjekorra järgi, mida te ei näe, seega midagi ei talletatud. Salvestage teised klahvid või siduge enne see tegevus ümber.",
   "keyboard.fallsThroughToTheProgram": "Läheb edasi programmile, kui tal pole midagi teha.",
   "keyboard.isNotAnActionThis":
-    "{action} pole tegevus, mida see järk välja saadab, seega need klahvid ei tee midagi. Rea eemaldamine muudab ainult seda, mis on talletatud.",
+    "{action} pole tegevus, mida see versioon välja saadab, seega need klahvid ei tee midagi. Rea eemaldamine muudab ainult seda, mis on talletatud.",
   "keyboard.remove": "Eemalda",
   "keyboard.takesAnArgument": "Võtab argumendi",
   "keyboard.stockActions": "Vaiketegevused",
@@ -8752,10 +8817,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Klahv tipib soovituse ainult siis, kui see on joonistatud; muul juhul jõuab see shellini nagu alati. Klahvid, mis võtavad ühe sõna ja peatavad soovituse, on allpool jaotises „Terminali paanil“.",
   "keyboard.askYourShellWhenHistory": "Küsi oma shellilt, kui ajaloos pole midagi",
   "keyboard.atAPauseTervinAsks":
-    "Pausi ajal küsib Tervin selles kaustas käivitatud shellilt, mis sõna lõpetab, ilma võrguta. Teie lõpetusskriptid käivituvad ilma klahvivajutuseta ja saavad seal programme käivitada. Mitte kunagi teise masina jaoks.",
+    "Pausi ajal küsib Tervin selles kaustas käivitatud shellilt, millega sõna lõpetada, ilma võrguta. Teie lõpetusskriptid käivituvad ilma klahvivajutuseta ja saavad seal programme käivitada. Mitte kunagi teise masina jaoks.",
   "keyboard.needsTheSuggestionsAboveTo": "Vajab, et ülaltoodud soovitused oleksid sisse lülitatud.",
-  "keyboard.notBound": "sidumata",
-  "keyboard.noDefault": "vaikeväärtus puudub",
+  "keyboard.notBound": "Sidumata",
+  "keyboard.noDefault": "Vaikeväärtus puudub",
   "keyboard.default": "Vaikimisi {keys}",
   "keyboard.pressTheChordForEscape": "Vajutage tegevuse {label} klahvikombinatsiooni. Escape tühistab.",
   "keyboard.isTwoActionsOnOne":
@@ -8774,7 +8839,7 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.absent": "Puudub",
   "macos.tervinCouldNotReadWhat":
     "Tervin ei saanud lugeda, milline on tema macOS-i integratsioon, seega siin ei loetleta midagi. See ei ütle midagi selle kohta, millised osad töötavad. {unread}",
-  "macos.readingWhatThisBuildDoes": "Loen, mida see järk macOS-is teeb…",
+  "macos.readingWhatThisBuildDoes": "Loen, mida see versioon macOS-is teeb…",
   "macos.openAppearance": "Ava „Välimus“",
   "macos.requireAFingerprint": "Nõua sõrmejälge",
   "macos.thisMacReportsItCannot": "see Mac teatab, et ei saa sõrmejälge küsida",
@@ -8850,14 +8915,14 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.newRole": "Uus roll",
   "roles.aLaunchRecordsTheRole":
     "Käivitamine salvestab Task'ile valitud rolli ja iga roll on selle projekti oma.",
-  "roles.noTile": "paan puudub",
+  "roles.noTile": "märk puudub",
   "roles.edit": "Muuda",
   "roles.delete": "Kustuta",
   "roles.delete2": "Kustuta {name}",
   "roles.cancel": "Tühista",
   "roles.readingThisProjectsRoles": "Loen selle projekti rolle…",
   "roles.keptInTheBoardsDatabase":
-    "Hoitakse Board'i andmebaasis, projekti kaupa. Roll, mis kirjutati enne, kui Tervin need projektiga sidus, pakutakse kõikjal, kuni see salvestatakse ühest projektist.",
+    "Hoitakse Board'i andmebaasis, projekti kaupa. Rolli, mis kirjutati enne, kui Tervin need projektiga sidus, pakutakse kõikjal, kuni see salvestatakse ühest projektist.",
   "roles.thisRole": "see roll",
   "roles.editing": "Muudan: {form}",
   "roles.name": "Nimi",
@@ -8880,7 +8945,7 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.handoffRulesOnePerLine": "Üleandmisreeglid · üks real",
   "roles.rulesNotUnderstood": "{n, plural, one {# reeglit} other {# reeglit}} ei mõistetud: {list}",
   "roles.keptAndNotEnforcedThe":
-    "Hoitakse alles ja ei jõustata: käivituse eelvaade loeb neid, et öelda, millise mustri järgi käivitus töötab, ja miski selles järgus ei paku ega käivita üleandmist.",
+    "Hoitakse alles ja ei jõustata: käivituse eelvaade loeb neid, et öelda, millise mustri järgi käivitus töötab, ja miski selles versioonis ei paku ega käivita üleandmist.",
   "roles.subagentPolicy": "Alamagendi reeglid",
   "roles.none": "puudub",
   "roles.saveRole": "Salvesta roll",
@@ -8898,12 +8963,12 @@ export const LINES: LanguageFile["LINES"] = {
   "rules.writesWithoutAsking": "kirjutab küsimata",
   "rules.forget": "Unusta",
   "rules.noOtherHostMayAsk": "Ükski teine host ei tohi küsida. Keeldutud taotlus pakub valikut",
-  "rules.letThatHostAsk": "Lase sellel hostil küsida",
+  "rules.letThatHostAsk": "Luba sellel hostil küsida",
   "rules.whichAddsOneHere": ", mis lisab siia ühe.",
   "rules.tervinCouldNotReadIts":
     "Tervin ei saanud oma reegleid lugeda, seega ühtegi ei loetleta. See ei ütle midagi selle kohta, millised reeglid kehtivad: mootoril on oma koopia. {rules}",
   "rules.tervinCouldNotSaveThese":
-    "Tervin ei saanud neid auditilogisse salvestada ja see loend kaob, kui Tervin sulgub. Inimese antud heakskiit jäi kehtima; luba, mille järgi Tervin oleks ise tegutsenud, keelduti hoopis. {set}",
+    "Tervin ei saanud neid auditilogisse salvestada ja see loend kaob, kui Tervin sulgub. Inimese antud heakskiit jäi kehtima; loast, mille järgi Tervin oleks ise tegutsenud, keelduti hoopis. {set}",
   "rules.tervinCouldNotReadThe":
     "Tervin ei saanud auditilogi lugeda, seega siin sellest midagi ei näidata. Kirjed kirjutab reeglite mootor ja ebaõnnestunud lugemisega need kaduma ei lähe. {audit}",
   "rules.readingTheAuditLog": "Loen auditilogi…",
@@ -8914,7 +8979,7 @@ export const LINES: LanguageFile["LINES"] = {
   "sidecars.logOf": "Kaasprogrammi {name} logi",
   "skills.noSkillFoundTervinLooked":
     "Oskust ei leitud. Tervin otsis allolevatest kaustadest, mida iga host dokumentatsiooni järgi loeb.",
-  "stack.partial": "osaline",
+  "stack.partial": "Osaline",
   "terminal.theHookIsBeingWritten": "hook'i kirjutatakse",
   "terminal.notInstalled": "pole installitud",
   "terminal.tervinWritesThisFileNothing":
@@ -8973,7 +9038,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminal.theWalkIsRunning": "läbikäimine töötab",
   "terminalimage.chooseAPicture": "Valige pilt",
   "terminalimage.removeTheCopy": "Eemalda koopia",
-  "terminallook.extraLight200": "Eriti hele · 200",
+  "terminallook.extraLight200": "Eriti peen · 200",
   "terminallook.extraBold800": "Eriti paks · 800",
   "terminallook.boldText": "paks tekst",
   "terminallook.letterSpacingScreenPx": "Tähevahe · {letterSpacing} ekraanipikslit",
@@ -9024,7 +9089,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Iga muudatus keelatakse, seega agent saab lugeda ja pakkuda. Teilt küsitakse enne, kui ta midagi alla laadib.",
   "settings.checkedWhereTheAgentAsks":
     "Kontrollitakse seal, kus agent küsib enne tegutsemist Tervinilt: väljaspool neid jäävast kutsest keeldutakse enne Tervin Rules'i lugemist. Mida agent küsimata teeb, seda ei kontrollita, ja see erineb agenditi: käivituse eelvaade ütleb, kuidas selle agent neist kinni peab. Kui mõni liik on välja lülitatud, keeldutakse ka kutsest, mida Tervin ühtegi neist liigitada ei oska, nende seas Claude Code'i TodoWrite ja ExitPlanMode.",
-  "settings.backlog": "Ootel",
+  "settings.backlog": "Backlog",
   "settings.ready": "Valmis",
   "settings.readyForAgent": "Valmis agendile",
   "settings.inProgress": "Töös",
@@ -9046,7 +9111,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Hoitakse nii, nagu te selle kirjutasite, ja miski seda ei loe. Kas selle rolli Thread tohib alamagendi käivitada, otsustab jaotise „Tööriistad“ all olev alamagendi lüliti seal, kus agent küsib kõigepealt Tervinilt.",
   "settings.aRoleNeedsAName": "Roll vajab nime. Seda pakub käivituse valija.",
   "settings.pickATileARole":
-    "Valige märk. Nii salvestab see järk rolli, mis kirjutati enne, kui ta kuju hoidis, ja „Kohandatud“ on valik rollile, mida ülejäänud neli ei kirjelda.",
+    "Valige märk. Nii salvestab see versioon rolli, mis kirjutati enne, kui ta kuju hoidis, ja „Kohandatud“ on valik rollile, mida ülejäänud neli ei kirjelda.",
   "settings.isNotAnEnvironmentVariable": "`{text}` pole keskkonnamuutuja. Iga rida on NAME=value.",
   "settings.in": "kaustas {cwd}",
   "settings.worktree": "Worktree",
@@ -9113,7 +9178,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.noTasksYet": "ülesandeid veel pole",
   "specFiles.n1LineShownRaw": "1 rida näidatud toorena",
   "specFiles.linesShownRaw": "{unparsedLines} rida näidatud toorena",
-  "specFiles.traceability": "jälgitavus",
+  "specFiles.traceability": "Jälgitavus",
   "specFiles.questions": "küsimused",
   "specFiles.addsEachAnswerUnderClarifications":
     "Lisab iga vastuse faili spec.md jaotise „Clarifications“ alla ega muuda selles midagi muud.",
@@ -9125,7 +9190,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.linesNotImported":
     "{n, plural, one {# rida jäi importimata: see algab nagu ülesanne ja seda} other {# rida jäi importimata: need algavad nagu ülesanne ja neid}} ei õnnestunud lugeda.",
   "specFiles.filesATaskForEach":
-    "Lisab Task'i iga rea kohta, mille jaoks Board'il veel pole. Märgitud rida ei lisa midagi ja midagi ei käivitata.",
+    "Lisab Task'i iga rea kohta, mille jaoks Board'il veel Task'i pole. Märgitud rida ei lisa midagi ja midagi ei käivitata.",
   "specFiles.importTasksMd": "Impordi tasks.md",
   "specFiles.writesXOnTheLines":
     "Kirjutab [x] faili tasks.md ridadele, mille Task'id on Board'il tehtud, ega muuda selles midagi muud.",
@@ -9139,14 +9204,14 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.openQuestions2": "lahtised küsimused",
   "specFiles.shownRaw": "näidatud toorena",
   "specFiles.tervinCouldNotSayWhich":
-    "Tervin ei saanud öelda, millisesse Spec'i ossa need read kuuluvad, seega näitab ta neid kirjutatud kujul, mitte ei jäta välja.",
+    "Tervin ei osanud öelda, millisesse Spec'i ossa need read kuuluvad, seega näitab ta neid kirjutatud kujul, mitte ei jäta välja.",
   "specFiles.theFileAsItStands": "fail sellisena, nagu see siin on",
   "specFiles.nothingHasBeenChangedSo": "Midagi pole muudetud, seega on ülalolev juba failis.",
   "specFiles.writes": "Kirjutab {path}",
   "specFiles.saveToTheFile": "Salvesta faili",
   "specFiles.saving": "Salvestan",
   "specFiles.approvesTheTextAboveBy":
-    "Kiidab ülaloleva teksti selle räsi järgi heaks ja edendab kõik selle all juba lisatud Task'id",
+    "Kiidab ülaloleva teksti selle räsi järgi heaks ja märgib kõik selle all juba lisatud Task'id agendile valmiks",
   "specFiles.approving": "Kiidan heaks",
   "specFiles.approveThisSpec": "Kiida see Spec heaks",
   "specFiles.readsTheFileAgainAnd":
@@ -9168,7 +9233,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.approveTaskList": "Kiida ülesannete loend heaks",
   "specFiles.theCardsThemselvesAreOn": "Kaardid ise on Board'il.",
   "specFiles.noTasksAreFiledUnder":
-    "Selle Spec'i all pole ühtegi Task'i. Alloleva plaani heakskiitmine lisab need: heaks kiidetud Spec'i all agendile valmis, heaks kiitmata Spec'i all ootel.",
+    "Selle Spec'i all pole ühtegi Task'i. Alloleva plaani heakskiitmine lisab need: heaks kiidetud Spec'i all agendile valmis, heaks kiitmata Spec'i all backlog'i.",
   "specFiles.noTasksAreFiledUnder2":
     "Selle Spec'i all pole ühtegi Task'i. Need lisab pakutud plaani heakskiitmine ja ükski ekraanil olev Thread pole plaani pakkunud.",
   "specFiles.decidedOn": "otsustatud: {slug}",
@@ -9180,12 +9245,13 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.resolutionFor": "Lahendus küsimusele: {text}",
   "specFiles.howThisWasSettled": "Kuidas see lahendati",
   "specFiles.aResolutionCannotBeBlank":
-    "Lahendus ei saa olla tühi. Jätke küsimus pigem lahtiseks, kui vastake sellele tühjusega.",
+    "Lahendus ei saa olla tühi. Pigem jätke küsimus lahtiseks, selle asemel et vastata sellele tühjusega.",
   "specFiles.somethingElseOnThisSpec": "Sellel Spec'il töötab veel midagi muud.",
   "specFiles.recordsTheAnswerInThe": "Salvestab vastuse Board'ile. Faili kirjutab ainult „Salvesta“.",
   "specFiles.resolve": "Lahenda",
   "specs.theRolesToolsRefusedIt": "rolli {role} tööriistad keeldusid sellest",
   "specs.tervinRulesStoppedIt": "Tervin Rules peatas selle",
+  "specs.refusalNotConfirmed": "Tervin andis keeldumise edasi; miski ei kinnita, et see midagi peatas",
   "specs.aStandingTervinRuleStopped": "püsiv Tervini reegel peatas selle, kelleltki küsimata",
   "specs.theRuntimeStoppedItTervin": "runtime peatas selle; Tervin ainult täheldas",
   "specs.whoStoppedItWasNot": "kes selle peatas, ei salvestatud",
@@ -9217,6 +9283,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.specs2": "Spec'id",
   "specs.noRequirementInThisFile":
     "Ühelgi nõudel selles failis pole id-d. Kirjutage `R1:` nõude ette ja `(for: R1)` kriteeriumile, mis seda tõendab.",
+  "specs.noTestNamed":
+    "Ükski siinne kriteerium ei nimeta testi. Kirjutage ühele neist `(test: <filePath>::<name>)` ja Warden saab selle kohta vastata.",
   "specs.noCriterion": "kriteerium puudub",
   "specs.task": "Task {taskKeys}",
   "specs.noTask": "Task puudub",
@@ -9232,7 +9300,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.approvedTasksUnderThisSpec":
     "Heaks kiidetud. {promoted} selle Spec'i Task'i on nüüd agendile valmis.",
   "specs.readyForAnAgent": "agendile valmis",
-  "specs.inBacklogUntilThisSpec": "ootel, kuni see Spec heaks kiidetakse",
+  "specs.inBacklogUntilThisSpec": "backlog'is, kuni see Spec heaks kiidetakse",
   "specs.thisPlanWasAlreadyFiled":
     "See plaan oli juba lisatud. Selle Task'id on Board'il. Neil ridadel valitud rolle ei rakendatud; muutke rolle Board'il.",
   "specs.thisPlanWasAlreadyFiled2": "See plaan oli juba lisatud. Selle Task'id on Board'il.",
@@ -9249,8 +9317,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.questionResolved": "Küsimus lahendatud.",
   "specs.noReasonWasGiven": "põhjust ei antud",
   "specs.theSpecCouldNotBe": "{did} Spec'i ei õnnestunud uuesti lugeda: {why}",
-  "specs.nothingIsOpen": "{did} Miski pole avatud.",
-  "specs.stillOpen": "{did} {open} endiselt lahtised.",
+  "specs.nothingIsOpen": "{did} Midagi pole lahtist.",
+  "specs.stillOpen": "{did} Endiselt lahti: {open}.",
   "specs.decidedHereAt": "Siin otsustatud kell {at}: {answer}",
   "specs.recordedByOrbitAs": "orbit salvestas nimega {foreignId}",
   "specs.on": "Task'il {taskKey}",
@@ -9271,7 +9339,7 @@ export const LINES: LanguageFile["LINES"] = {
   "dock.startsOne": "alustab ühe.",
   "readouts.theModelThisSessionReports": "Mudel, mida see seanss enda kasutatavaks teatab: {model}",
   "readouts.reportedByThisSession": "Selle seansi teatatud:\n{breakdown}",
-  "readouts.tokens": "{tokens} tokenit",
+  "readouts.tokens": "{tokens} token'it",
   "readouts.backgroundTasks": "{n} taustaülesannet",
   "readouts.notInstalled": "{name} pole installitud",
   "readouts.versionUnknown": "{name} versioon teadmata",
@@ -9303,15 +9371,15 @@ export const LINES: LanguageFile["LINES"] = {
     "Selle projekti käivitatud Thread'e ei õnnestunud lugeda, seega see tühi loend ei näita nende arvu.",
   "threadsColumn.noAgentThreadsYet": "Agendi Thread'e veel pole.",
   "threadsColumn.noThreadMatches": "Ükski Thread ei vasta otsingule {noMatchQuery}.",
-  "threadsColumn.providerGated": "teenusepakkuja gate'itud",
-  "panefacts.projectDirectory": "Projekti kataloog",
+  "threadsColumn.providerGated": "teenusepakkuja gate'iga",
+  "panefacts.projectDirectory": "Projekti kaust",
   "panefacts.theModeThisSessionReports": "Režiim, mille see seanss teatab.",
   "panefacts.detachedHead": "Lahtine HEAD.",
   "panefacts.noBranch": "haru pole",
   "panefacts.onBranch": "Harul {branch}.",
   "panefacts.aheadOfTheUpstream": "{ahead} upstream'ist ees.",
   "panefacts.behindIt": "{behind} sellest maas.",
-  "panefacts.aIsInProgress": "{operationInProgress} on pooleli.",
+  "panefacts.aIsInProgress": "Pooleli on {operationInProgress}.",
   "panefacts.noDirectory": "Kausta pole",
   "panefacts.theProjectRoot": "{where}\nProjekti juurkataloog.",
   "panefacts.outsideTheProjectRoot": "{where}\nVäljaspool projekti juurkataloogi {root}.",
@@ -9323,9 +9391,9 @@ export const LINES: LanguageFile["LINES"] = {
   "terminal.hideTheDock": "Peida dokk",
   "terminal.showTheDock": "Näita dokki",
   "threads.tokensReportedPerTurnPlotted":
-    "Vooru kohta teatatud tokenid, joonistatuna iga teate saabumise aja suhtes. Runtime teatab kord voorus, seega need on kõik olemasolevad näidud, mitte valim.",
+    "Vooru kohta teatatud token'id, joonistatuna iga teate saabumise aja suhtes. Runtime teatab kord voorus, seega need on kõik olemasolevad näidud, mitte valim.",
   "threads.tokensReportedPerTurnOne":
-    "Vooru kohta teatatud tokenid, üks punkt näidu kohta. Nende saabumisaegu ei õnnestunud lugeda, seega vahed on näidud, mitte kell.",
+    "Vooru kohta teatatud token'id, üks punkt näidu kohta. Nende saabumisaegu ei õnnestunud lugeda, seega vahed on näidud, mitte kell.",
   "threads.observed": "{label} · täheldatud",
   "threads.newThreadInTheCommand": "„Uus Thread“ käsupaletis",
   "threads.startsOne": "alustab ühe.",
@@ -9334,7 +9402,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.clearsTheComposersSelectionSo":
     "Tühistab sõnumivälja valiku, nii et järgmine prompt alustab Thread'i.",
   "usage.usage": "Kasutus",
-  "usage.noAgentInThisWindow": "Ükski agent selles aknas pole teatanud tokeneid ega kulu",
+  "usage.noAgentInThisWindow": "Ükski agent selles aknas pole teatanud token'eid ega kulu",
   "usage.newThreadInTheCommand": "„Uus Thread“ käsupaletis",
   "usage.startsAThread": "alustab Thread'i.",
   "usage.aRuntimeReportsUsageWhen": "Runtime teatab kasutuse vooru lõppedes ja mõni ei tee seda kunagi.",
@@ -9377,7 +9445,7 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.pill.Not tested": "Testimata",
   "providers.pill.Connected": "Ühendatud",
   "providers.pill.Signed in": "Sisse logitud",
-  "providers.pill.Not reached": "Ei jõutud",
+  "providers.pill.Not reached": "Ühendust ei saadud",
   "providers.pill.No key": "Võtit pole",
   "providers.pill.Partial": "Osaline",
   "providers.pill.Nothing answering": "Miski ei vasta",
@@ -9401,7 +9469,7 @@ export const LINES: LanguageFile["LINES"] = {
   "files.readingTervin": "Loen .tervin/…",
   "notebook.prose": "Proosa · markdown",
   "blocks.progress.error": "viga",
-  "blocks.progress.paused": "peatatud",
+  "blocks.progress.paused": "pausil",
   "blocks.progress.working": "töötab",
   "palette.hint.split": "poolitus",
   "palette.hint.current": "praegune",
@@ -9435,7 +9503,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.fromEnvironment": "keskkonnast",
   "agents.addedNote": "Lisatud. {note}",
   "keyboard.removeAllStored":
-    "Kas eemaldada kõik {n} talletatud {n, plural, one {muudatus} other {muudatust}} ja naasta Tervini vaikeväärtuste juurde? Miski ei pane neid kõiki korraga tagasi; „Change history“ jaotises „Advanced“ paneb tagasi ühekaupa.",
+    "Kas eemaldada kõik {n} talletatud {n, plural, one {muudatus} other {muudatust}} ja naasta Tervini vaikeväärtuste juurde? Miski ei pane neid kõiki korraga tagasi; „Muudatuste ajalugu“ jaotises „Täpsemad“ paneb tagasi ühekaupa.",
   "keyboard.nStored": "{n, plural, one {# talletatud muudatus} other {# talletatud muudatust}}.",
   "issuesSheet.filed1": "Registreeritud 1 issue",
   "pullRequest.state.open": "avatud",

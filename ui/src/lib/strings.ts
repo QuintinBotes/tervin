@@ -5966,7 +5966,7 @@ export const STRINGS = {
   // components/CodeEditor.tsx
 
   // components/CommandHistory.tsx
-  "commandHistory.moreLines": "{n, plural, one {… # more line} other {… # more lines}}",
+  "commandHistory.moreLines": "… {n, plural, one {# more line} other {# more lines}}",
   "commandHistory.thereIsNoPaneTo": "There is no pane to send a command to.",
   "commandHistory.theFocusedPaneHasNo":
     "The focused pane has no shell this window can reach, so nothing was typed.",

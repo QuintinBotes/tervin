@@ -5546,7 +5546,7 @@ export const LINES: LanguageFile["LINES"] = {
     "El programa informa de actividad y no indicó ninguna cantidad, así que no se puede mostrar ningún porcentaje",
   "codeBlock.thisFenceIsNotClosed":
     "Este bloque delimitado no se cierra en el archivo, así que todo lo que viene después se muestra como código.",
-  "commandHistory.moreLines": "{n, plural, one {… # línea más} other {… # líneas más}}",
+  "commandHistory.moreLines": "… {n, plural, one {# línea más} other {# líneas más}}",
   "commandHistory.thereIsNoPaneTo": "No hay ningún panel al que enviar un comando.",
   "commandHistory.theFocusedPaneHasNo":
     "El panel enfocado no tiene ninguna shell a la que esta ventana pueda llegar, así que no se escribió nada.",
