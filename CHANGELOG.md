@@ -18,6 +18,11 @@ marked superseded. Each entry below says what a person who used one of them does
   to where it was when you put it away (#150).
 - A Spec with two notes of one kind draws both.
 
+### A local model's reasoning is no longer dropped
+
+- A model that thinks before it answers sends that apart from the answer, and Tervin threw it away without a word while saying the
+  endpoint had none. A Thread on Ollama now shows it under Show reasoning. It is never sent back to the model.
+
 ### What each agent host has, said for each host
 
 - Settings, Agent tools has a row for Orbit whether or not a host lists it. A host that leaves it out of its list says so, and a host

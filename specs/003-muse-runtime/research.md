@@ -610,3 +610,15 @@ Muse Code 1.5.5, `muse-spark-1.3`, profile `:ask-me`, empty temporary workspaces
 - Muse's own policy refuses a command that holds `&`, after both of its stages were allowed.
 - **Trust.** `the_real_host_loads_a_projects_rules_only_where_they_were_agreed_to`: a code word in `AGENTS.md`
   was unknown to the model without `--trust-workspace` and known with it. Hooks and MCP servers were not tried.
+
+## R14. `muse acp` with a real model, 2026-12-31
+
+Muse Code 1.5.5 (`1.5.5-R11585.1`), model `muse-spark-1.3`, an empty temporary Git repository, driven by a script
+that speaks ACP version 1 and refuses whatever it is asked.
+
+- **Modes.** `session/new` offers `allowAll`, `promptUnmatched`, `onRequest` (the one it starts in) and `denyUnmatched`.
+- **It never asked.** Told to run `touch made-by-muse.txt` in `promptUnmatched` and in `onRequest`, it ran the command
+  and sent no `session/request_permission`; the file was there. Told to fetch a page with `curl` in `promptUnmatched`,
+  the command failed and it sent none either. Three turns of three.
+- So over ACP Tervin would see a Muse command and could not stop it, while the adapter Tervin has gates the same
+  commands (R12). `muse-acp` is not added (T044). Not tried: `denyUnmatched`, and a permission rule of the person's own.

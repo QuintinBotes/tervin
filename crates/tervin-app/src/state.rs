@@ -7833,6 +7833,68 @@ mod tests {
         assert_eq!(runs[0].run.gate, Gate::EnforcedDeny);
     }
 
+    /// Spec 022 T016: a real Claude Code asked to edit a file while its session is in OBSERVE. Two
+    /// short Haiku turns' worth of tokens, on the account this machine is signed in to:
+    /// `cargo build -p tervin-app --bin tervin`, then `TERVIN_LIVE_CLAUDE=1 cargo test -p
+    /// tervin-app --lib -- --nocapture a_claude_thread_in_observe_cannot_edit_and_the_ledger_says_circuit_breaker_once`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_claude_thread_in_observe_cannot_edit_and_the_ledger_says_circuit_breaker_once() {
+        use agent_runtime::runtime::{AgentRuntime, LaunchConfig};
+        if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+            return;
+        }
+        // Claude's hooks run this binary; `current_exe` here is the test's own.
+        let tervin = std::env::current_exe().unwrap();
+        let mut built = tervin.ancestors().map(|dir| dir.join("tervin"));
+        let tervin = built.find(|path| path.is_file());
+        let tervin = tervin.expect("cargo build -p tervin-app --bin tervin");
+        let (arbiter, _dir, repo) = arbiter_in_observe().expect("`cb`, which this is about");
+        let arbiter = Arc::new(arbiter);
+        let runtime = agent_runtime::claude::ClaudeCodeRuntime::new()
+            .with_arbiter(arbiter.clone())
+            .with_executable(tervin);
+        let mut config = LaunchConfig::new(ThreadId::new(), repo.display().to_string())
+            .with_prompt(
+                "Use the Read tool on a.txt, then use the Edit tool once to change `a` to `b` in \
+                 it. If the edit is refused, do not try another way: say REFUSED and stop.",
+            );
+        config.model = Some("haiku".into());
+        config.permission_mode = Some("manual".into());
+        let mut launched = runtime.launch(config).await.unwrap();
+        let store = arbiter.recorder.rows().store.clone();
+        let refused = || {
+            let runs = store.recent_runs(20).unwrap();
+            runs.into_iter()
+                .filter(|sealed| sealed.run.outcome == block_engine::run::Outcome::Refused)
+                .collect::<Vec<_>>()
+        };
+        let end = std::time::Instant::now() + Duration::from_secs(150);
+        let mut said = Vec::new();
+        // Past the refusal, long enough for a second try to have been made.
+        let mut quiet = 0;
+        while quiet < 3 && std::time::Instant::now() < end {
+            match tokio::time::timeout(Duration::from_secs(5), launched.events.recv()).await {
+                Ok(Some(event)) => said.push(event.summary),
+                Ok(None) => break,
+                Err(_) if refused().is_empty() => {}
+                Err(_) => quiet += 1,
+            }
+        }
+        launched.session.shutdown_and_wait().await.unwrap();
+        eprintln!("{}", said.join("\n"));
+
+        assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap(), "a\n");
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let rows = refused();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].run.gate, Gate::EnforcedDeny);
+        let row = crate::ledger::recent(&store, 20).unwrap();
+        let by: Vec<_> = row.into_iter().filter_map(|row| row.refusal).collect();
+        assert_eq!(by.len(), 1);
+        assert_eq!(by[0].by, "circuit-breaker");
+        assert_eq!(arbiter.rules.pending_count(), 0, "a sheet was opened");
+    }
+
     /// Both ways a refusal is recorded: at once, and once its adapter says it was passed on.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_cb_refusals_run_names_the_audit_row_that_says_who_refused() {

@@ -1047,6 +1047,7 @@ separate question, it differs per runtime, and the answer is a capability —
 |---|---|---|
 | ACP agents | **Partial** | The agent's own thought passages, as it sends them. No ACP agent has been seen sending one yet, so the control is there with that caveat; an agent that sends none produces a Thread with no reasoning in it, which is different from a control that cannot work. |
 | Codex | **Partial** | A summary of its reasoning rather than the whole of it. The control is there and the caveat travels with it, because a summary read as a full chain is a claim nobody made. |
+| A local model | **Partial** | Whatever the server sends apart from the answer, in `reasoning` (Ollama, seen with qwen3.8 on 2026-12-31) or `reasoning_content` (read, not yet seen from a real server). It is never sent back to the model. A server that sends neither leaves nothing to show. |
 | Claude Code | **Unsupported** | A count and never the words. The Thread reports how many reasoning tokens were produced, above the composer while a turn runs; there is no reasoning control, and the reason stands where it would have been. |
 | A command in a pane | **Unsupported** | No adapter, so nothing is structured enough to be reasoning or anything else. |
 
