@@ -57,7 +57,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 - [x] T008 **Built 2026-12-22** as `review_voice_prepare`, `review_voice_run` and `review_voice_stop` in `review_voice_run.rs`. Consent is per press and bound to one frozen commit, not remembered per project, so no consent record is kept. The Ledger Run is the thirteenth moment, filed under the Task that holds the checkout when one does.
 - [x] T009 **Built 2026-12-22**: the twenty-third outbound site, on the construct `REVIEW_VOICE_CLAUDE_BIN`, with its row in `SECURITY.md`.
 - [x] T010 **Built 2026-12-22**: `useReviewVoice.ts` and `design/tervin/ReviewVoice.tsx`, tested by `review.voice.dom.test.tsx`. The findings are listed in the section, not placed on diff lines: Review draws the working tree's change and a review is of commits, so a line number may not be the one on screen.
-- [ ] T011 [BLOCKED: owner] Live, skipped by default (`TERVIN_LIVE_REVIEW_VOICE=1`): `the_real_bundle_reviews_a_pull_request_and_the_rows_equal_its_report`. Spends the owner's quota and reads GitHub.
+- [x] T011 Live, skipped by default (`TERVIN_LIVE_REVIEW_VOICE=1`): `a_real_claude_reviews_a_branch_and_the_store_holds_what_its_report_says` in `review_voice_store.rs`. A branch in a temporary repository and not a pull request, because that is the only review Tervin starts, so it reads nothing of GitHub. Seen on 2026-12-31 with review-voice 1.30.0 and every stage on Haiku: the planted mistake found, verified and confirmed, about 1.5 cents.
 
 ---
 
@@ -111,7 +111,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 ## Phase 10: Documents
 
 - [x] T029 **Written 2026-12-22.** [P] `docs/AGENTS.md`: a Review Voice section, on the Settings group and the review.
-- [ ] T030 [BLOCKED: owner, with T002 and T011] `docs/PERFORMANCE.md`'s row for a review's wall time. Tervin runs a review now, but only a live one, on the owner's Claude allowance, has a wall time worth a row; the canned agents answer at once.
+- [x] T030 A review's wall time, seen once in T011 on 2026-12-31: 27 s for three changed lines, every stage on Haiku. It is kept here and not in `docs/PERFORMANCE.md`, because one tiny change on the cheapest model predicts nothing about another; the report itself says the seconds of each stage.
 - [x] T031 The review-voice changes this plan leans on, for the owner, in `review-gate.md` ("For the owner: changes in review-voice"): `review --head <sha>` or a review of a named commit; an existing-only, read-only store open; an explicit finding-to-score pairing in `explain --json`; `policy rollback --id <policyId>`; `calibrate`'s version allocation in one transaction; `status --json`; the `review --help` flag list that still calls `--pr` required.
 
 ---
