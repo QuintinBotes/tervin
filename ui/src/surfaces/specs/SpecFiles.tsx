@@ -370,7 +370,7 @@ function FeaturePanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDet
   return (
     <div data-testid="feature-detail" className="flex min-w-0 flex-none flex-col gap-4 pt-4">
       {detail.findings.map((finding) => (
-        <span key={finding.kind} className={`${LINE_INSET} ${NOTE}`}>
+        <span key={finding.message} className={`${LINE_INSET} ${NOTE}`}>
           {finding.message}
         </span>
       ))}

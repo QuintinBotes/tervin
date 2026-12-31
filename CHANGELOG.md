@@ -12,6 +12,12 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### The quick terminal opens over a full-screen application
+
+- It did not appear there before. On macOS it no longer makes Tervin the application in front, so the keyboard goes back
+  to where it was when you put it away (#150).
+- A Spec with two notes of one kind draws both.
+
 ### What each agent host has, said for each host
 
 - Settings, Agent tools has a row for Orbit whether or not a host lists it. A host that leaves it out of its list says so, and a host
