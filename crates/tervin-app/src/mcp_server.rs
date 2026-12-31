@@ -376,6 +376,9 @@ pub struct Caller {
     /// Whether the last `initialize` declared elicitation: a legacy client says it once,
     /// where a modern one says it on every request.
     handshake_elicits: bool,
+    /// The client is a Thread's own Claude Code. It declares forms and declines every one by itself,
+    /// because it runs with nobody at it (seen on 2.1.358).
+    unattended: bool,
     /// Seals a `requestState`. Held by this process alone, so no state outlives it.
     key: [u8; 32],
     /// Every state already answered: one answer is one proposal. Never emptied, because a
@@ -404,6 +407,7 @@ impl Caller {
             cwd,
             name: "mcp".into(),
             handshake_elicits: false,
+            unattended: false,
             key,
             spent: Default::default(),
         }
@@ -530,6 +534,9 @@ fn host_says(
         .and_then(Value::as_object);
     let host = match declared {
         None => Host::NotAsked(UNDECLARED),
+        Some(_) if caller.unattended => {
+            Host::NotAsked("a Claude Code Thread answers a form with nobody at it")
+        }
         // An empty object means forms. The revision forbids sending a mode a client did
         // not declare, so one naming only others is not sent a form.
         Some(modes) if modes.is_empty() || modes.get("form").is_some_and(Value::is_object) => {
@@ -1380,7 +1387,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     let cwd = std::env::current_dir()
         .map(|p| p.display().to_string())
         .unwrap_or_default();
-    let caller = Caller::new(tervin_core::paths::data_dir(), cwd);
+    let mut caller = Caller::new(tervin_core::paths::data_dir(), cwd);
+    // Only a Thread's processes have it, never a pane's. One that sets it itself is asked nothing and
+    // proposes as a client without forms does: a person still decides.
+    caller.unattended = std::env::var("TERVIN_AGENT").is_ok_and(|agent| agent == "claude-code");
     let stdin = std::io::stdin();
     let served = serve(&store, caller, stdin.lock(), std::io::stdout());
     Some(match served {
@@ -2501,6 +2511,37 @@ mod tests {
                  not declare elicitation",
                 notes[0].id
             )
+        );
+    }
+
+    #[test]
+    fn a_claude_code_thread_proposes_without_a_form_nobody_would_see() {
+        let knowing = Knowing::new();
+        knowing.store.kv_set(ENABLED_KEY, "on").unwrap();
+        let mut propose = |unattended: bool| {
+            let mut caller = Caller::new(knowing.data.path().into(), knowing.key());
+            caller.unattended = unattended;
+            let request = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+                    "io.modelcontextprotocol/clientCapabilities": { "elicitation": {} },
+                },
+                "name": APPEND, "arguments": {"text": "One worker."}}});
+            handle(&knowing.store, &mut caller, &request).unwrap()
+        };
+        assert_eq!(propose(false)["result"]["resultType"], "input_required");
+        assert_eq!(knowing.board().notes(&knowing.key()).unwrap(), vec![]);
+
+        let said = propose(true);
+        assert_eq!(said["result"]["resultType"], "complete", "{said}");
+        let notes = knowing.board().notes(&knowing.key()).unwrap();
+        assert_eq!(notes[0].state, tervin_work::NoteState::Proposed);
+        let run = &knowing.store.recent_runs(1).unwrap()[0].run;
+        assert!(
+            run.intent
+                .contains("no host confirmation: a Claude Code Thread"),
+            "{}",
+            run.intent
         );
     }
 
