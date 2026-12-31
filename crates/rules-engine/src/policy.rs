@@ -465,6 +465,10 @@ impl<'a> Stands<'a> {
     fn at(&self) -> &(Option<PathBuf>, Mapped) {
         self.at.get_or_init(|| {
             let ctx = self.ctx;
+            // Another machine's folder is nowhere on this disk, even where one here is named alike.
+            if ctx.elsewhere() {
+                return (None, Mapped::No);
+            }
             let at = canonical_cwd(&ctx.cwd);
             // A Thread's worktree is its repository's work wherever it is checked out, at the
             // same place in the tree, for an action standing inside that worktree.
@@ -505,10 +509,11 @@ fn denying<'r>(
     rules: &'r [PolicyRule],
     action: &str,
     control: bool,
-    stands: &Stands<'_>,
+    stands: &Stands<'r>,
 ) -> Option<&'r PolicyRule> {
     rules
         .iter()
+        .chain(&stands.ctx.there)
         .filter(|r| r.enabled && r.effect == Effect::Deny && stands.meets(r))
         .find(|r| r.holds_back_in(action, control))
 }
@@ -550,6 +555,11 @@ pub struct ActionContext {
     /// this field, which is rated as it was then.
     #[serde(default)]
     pub by_agent: bool,
+    /// The rules read for this one action in the folder it stands in on another machine (spec 057
+    /// T022), met beside the engine's own and never among them. Only one that denies or asks is
+    /// read: nothing in that folder may allow. Not stored, as nothing read there is.
+    #[serde(skip)]
+    pub there: Vec<PolicyRule>,
 }
 
 /// What an action is held to after the rules, which can only make the answer stricter (#100).
@@ -601,6 +611,7 @@ impl ActionContext {
             terms: Terms::default(),
             file: None,
             by_agent: false,
+            there: Vec::new(),
         }
     }
 
@@ -623,6 +634,7 @@ impl ActionContext {
             terms,
             file: None,
             by_agent: true,
+            there: Vec::new(),
         }
     }
 
@@ -660,6 +672,7 @@ impl ActionContext {
             terms: Terms::default(),
             file: None,
             by_agent: false,
+            there: Vec::new(),
         }
     }
 
@@ -701,6 +714,12 @@ impl ActionContext {
         self
     }
 
+    /// Whether this runs on a machine that is not this one, or on one nobody could name (spec 057
+    /// FR-010): nothing about it is looked up on this disk, and no yes given before covers it.
+    pub fn elsewhere(&self) -> bool {
+        self.host != "local"
+    }
+
     /// Say which file this action is about, for a file tool.
     #[must_use]
     pub fn naming_file(mut self, path: Option<&str>) -> Self {
@@ -724,6 +743,7 @@ impl ActionContext {
             terms: Terms::default(),
             file: None,
             by_agent: true,
+            there: Vec::new(),
         }
     }
 }
@@ -927,10 +947,14 @@ fn writes_outside(action: &str, kind: ActionKind, ctx: &ActionContext) -> Option
     if !ctx.by_agent || ctx.terms.reads {
         return None;
     }
+    let disk = !ctx.elsewhere();
     match &ctx.file {
-        _ if kind == ActionKind::Command => crate::writes::command_leaves(action, &ctx.ground),
+        _ if kind == ActionKind::Command => {
+            crate::writes::command_leaves(action, &ctx.ground, disk)
+        }
         Some(file) if !file.is_empty() => {
-            crate::writes::file_leaves(std::slice::from_ref(file), &ctx.ground).map(|(_, why)| why)
+            crate::writes::file_leaves(std::slice::from_ref(file), &ctx.ground, disk)
+                .map(|(_, why)| why)
         }
         _ => None,
     }
@@ -969,7 +993,7 @@ pub fn rate_request(
     use crate::classify::{classify, classify_subject, Subject};
     let mut best = command.map(|line| {
         let rated = classify(line, &ground.cwd);
-        let rated = match crate::writes::command_leaves(line, ground) {
+        let rated = match crate::writes::command_leaves(line, ground, true) {
             Some(why) => raised(rated, &why, ActionKind::Command),
             None => rated,
         };
@@ -986,7 +1010,7 @@ pub fn rate_request(
             _ => None,
         })
         .unzip();
-    let leaves = crate::writes::file_leaves(&written, ground).map(|(n, why)| (at[n], why));
+    let leaves = crate::writes::file_leaves(&written, ground, true).map(|(n, why)| (at[n], why));
     for (at, subject) in subjects.iter().enumerate() {
         let mut rated = classify_subject(subject, ground);
         if let Some((_, why)) = leaves.as_ref().filter(|(out, _)| *out == at) {
@@ -1105,7 +1129,7 @@ fn found_now(path: &Path) -> Option<PathBuf> {
 /// the filesystem root included: `/` as a root would make everywhere one place.
 fn place_of(ctx: &ActionContext) -> Option<PathBuf> {
     let cwd = Path::new(&ctx.cwd);
-    if !cwd.is_absolute() {
+    if !cwd.is_absolute() || ctx.elsewhere() {
         return None;
     }
     let cwd = std::fs::canonicalize(cwd).ok()?;
@@ -1443,11 +1467,14 @@ impl RulesEngine {
         // One answer each time: a standing yes would be the level, or the limit, switched off.
         let at_limit = ctx.terms.limit.as_ref();
         let record = is_breaker_record(ctx);
-        let human_once = human_once || changes || at_limit.is_some() || record;
+        // No rule names a machine, so none that allows was written for that one (spec 057 FR-010).
+        let elsewhere = ctx.elsewhere();
+        let human_once = human_once || changes || at_limit.is_some() || record || elsewhere;
 
         // 2. A rule that always asks overrides both grants and classification.
         let forced_prompt = rules
             .iter()
+            .chain(&ctx.there)
             .filter(|r| r.enabled && r.effect == Effect::RequireApproval && speaks(r))
             .find(|r| r.holds_back_in(action, control))
             .cloned();
@@ -1582,9 +1609,8 @@ impl RulesEngine {
         if place.is_some() {
             available_scopes.push(ApprovalScope::Workspace);
         }
-        // A grant for a file that could not be told would answer nothing, nor would one for a
-        // host that could not be named.
-        if human_once || file == Some(None) || ctx.host.is_empty() {
+        // A grant for a file that could not be told would answer nothing.
+        if human_once || file == Some(None) {
             available_scopes.truncate(1);
         }
 
@@ -1604,6 +1630,14 @@ impl RulesEngine {
             _ if changes && (!risky || switched_off) => {
                 "This Thread's Role asks before anything that is not a read.".to_string()
             }
+            _ if elsewhere && ctx.host.is_empty() && (!risky || switched_off) => {
+                "Tervin cannot tell which machine this would run on, so it asks each time."
+                    .to_string()
+            }
+            _ if elsewhere && (!risky || switched_off) => format!(
+                "This would run on {} and not on this Mac, so Tervin asks each time.",
+                ctx.host
+            ),
             _ => asking
                 .as_ref()
                 .unwrap_or(&risk)
@@ -1905,10 +1939,6 @@ impl RulesEngine {
     /// grant with this text, actor, file and scope exists, so an evaluation with nothing to
     /// inherit costs no filesystem call.
     fn grant_candidates(&self, action: &str, ctx: &ActionContext, named: &File) -> Vec<Grant> {
-        // Nowhere Tervin can name, so no approval given somewhere covers it (#932).
-        if ctx.host.is_empty() {
-            return Vec::new();
-        }
         self.grants
             .read()
             .iter()
@@ -2843,19 +2873,6 @@ mod tests {
         let request = require(e.evaluate("rm -rf build", ActionKind::Command, &nowhere));
         assert_eq!(request.available_scopes, [ApprovalScope::Once]);
 
-        // The Thread's own approval, given where the machine was known, is one of those too.
-        let known = ActionContext {
-            host: "build-1".into(),
-            ..nowhere.clone()
-        };
-        let given = require(e.evaluate("rm -rf dist", ActionKind::Command, &known));
-        let scope = ApprovalScope::Task {
-            thread_id: ThreadId::from_external("t1"),
-        };
-        e.resolve(&given.id, ApprovalOutcome::Approve { scope });
-        assert!(!asked(&e, "rm -rf dist", &known));
-        assert!(asked(&e, "rm -rf dist", &nowhere));
-
         let mut deny = PolicyRule::new(
             "no make",
             Pattern::Program {
@@ -2868,6 +2885,162 @@ mod tests {
         assert!(matches!(
             e.evaluate("make", ActionKind::Command, &nowhere),
             Decision::Deny { .. }
+        ));
+    }
+
+    /// An agent's action on another machine, in a folder that is also one on this disk.
+    fn on_build(cwd: &str) -> ActionContext {
+        ActionContext {
+            host: "build-1".into(),
+            thread_id: Some(ThreadId::from_external("t1")),
+            ..agent_in("claude-code", cwd, cwd)
+        }
+    }
+
+    #[test]
+    fn nothing_but_a_person_says_yes_to_a_line_for_another_machine_and_only_once() {
+        let x = tempfile::tempdir().unwrap();
+        let x = dir(&std::fs::canonicalize(x.path()).unwrap());
+        let e = engine();
+        let there = on_build(&x);
+        // A grant for this project and one for this Thread, both given for this Mac.
+        let here = ActionContext {
+            host: "local".into(),
+            ..there.clone()
+        };
+        let task = ApprovalScope::Task {
+            thread_id: ThreadId::from_external("t1"),
+        };
+        // Both held before either is answered, or the first grant would answer the second.
+        [ApprovalScope::Workspace, task]
+            .map(|scope| {
+                let request = require(e.evaluate("rm -rf build", ActionKind::Command, &here));
+                (request.id, scope)
+            })
+            .map(|(id, scope)| e.resolve(&id, ApprovalOutcome::Approve { scope }));
+        e.add_rule(PolicyRule::new(
+            "make",
+            Pattern::Program {
+                program: "make".into(),
+            },
+            Effect::Allow,
+        ));
+        assert!(!asked(&e, "rm -rf build", &here) && !asked(&e, "make", &here));
+        for line in ["rm -rf build", "make", "ls"] {
+            let request = require(e.evaluate(line, ActionKind::Command, &there));
+            assert!(request.once_only, "{line}");
+            assert_eq!(request.available_scopes, [ApprovalScope::Once], "{line}");
+            let wider = ApprovalOutcome::Approve {
+                scope: ApprovalScope::Workspace,
+            };
+            assert!(matches!(
+                e.resolve(&request.id, wider),
+                ResolveResult::Refused { .. }
+            ));
+            let once = ApprovalOutcome::Approve {
+                scope: ApprovalScope::Once,
+            };
+            assert!(matches!(
+                e.resolve(&request.id, once),
+                ResolveResult::Approved { .. }
+            ));
+            assert!(asked(&e, line, &there), "{line} was not asked about again");
+        }
+        let said = require(e.evaluate("ls", ActionKind::Command, &there)).reason;
+        assert!(said.contains("on build-1"), "{said}");
+    }
+
+    #[test]
+    fn a_folder_on_another_machine_is_never_looked_up_on_this_disk() {
+        let x = tempfile::tempdir().unwrap();
+        let x = std::fs::canonicalize(x.path()).unwrap();
+        std::fs::create_dir(x.join("app")).unwrap();
+        std::os::unix::fs::symlink("/etc", x.join("app/link")).unwrap();
+        let app = dir(&x.join("app"));
+        let reason = |ctx: &ActionContext| {
+            require(engine().evaluate("touch link/a", ActionKind::Command, ctx))
+                .risk
+                .reasons
+                .concat()
+        };
+        // Here the link is followed out of the project; there its text says it is inside.
+        let there = on_build(&app);
+        let here = ActionContext {
+            host: "local".into(),
+            ..there.clone()
+        };
+        assert!(reason(&here).contains("outside the open project"));
+        assert!(!reason(&there).contains("outside the open project"));
+
+        // This Mac's rule for that folder cannot be placed there, so it holds back and never allows.
+        let mut rule = PolicyRule::new(
+            "no make",
+            Pattern::Program {
+                program: "make".into(),
+            },
+            Effect::Deny,
+        );
+        rule.within = Some("/somewhere/else".into());
+        let e = engine();
+        e.add_rule(rule);
+        assert!(!matches!(
+            e.evaluate("make", ActionKind::Command, &here),
+            Decision::Deny { .. }
+        ));
+        assert!(matches!(
+            e.evaluate("make", ActionKind::Command, &there),
+            Decision::Deny { .. }
+        ));
+    }
+
+    #[test]
+    fn a_rule_read_there_denies_and_asks_and_never_allows_and_is_met_again_at_the_approval() {
+        let rule = |effect| {
+            PolicyRule::new(
+                "there",
+                Pattern::Program {
+                    program: "make".into(),
+                },
+                effect,
+            )
+        };
+        let e = engine();
+        let with = |effect| ActionContext {
+            there: vec![rule(effect)],
+            ..on_build("/srv/app")
+        };
+        assert!(matches!(
+            e.evaluate("make", ActionKind::Command, &with(Effect::Deny)),
+            Decision::Deny { .. }
+        ));
+        for effect in [Effect::RequireApproval, Effect::Allow] {
+            assert!(asked(&e, "make", &with(effect)));
+        }
+        let preview = |effect| e.preview("make", &with(effect), tervin_core::Answering::Policy);
+        assert_eq!(
+            preview(Effect::RequireApproval).rule.as_deref(),
+            Some("there")
+        );
+        assert_eq!(preview(Effect::Allow).rule, None);
+        // Never among the engine's own, so another action does not meet it.
+        assert!(!e.rules().iter().any(|r| r.name == "there"));
+
+        // A request held with a deny that did not match when asked is still held to it.
+        let request = require(e.evaluate("ls", ActionKind::Command, &with(Effect::Deny)));
+        e.pending
+            .write()
+            .get_mut(&request.id)
+            .unwrap()
+            .request
+            .action = "make".into();
+        assert!(matches!(
+            e.resolve(
+                &request.id,
+                ApprovalOutcome::Approve {
+                    scope: ApprovalScope::Once
+                }
+            ),
+            ResolveResult::Denied { .. }
         ));
     }
 

@@ -50,8 +50,9 @@ struct Write {
     link: Option<String>,
 }
 
-/// The first destination of `command` that is outside the project, as a sentence.
-pub(crate) fn command_leaves(command: &str, ground: &Ground) -> Option<String> {
+/// The first destination of `command` that is outside the project, as a sentence. Without `disk`
+/// nothing is looked up here, for a line that runs on another machine.
+pub(crate) fn command_leaves(command: &str, ground: &Ground, disk: bool) -> Option<String> {
     if ground.project_root.is_none() && ground.worktree_root.is_none() {
         return None;
     }
@@ -79,14 +80,14 @@ pub(crate) fn command_leaves(command: &str, ground: &Ground) -> Option<String> {
     if sets_home {
         ground.notes.clear();
     }
-    leaves(line.writes, &ground)
+    leaves(line.writes, &ground, disk)
         .map(|(_, reason)| reason)
         .or_else(|| over.then(|| TOO_MANY.to_string()))
 }
 
 /// The same for the files a tool names, and which of them it is. No shell reads them, so `~` and
 /// `$` are letters. One that is relative to a folder nobody named cannot be placed.
-pub fn file_leaves(files: &[String], ground: &Ground) -> Option<(usize, String)> {
+pub fn file_leaves(files: &[String], ground: &Ground, disk: bool) -> Option<(usize, String)> {
     let writes = files
         .iter()
         .enumerate()
@@ -101,7 +102,7 @@ pub fn file_leaves(files: &[String], ground: &Ground) -> Option<(usize, String)>
             link: None,
         })
         .collect();
-    leaves(writes, ground)
+    leaves(writes, ground, disk)
 }
 
 // ------------------------------------------------------------------ reading the line
@@ -680,10 +681,14 @@ impl Options {
 /// The first of `writes` that lands outside the project and the temporary folders.
 ///
 /// On a thread of its own and given a second, as a grant's file is: a share that stopped
-/// answering must not hold an agent's hook past its deadline. Past it, the text decides.
-fn leaves(writes: Vec<Write>, ground: &Ground) -> Option<(usize, String)> {
+/// answering must not hold an agent's hook past its deadline. Past it, the text decides, as it does
+/// without `disk`: for paths on another machine, which this disk knows nothing of.
+fn leaves(writes: Vec<Write>, ground: &Ground, disk: bool) -> Option<(usize, String)> {
     if writes.is_empty() || ground.project_root.is_none() && ground.worktree_root.is_none() {
         return None;
+    }
+    if !disk {
+        return first_outside(&writes, ground, false);
     }
     let writes = std::sync::Arc::new(writes);
     let (tx, rx) = std::sync::mpsc::channel();
@@ -833,7 +838,7 @@ mod tests {
     }
 
     fn asks(line: &str) -> bool {
-        command_leaves(line, &ground()).is_some()
+        command_leaves(line, &ground(), true).is_some()
     }
 
     #[test]
@@ -1017,7 +1022,7 @@ mod tests {
             assert!(
                 !asks(line),
                 "`{line}`: {:?}",
-                command_leaves(line, &ground())
+                command_leaves(line, &ground(), true)
             );
         }
     }
@@ -1049,7 +1054,7 @@ mod tests {
             cwd: "/srv".into(),
             ..Ground::default()
         };
-        assert_eq!(command_leaves("touch /etc/x", &nowhere), None);
+        assert_eq!(command_leaves("touch /etc/x", &nowhere, true), None);
     }
 
     #[test]
@@ -1066,10 +1071,10 @@ mod tests {
             "echo x >> /Users/dev/repo/.git/info/exclude",
             "echo x > ~/proj/a",
         ] {
-            assert_eq!(command_leaves(line, &ground), None, "{line}");
+            assert_eq!(command_leaves(line, &ground, true), None, "{line}");
         }
         for line in ["touch ../t2/a", "echo x > ~/repo/src/a"] {
-            assert!(command_leaves(line, &ground).is_some(), "{line}");
+            assert!(command_leaves(line, &ground, true).is_some(), "{line}");
         }
     }
 
@@ -1103,11 +1108,11 @@ mod tests {
             "echo x > /tmp/../etc/passwd",
             "echo x > out/../x",
         ] {
-            let said = command_leaves(line, &ground);
+            let said = command_leaves(line, &ground, true);
             assert!(said.is_some(), "`{line}` does not ask");
         }
         let files = ["in/a".to_string(), "out/passwd".to_string()];
-        let (at, said) = file_leaves(&files, &ground).unwrap_or_default();
+        let (at, said) = file_leaves(&files, &ground, true).unwrap_or_default();
         assert_eq!(at, 1);
         assert!(said.contains("`out/passwd` (it leads to `"), "{said}");
         for line in [
@@ -1116,7 +1121,7 @@ mod tests {
             "touch src/new/a",
             "touch loop",
         ] {
-            assert_eq!(command_leaves(line, &ground), None, "{line}");
+            assert_eq!(command_leaves(line, &ground, true), None, "{line}");
         }
     }
 
@@ -1144,12 +1149,15 @@ mod tests {
             "echo x >> ~/.claude/projects/-Users-dev-proj/memory/MEMORY.md",
         ] {
             let ground = with_notes("/Users/dev/.claude");
-            assert_eq!(command_leaves(line, &ground), None, "{line}");
+            assert_eq!(command_leaves(line, &ground, true), None, "{line}");
             assert!(asks(line), "`{line}` with no such folder");
         }
         let files = ["/Users/dev/.claude/plans/a.md".to_string()];
-        assert_eq!(file_leaves(&files, &with_notes("/Users/dev/.claude")), None);
-        assert!(file_leaves(&files, &with_notes("/Users/dev/.other")).is_some());
+        assert_eq!(
+            file_leaves(&files, &with_notes("/Users/dev/.claude"), true),
+            None
+        );
+        assert!(file_leaves(&files, &with_notes("/Users/dev/.other"), true).is_some());
     }
 
     #[test]
@@ -1176,9 +1184,9 @@ mod tests {
         ] {
             let path = format!("/Users/dev/.claude/{path}");
             let line = format!("echo x > {path}");
-            assert!(command_leaves(&line, &ground).is_some(), "{line}");
+            assert!(command_leaves(&line, &ground, true).is_some(), "{line}");
             assert!(
-                file_leaves(std::slice::from_ref(&path), &ground).is_some(),
+                file_leaves(std::slice::from_ref(&path), &ground, true).is_some(),
                 "{path}"
             );
         }
@@ -1198,7 +1206,7 @@ mod tests {
             "read HOME < a; echo x > ~/.claude/plans/a.md",
             "HOME=/tmp/h bash -c 'echo x > ~/.claude/plans/a.md'",
         ] {
-            assert!(command_leaves(line, &ground).is_some(), "{line}");
+            assert!(command_leaves(line, &ground, true).is_some(), "{line}");
         }
     }
 
@@ -1221,7 +1229,7 @@ mod tests {
         let leaves = |folder: &str, path: &str| {
             let folder = at(folder).display().to_string();
             let file = format!("{folder}/{path}");
-            file_leaves(&[file], &with_notes(&folder)).is_some()
+            file_leaves(&[file], &with_notes(&folder), true).is_some()
         };
         for folder in ["real", "config"] {
             assert!(!leaves(folder, "plans/a.md"), "{folder}");
@@ -1270,8 +1278,11 @@ mod tests {
             cwd: String::new(),
             ..ground()
         };
-        assert_eq!(file_leaves(&["notes.txt".to_string()], &nowhere), None);
-        assert!(file_leaves(&["/etc/x".to_string()], &nowhere).is_some());
+        assert_eq!(
+            file_leaves(&["notes.txt".to_string()], &nowhere, true),
+            None
+        );
+        assert!(file_leaves(&["/etc/x".to_string()], &nowhere, true).is_some());
     }
 
     /// Every line of the corpus the classifier is held to, as an agent's: these are all of those
@@ -1301,7 +1312,7 @@ mod tests {
             let line = row.split_once('\t').expect("a level and a line").1;
             let line = line.replace("\\\\", "\u{1}").replace("\\n", "\n");
             let line = line.replace('\u{1}', "\\");
-            assert_eq!(command_leaves(&line, &ground()), None, "{line}");
+            assert_eq!(command_leaves(&line, &ground(), true), None, "{line}");
         }
     }
 
@@ -1325,7 +1336,7 @@ mod tests {
             format!("touch {}", "~/x ".repeat(20_000)),
             format!("awk '{}'", "print > ".repeat(20_000)),
         ] {
-            command_leaves(&line, &ground());
+            command_leaves(&line, &ground(), true);
         }
         // Unoptimised and beside other builds: a bound on growth, not a measurement.
         assert!(started.elapsed() < std::time::Duration::from_secs(20));
