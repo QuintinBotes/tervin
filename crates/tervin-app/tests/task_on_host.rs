@@ -1401,6 +1401,24 @@ fn pause_stops_the_agent_where_the_hosts_sh_is_dash() {
     });
 }
 
+/// BusyBox's `pgrep`, as Alpine 3.23 has it: the hooks would run and stop nothing.
+#[test]
+fn a_pause_is_refused_where_the_hosts_pgrep_cannot_find_a_process_group() {
+    let host = host_or_return!(Options::default());
+    stand_in(
+        &host,
+        "pgrep",
+        "#!/bin/sh\necho 'pgrep: unrecognized option: g' >&2\nexit 1\n",
+    );
+    let board = Board {
+        disconnect: Disconnect::Pause,
+        ..host.board()
+    };
+    let refused = launch(&host, &board).unwrap_err();
+    assert!(refused.contains("has no pgrep -g"), "{refused}");
+    assert!(board.board.remote_run(&board.task).unwrap().is_none());
+}
+
 fn pause_case(options: Options) {
     let host = host_or_return!(options);
     let board = Board {

@@ -42,12 +42,13 @@ pub mod shell;
 /// What every remote run is drawn and recorded as, until a gate on the host is built.
 pub const NOT_GATED: &str = "not gated by Tervin";
 
-/// How far a launch on a host has been seen to work (FR-011). `Partial` until a launch, a
-/// dropped connection and a re-attach have each been observed on a host that is not the
-/// loopback fixture; the gate T035 records that.
+/// How far a launch on a host has been seen to work (FR-011). A launch, a cut connection and a
+/// re-attach were each observed on a second machine by `tests/real_host.rs`; `Partial` until a person
+/// has done what is left of 045's T035.
 pub fn capability() -> tervin_core::CapabilityLevel {
     tervin_core::CapabilityLevel::partial(
-        "observed on the loopback fixture only; not yet on a host you brought",
+        "observed with a stand-in agent on Ubuntu 24.04 with tmux 3.4, a virtual machine on one Mac; \
+         not yet with a real agent or across a closed lid",
     )
 }
 
@@ -1737,7 +1738,12 @@ pub fn preview(
     // process, the `sh` that waits for the agent, is left running: tmux sends SIGCONT to a
     // pane process it sees stop, so only the rest of its process group is stopped.
     let (hooks, needs) = match draft.disconnect {
-        Disconnect::Pause => (pause_hooks(), " pgrep"),
+        // Asked of the sh's own group, because BusyBox has a `pgrep` that knows no `-g`: the hooks
+        // would then stop nothing. One that knows it complains of nothing, found or not.
+        Disconnect::Pause => (
+            pause_hooks(),
+            "[ -z \"$(pgrep -g 0 2>&1 >/dev/null)\" ] || missing=\"$missing pgrep -g\"\n",
+        ),
         _ => (String::new(), ""),
     };
     let cli = cli_name(binary)?;
@@ -1773,9 +1779,10 @@ pub fn preview(
          branch={branch}\n\
          session={session}\n\
          missing=\n\
-         for b in git tmux{needs}; do command -v \"$b\" >/dev/null 2>&1 || missing=\"$missing $b\"; done\n\
+         for b in git tmux; do command -v \"$b\" >/dev/null 2>&1 || missing=\"$missing $b\"; done\n\
          cli={cli}\n\
          command -v \"$cli\" >/dev/null 2>&1 || [ -x \"$HOME/.local/bin/$cli\" ] || missing=\"$missing $cli\"\n\
+         {needs}\
          if [ -n \"$missing\" ]; then echo \"tervin: missing$missing\"; exit 0; fi\n\
          if ! git -C \"$repo\" cat-file -e \"$sha^{{commit}}\" 2>/dev/null; then echo 'tervin: no commit'; exit 0; fi\n\
          {READY}\

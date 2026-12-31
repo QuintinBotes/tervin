@@ -25,7 +25,9 @@ use block_engine::Store;
 use git_service::GitService;
 use tervin_app::commands::CommandError;
 use tervin_app::remote::read::{self, Answer, Ask, Found};
-use tervin_app::remote::{self, board, shell, Heard, HostDraft, Reconnected, Ssh};
+use tervin_app::remote::{
+    self, board, picture, sessions, shell, Heard, HostDraft, Reconnected, Ssh,
+};
 use tervin_app::tmux_cc::{CcEvent, CcEventSink, TmuxCc};
 use tervin_app::work::{
     create_task, preview_launch, LaunchDraft, LaunchIsolation, LaunchRouting, PreparedLaunch,
@@ -507,6 +509,25 @@ fn a_shell_on_a_second_machine_is_the_same_one_after_its_connection_was_cut() {
     later.shows("still-before");
     assert_eq!(far.panes(&sheet.session), first);
 
+    // A session of Tervin's is listed as one, and a picture arrives as the file the sheet named.
+    let listed = sessions::list(&far.alias, &far.own())
+        .map_err(|e| e.message)
+        .unwrap();
+    let kept = listed.iter().find(|s| s.name == sheet.session).unwrap();
+    assert!(kept.ours && kept.attached, "{kept:?}");
+    let picture = b"\x89PNG not one".to_vec();
+    let shown = picture::sheet(&far.alias, "png", &picture, &far.own()).unwrap();
+    let copied = picture::copy(&shown, picture.clone(), &far.own()).map_err(|e| e.message);
+    let bytes = far.run(&format!(
+        "ls -l '{path}' | cut -c 1-10; wc -c < '{path}'; rm '{path}'",
+        path = shown.path
+    ));
+    copied.unwrap();
+    assert_eq!(
+        bytes.split_whitespace().collect::<Vec<_>>(),
+        ["-rw-------", &picture.len().to_string()]
+    );
+
     let said = shell::end(&store, &sheet.session, &far.own())
         .map_err(|e| e.message)
         .unwrap();
@@ -640,6 +661,7 @@ fn a_task_filed_in_a_folder_on_a_second_machine_is_launched_there_from_the_board
         .unwrap()
         .task
         .id;
+    remote::save_disconnect(&store, &far.alias, remote::Disconnect::Pause).unwrap();
     let ticket = board::look(&store, &session, &yes, &far.own())
         .map_err(|e| e.message)
         .unwrap();
@@ -669,5 +691,30 @@ fn a_task_filed_in_a_folder_on_a_second_machine_is_launched_there_from_the_board
     far.shows(&run.session, "agent started in");
     let cards = board::list(&work, &store, &session).unwrap().cards;
     assert_eq!(cards.len(), 1);
+
+    // The setting for this machine stops the agent when the connection goes, and no sooner.
+    let state = || {
+        far.run(&format!(
+            "agent=$(pgrep -P $(tmux list-panes -t '={}:' -F '#{{pane_pid}}')) && grep ^State /proc/$agent/status",
+            run.session
+        ))
+    };
+    let stopped = || state().contains("(stopped)");
+    let work = Arc::new(work);
+    let reconnect = |window: &Window| {
+        let sink = window.sink();
+        remote::reconnect(&work, &window.cc, &task, &far.own(), 80, 24, sink)
+            .map_err(|e| e.message)
+            .unwrap()
+    };
+    let window = Window::new();
+    let back = reconnect(&window);
+    assert!(!stopped());
+    window.cut(&back);
+    wait_for("the agent stopped", stopped);
+    let window = Window::new();
+    let back = reconnect(&window);
+    assert_eq!(back.heard, Heard::Live);
+    wait_for("the agent going on", || !stopped());
     far.quit(&run.session);
 }

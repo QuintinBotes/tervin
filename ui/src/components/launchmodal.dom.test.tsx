@@ -816,7 +816,7 @@ const onHost: Partial<api.LaunchPreview> = {
     alias: "build-box", repo: "/srv/app", worktree: "/srv/app/.git/tervin-worktrees/tervin-terv-1-abcd1234",
     session: "tervin-terv-1-abcd1234", command_line: "'sh' '-s'", stdin: "set -u\nrepo='/srv/app'\nTHE WHOLE SCRIPT\n",
     crosses: ["To your login shell on build-box, through your own ssh: 'sh' '-s'.", "The prompt (44 bytes) and nothing else; not gated by Tervin."],
-    capability: { level: "partial", note: "observed on the loopback fixture only; not yet on a host you brought" },
+    capability: { level: "partial", note: "observed with a stand-in agent on Ubuntu 24.04 with tmux 3.4, a virtual machine on one Mac; not yet with a real agent or across a closed lid" },
   },
 };
 const withHosts = () => useWorkspace.setState({ connections: { shells: [], ssh_hosts: [sshHost("build-box"), { ...sshHost("*.corp"), is_pattern: true }], ssh_warnings: [], multiplexers: [], wsl: [], tmux_control_mode: { level: "supported" } } as api.Connections });
@@ -833,7 +833,7 @@ it("a_host_launch_lists_the_alias_the_path_the_command_line_and_every_text_that_
   await flush();
   expect(read).toHaveBeenLastCalledWith({ taskId: "task-a", host: { alias: "build-box", repo: "/srv/app" } });
   const text = screen.getByRole("dialog").textContent ?? "";
-  for (const said of ["build-box", "/srv/app/.git/tervin-worktrees/tervin-terv-1-abcd1234", "tervin-terv-1-abcd1234", "'sh' '-s'", "THE WHOLE SCRIPT", "not yet on a host you brought", ...onHost.host!.crosses]) {
+  for (const said of ["build-box", "/srv/app/.git/tervin-worktrees/tervin-terv-1-abcd1234", "tervin-terv-1-abcd1234", "'sh' '-s'", "THE WHOLE SCRIPT", "not yet with a real agent", ...onHost.host!.crosses]) {
     expect(text).toContain(said);
   }
 });

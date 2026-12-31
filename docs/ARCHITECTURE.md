@@ -3283,7 +3283,7 @@ waiting command with that reason and reports the connection's end once (#934). A
 host's own `tmux`, not a Tervin daemon, which would need a build for the host's platform. A launch
 is one `ssh <alias> 'sh' '-s'` through `tmux_control::host_command`, so the login shell on the host
 reads two fixed words and POSIX `sh` reads everything else from standard input: a script that checks
-`git`, `tmux` and the agent's CLI with `command -v`, checks the pinned commit with `git cat-file -e`,
+`git`, `tmux` and the agent's CLI with `command -v`, and the CLI in `~/.local/bin` too (`LOCAL_BIN`), checks the pinned commit with `git cat-file -e`,
 cuts a worktree under the repository's `.git/tervin-worktrees/`, writes the prompt into that
 worktree's git directory, and starts the CLI in a detached session with `remain-on-exit on`, so an
 exit status is tmux's record. The preview composes that script byte for byte and the launch sends
@@ -3330,7 +3330,7 @@ host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` fin
 recorded at launch and refuses a different one before anything is sent, checks the worktree with
 `test -d` (a missing one is named and never recreated), then attaches the session through
 `TmuxCc` with `Attach.via`. "Live" is said only when `list-panes` on that connection shows the pane
-alive; a dead pane is "ended with status N, as tmux recorded it" and moves the Task to In review; a
+alive; a dead pane is "ended with status N, as tmux recorded it", or that tmux recorded neither a status nor a signal, and moves the Task to In review; a
 session tmux does not list is "no longer on the host; no exit was observed". What was heard lives
 in this process only, so a relaunched window draws reach from `last_seen_at` and nothing else.
 `TmuxCc::set_replay` makes an opened pane paint tmux's whole history, a gap line where
