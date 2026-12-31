@@ -17,8 +17,8 @@
 
 ## Not done here
 
-- [ ] T012 Try it on a host that is not this machine, as 045 T035 is open for a Task.
-- [ ] T013 The oldest `tmux` it works with, and which distributions end `tmux` at logout.
+- [x] T012 **Done 2026-12-31 on Ubuntu 24.04, a virtual machine on this Mac (`tests/real_host.rs`): open, cut, the same shell after 30 seconds, End.** Try it on a host that is not this machine, as 045 T035 is open for a Task.
+- [ ] T013 **Partly measured 2026-12-31, in spec.md under "Tried on a second machine". Open: which version is the oldest that works, and a logout from an account that does not linger.** The oldest `tmux` it works with, and which distributions end `tmux` at logout.
 
 ## Slice 2: read files, Git and text (plan: [remote-read-931](../remote-read-931/plan.md))
 
@@ -32,8 +32,8 @@
 
 Left out of slice 2, or not tried:
 
-- [ ] T020 Measure one read over a real network, which the spec asks for first. No host other than loopback was tried.
-- [ ] T021 A host whose `sh`, `git` or `find` is not macOS's own: no Linux, BSD or busybox host was tried. A busybox `find` without
+- [ ] T020 **Measured 2026-12-31 to a virtual machine on this Mac, which is a virtual network and not a real one: a status or a file took about 0.4 s (median of nine, 360 to 430 ms), of which `ssh` alone is 0.1 s. A real network is not tried.** Measure one read over a real network, which the spec asks for first.
+- [x] T021 **Done 2026-12-31: all six scripts answered on Ubuntu 24.04 (dash, git 2.43, GNU find 4.9) and on Alpine 3.23 (BusyBox 1.37 `sh` and `find`, git 2.52), names with spaces, `$(` and a leading `-` included. No BSD host was tried.** A host whose `sh`, `git` or `find` is not macOS's own: no Linux, BSD or busybox host was tried. A busybox `find` without
   `-print0` cannot search names outside a repository, and text is searched only where there is a Git.
 - [x] T022 `.tervin/` there, its deny and ask rules. Built in slice 4, with the first line they can judge.
 - [ ] T023 Review's own surface, and panes that are not kept shells.
@@ -50,7 +50,7 @@ Left out of slice 3, or not tried:
 
 - [ ] T029 Specs, Roles, checks, Fetch, Resume, Archive and editing a filed Task there.
 - [ ] T030 One Board for one folder reached under two aliases or spelled two ways. Each has its own now.
-- [ ] T031 A launch on a host that is not this machine.
+- [x] T031 **Done 2026-12-31 on Ubuntu 24.04, the Pause setting included (`tests/real_host.rs`).** A launch on a host that is not this machine.
 
 ## Slice 4: a line Tervin types there (plan: [host-lines-931](../host-lines-931/plan.md))
 

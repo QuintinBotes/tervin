@@ -43,12 +43,13 @@ pub mod shell;
 /// What every remote run is drawn and recorded as, until a gate on the host is built.
 pub const NOT_GATED: &str = "not gated by Tervin";
 
-/// How far a launch on a host has been seen to work (FR-011). `Partial` until a launch, a
-/// dropped connection and a re-attach have each been observed on a host that is not the
-/// loopback fixture; the gate T035 records that.
+/// How far a launch on a host has been seen to work (FR-011). A launch, a cut connection and a
+/// re-attach were each observed on a second machine by `tests/real_host.rs`; `Partial` until a person
+/// has done what is left of 045's T035.
 pub fn capability() -> tervin_core::CapabilityLevel {
     tervin_core::CapabilityLevel::partial(
-        "observed on the loopback fixture only; not yet on a host you brought",
+        "observed with a stand-in agent on Ubuntu 24.04 with tmux 3.4, a virtual machine on one Mac; \
+         not yet with a real agent or across a closed lid",
     )
 }
 
@@ -1135,6 +1136,12 @@ fn listed(
             Heard::Ended,
             format!("ended on {alias} by signal {signal}, as tmux recorded it"),
         ),
+        // tmux before 3.3 names no signal, and 3.4 on Ubuntu can miss that the process ended until
+        // another of its own does. The pane is dead all the same.
+        (Some(&"1"), None, None) => (
+            Heard::Ended,
+            format!("ended on {alias}; tmux recorded neither a status nor a signal"),
+        ),
         // Dated, because the card keeps it for as long as the connection stays open.
         (Some(&"0"), _, _) => (
             Heard::Live,
@@ -1454,6 +1461,24 @@ fn cli_name(binary: &str) -> Result<&str> {
         .ok_or_else(|| CommandError::new("host_cli", "This profile names no agent binary."))
 }
 
+/// Put before a program in a pane's `sh -c`: where its `PATH` does not have it, `~/.local/bin` goes at
+/// the end of that `PATH`. Claude Code's installer puts `claude` there, and on Ubuntu only a login
+/// shell's start files add that folder, which a command sent by `ssh` does not read.
+const LOCAL_BIN: &str = "command -v \"$1\" >/dev/null 2>&1 || PATH=$PATH:$HOME/.local/bin; ";
+
+/// Said above `ready`, so nothing is made: tmux before 3.0 has no `send-keys -H`, and what a person types
+/// into a pane there is dropped without a word (seen on 2.6 and 2.9a).
+const TMUX_TOO_OLD: &str = "case \"$(tmux -V 2>/dev/null)\" in 'tmux 0.'*|'tmux 1.'*|'tmux 2.'*) \
+     echo \"tervin: old $(tmux -V)\"; exit 0;; esac\n";
+
+fn too_old(alias: &str, said: &str) -> String {
+    format!(
+        "{alias} has {said}. Tervin needs tmux 3.0 or newer there: an older one drops what you type. \
+         Nothing was made there.",
+        said = said.trim_start_matches("old").trim()
+    )
+}
+
 /// Start the CLI's own resume on the host (US5): a new tmux window in the run's session, or
 /// the session again where tmux no longer lists it, in the same worktree. Only after this
 /// process heard the run end or its session go, and only where the card offers it as
@@ -1508,17 +1533,11 @@ pub fn resume(
     // Through a `sh` that stays, as at launch, so a pause stops the CLI and not only its children.
     // It goes into the worktree itself: tmux starts a pane in the home directory where its `-c` is
     // gone, and another Tervin can remove the worktree before a slow script gets here.
-    let argv: Vec<&str> = [
-        "sh",
-        "-c",
-        "cd \"$1\" || exit 1; shift; \"$@\"; exit $?",
-        "sh",
-        &run.worktree,
-        cli,
-    ]
-    .into_iter()
-    .chain(words.iter().copied())
-    .collect();
+    let run_it = format!("cd \"$1\" || exit 1; shift; {LOCAL_BIN}\"$@\"; exit $?");
+    let argv: Vec<&str> = ["sh", "-c", &run_it, "sh", &run.worktree, cli]
+        .into_iter()
+        .chain(words.iter().copied())
+        .collect();
     // One that was moved there goes on in its own conversation and not in the folder's latest.
     let again = moving::again(task, &run.session);
     let argv = match &again {
@@ -1733,7 +1752,12 @@ pub fn preview(
     // process, the `sh` that waits for the agent, is left running: tmux sends SIGCONT to a
     // pane process it sees stop, so only the rest of its process group is stopped.
     let (hooks, needs) = match draft.disconnect {
-        Disconnect::Pause => (pause_hooks(), " pgrep"),
+        // Asked of the sh's own group, because BusyBox has a `pgrep` that knows no `-g`: the hooks
+        // would then stop nothing. One that knows it complains of nothing, found or not.
+        Disconnect::Pause => (
+            pause_hooks(),
+            "[ -z \"$(pgrep -g 0 2>&1 >/dev/null)\" ] || missing=\"$missing pgrep -g\"\n",
+        ),
         _ => (String::new(), ""),
     };
     let cli = cli_name(binary)?;
@@ -1769,8 +1793,12 @@ pub fn preview(
          branch={branch}\n\
          session={session}\n\
          missing=\n\
-         for b in git tmux{needs} {cli}; do command -v \"$b\" >/dev/null 2>&1 || missing=\"$missing $b\"; done\n\
+         for b in git tmux; do command -v \"$b\" >/dev/null 2>&1 || missing=\"$missing $b\"; done\n\
+         cli={cli}\n\
+         command -v \"$cli\" >/dev/null 2>&1 || [ -x \"$HOME/.local/bin/$cli\" ] || missing=\"$missing $cli\"\n\
+         {needs}\
          if [ -n \"$missing\" ]; then echo \"tervin: missing$missing\"; exit 0; fi\n\
+         {TMUX_TOO_OLD}\
          if ! git -C \"$repo\" cat-file -e \"$sha^{{commit}}\" 2>/dev/null; then echo 'tervin: no commit'; exit 0; fi\n\
          {READY}\
          if ! git -C \"$repo\" worktree add -q -b \"$branch\" \"$worktree\" \"$sha\"; then echo 'tervin: no worktree'; exit 0; fi\n\
@@ -1778,7 +1806,7 @@ pub fn preview(
          cat > \"$prompt\" <<'{delim}'\n\
          {prompt}\n\
          {delim}\n\
-         if ! tmux new-session -d -s \"$session\" -c \"$start\" sh -c 'p=$1; shift; \"$@\" \"$(cat \"$p\")\"; exit $?' sh \"$prompt\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks}; then\n\
+         if ! tmux new-session -d -s \"$session\" -c \"$start\" sh -c 'p=$1; shift; {LOCAL_BIN}\"$@\" \"$(cat \"$p\")\"; exit $?' sh \"$prompt\" {argv} \\; set-option -w -t \"=$session:\" remain-on-exit on{hooks}; then\n\
          if tmux has-session -t \"=$session\" 2>/dev/null; then echo 'tervin: unsure'; else echo 'tervin: no session'; fi\n\
          exit 0; fi\n\
          echo 'tervin: launched'\n",
@@ -1801,6 +1829,11 @@ pub fn preview(
              review note, Orbit's report and the Role's instructions.",
             argv.join(" "),
             prompt.len()
+        ),
+        format!(
+            "The script looks for {cli} on the PATH that sh has there and then in ~/.local/bin, \
+             where Claude Code's installer puts it. Where it is only there, the agent runs with \
+             that folder at the end of its PATH."
         ),
         format!(
             "Nothing else: no key, no environment variable, no file from this machine. The run \
@@ -2434,10 +2467,12 @@ fn send(alias: &str, shown: &HostPreview, ssh: &Ssh) -> std::result::Result<(), 
                 "host_missing",
                 format!(
                     "{alias} has no {names} on the PATH a non-interactive ssh command sees \
-                     there. Install {names} on {alias}, or put it on that PATH, and launch again."
+                     there. Tervin looked there, and for the agent's own CLI in ~/.local/bin too. \
+                     Install {names} on {alias}, or put it on that PATH, and launch again."
                 ),
             )
         }
+        Some(line) if line.starts_with("old tmux") => refused("host_missing", too_old(alias, line)),
         Some("no worktree") => refused(
             "host_worktree",
             format!(

@@ -35,6 +35,16 @@ marked superseded. Each entry below says what a person who used one of them does
 - A model that thinks before it answers sends that apart from the answer, and Tervin threw it away without a word while saying the
   endpoint had none. A Thread on Ollama now shows it under Show reasoning. It is never sent back to the model.
 
+### A Task on a Linux machine starts, and its end is read
+
+- An agent's CLI that is only in `~/.local/bin` there, where Claude Code's own installer puts it, is found. The preview says
+  where it is looked for (#931).
+- A run that tmux lists as ended without saying how is "ended", and its branch can be fetched. On Ubuntu 24.04 that was often
+  read as no answer.
+- "Pause the run" is refused where that machine's `pgrep` cannot find a process group, as on Alpine. It stopped nothing there.
+- A machine whose tmux is older than 3.0 is refused, with its version, before anything is made there. What you typed into such a
+  pane was dropped and nothing said so.
+
 ### What each agent host has, said for each host
 
 - Settings, Agent tools has a row for Orbit whether or not a host lists it. A host that leaves it out of its list says so, and a host
@@ -236,8 +246,8 @@ marked superseded. Each entry below says what a person who used one of them does
   space. "Stage all" could name another file.
 - It needs Git 2.15 or newer there, and says so. A repository with a split index is not read, because Git writes to it at every read.
 - The machine a sheet names is now the one a command goes to, also where your ssh config has a `Match sessiontype`.
-- Not yet: Review itself, a plain `ssh` pane, a Task on a host, and that project's `.tervin/`. No host other than this Mac over
-  loopback has been tried.
+- Not yet: Review itself, a plain `ssh` pane, a Task on a host, and that project's `.tervin/`. Tried on this Mac and on
+  Linux virtual machines on it, not over a real network.
 
 ### Tabs inside a split, and columns that scroll
 

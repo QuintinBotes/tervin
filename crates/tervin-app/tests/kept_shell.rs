@@ -255,6 +255,16 @@ fn a_host_without_tmux_is_named_and_nothing_is_made_or_listed() {
 }
 
 #[test]
+fn a_host_whose_tmux_would_drop_what_is_typed_is_refused_with_its_version() {
+    let host = host_or_return!(Tmux::StandIn("#!/bin/sh\necho 'tmux 2.9a'\n".into()));
+    let window = Window::new();
+    let refused = refusal(window.open(&host, &host.sheet()));
+    assert!(refused.message.contains("has tmux 2.9a"), "{refused:?}");
+    assert_eq!(shell::list(&window.store).unwrap(), vec![]);
+    assert_eq!(files(&host.root.join("home")), vec![]);
+}
+
+#[test]
 fn a_folder_reaches_the_host_as_one_word_and_a_missing_one_makes_nothing() {
     let host = host_or_return!(Tmux::Real);
     let window = Window::new();
@@ -486,6 +496,7 @@ fn nothing_is_forwarded_and_no_connection_is_shared_whatever_the_ssh_config_says
 
 /// A `tmux` that makes the session and then answers the control client without end.
 const ENDLESS_LINE: &str = "#!/bin/sh\n\
+    [ \"$1\" = -V ] && echo tmux 3.4 && exit 0\n\
     [ \"$1\" = new-session ] && exit 0\n\
     printf '%%begin 1 1 0\\n%%end 1 1 0\\n%%output %%0 '\n\
     exec yes | tr -d '\\n'\n";
@@ -584,7 +595,8 @@ fn the_sheet_says_what_the_persons_own_ssh_config_sends_or_goes_through() {
 fn a_host_that_answers_the_script_without_end_or_lists_a_million_panes_is_refused() {
     // Before it says whether it has a tmux: `command -v` finds it, so the flood is new-session's.
     let host = host_or_return!(Tmux::StandIn(
-        "#!/bin/sh\nexec yes 'tervin: opened?'\n".into()
+        "#!/bin/sh\n[ \"$1\" = -V ] && echo tmux 3.4 && exit 0\nexec yes 'tervin: opened?'\n"
+            .into()
     ));
     let window = Window::new();
     let started = Instant::now();
@@ -611,6 +623,7 @@ fn a_host_that_answers_the_script_without_end_or_lists_a_million_panes_is_refuse
     ] {
         let host = host_or_return!(Tmux::StandIn(
             "#!/bin/sh\n\
+         [ \"$1\" = -V ] && echo tmux 3.4 && exit 0\n\
          [ \"$1\" = new-session ] && exit 0\n\
          printf '%%begin 1 1 0\\n%%end 1 1 0\\n'\n\
          say() { printf '%%begin 1 1 1\\n'; cat; printf '%%end 1 1 1\\n'; }\n\

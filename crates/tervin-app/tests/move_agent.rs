@@ -159,11 +159,12 @@ impl World {
             std::fs::create_dir(new).unwrap();
         }
         let extra = format!(
-            "SetEnv PATH={}:{}:/usr/bin:/bin:/usr/sbin:/sbin TMUX_TMPDIR={} CLAUDE_CONFIG_DIR={}\n",
+            "SetEnv PATH={}:{}:/usr/bin:/bin:/usr/sbin:/sbin TMUX_TMPDIR={} CLAUDE_CONFIG_DIR={} HOME={}\n",
             bin.display(),
             tmux.parent().unwrap().display(),
             tmux_dir.display(),
-            config.display()
+            config.display(),
+            at.display()
         );
         let sshd = match SshdFixture::start_with(&extra) {
             Ok(sshd) => sshd,
@@ -754,6 +755,27 @@ fn one_missing_piece_moves_nothing_and_the_agent_can_carry_on_here() {
         "{said}"
     );
     program(&world.bin.join("claude"), &claude);
+
+    // An older tmux drops what is typed into the pane the agent would move to.
+    let tmux = std::fs::read(world.bin.join("tmux")).ok();
+    let _ = std::fs::remove_file(world.bin.join("tmux"));
+    program(&world.bin.join("tmux"), "#!/bin/sh\necho 'tmux 2.6'\n");
+    let said = refused();
+    assert!(said.contains("has tmux 2.6"), "{said}");
+    std::fs::remove_file(world.bin.join("tmux")).unwrap();
+    if let Some(tmux) = tmux {
+        program(&world.bin.join("tmux"), std::str::from_utf8(&tmux).unwrap());
+    }
+
+    // Where Claude Code's own installer puts it, which an `ssh` command's `PATH` need not have.
+    let local = world.at().join(".local/bin");
+    std::fs::create_dir_all(&local).unwrap();
+    let installed = local.join("claude");
+    std::fs::rename(world.bin.join("claude"), &installed).unwrap();
+    let command = world.check().command;
+    let found = format!("'{}' ", installed.display());
+    assert!(command.starts_with(&found), "{command}");
+    std::fs::rename(&installed, world.bin.join("claude")).unwrap();
     let row = world
         .state
         .store
