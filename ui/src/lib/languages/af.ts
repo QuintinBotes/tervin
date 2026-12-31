@@ -3111,6 +3111,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Toets: {command}",
   "providers.button.pending": "Wag tans vir die antwoord op die {name}-toets.",
   "providers.refused": "Die toets is nie laat loop nie: {error}",
+  "providers.muse.button": "Lees Muse se modelle",
+  "providers.muse.why":
+    "Begin `muse serve --provider echo` met `MUSE_NO_AUTO_UPDATE=1`, vra dit vir sy lys modelle en maak dit toe. Tervin het nie waargeneem of `muse serve` netwerkpogings maak of enigiets uit jou Muse-konfigurasie begin nie.",
+  "providers.muse.busy": "Wag vir Muse om met sy lys modelle te antwoord.",
+  "providers.muse.read":
+    "{models, plural, one {# model} other {# modelle}} gelees sedert Tervin begin het. 'n Begin bied hulle aan.",
+  "providers.muse.failed": "Muse se modelle is nie gelees nie: {error}",
   "settings.nav.isolation": "Isolasieverstekke",
   "settings.nav.isolation.line":
     "Wat docker geantwoord het, die vlak en image waarmee 'n begin hier begin, en 'n kontrole wat houers slegs begin wanneer gedruk word.",
@@ -5109,6 +5116,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "hangend",
   "graph.inspector.command": "Opdrag",
+  "graph.inspector.command.asked":
+    "{command} (soos die agent dit gevra het; die Thread sê wat 'n ander hook daarmee gedoen het)",
   "graph.inspector.result": "Resultaat",
   "graph.inspector.exit": "Afsluitkode",
   "graph.inspector.subagent": "Subagent",
@@ -5910,6 +5919,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "om die eerste reël daarin te sit.",
   "markdownView.nothingCanBeAddedTo": "Niks kan hier daaraan bygevoeg word nie: {notWritable}",
   "markdownView.imageNotLoaded": "[prent nie gelaai nie",
+  "museTrust.open": "Projeklêers vir Muse",
+  "museTrust.openWhy":
+    "Kyk watter van hierdie projek se lêers Muse kan laai, en besluit of Tervin dit toelaat.",
+  "museTrust.notLoaded":
+    "Tervin het Muse sonder vertroue in hierdie projek begin. Muse se dokumentasie sê dat dit dan nie die projek se skills, reëls, hooks en MCP-bedieners laai nie.",
+  "museTrust.allowed":
+    "Tervin het hierdie Thread begin met die projek se lêers toegelaat. Wat Muse daarmee gedoen het, rapporteer Muse self.",
+  "museTrust.title": "Laat Muse hierdie projek se lêers laai?",
+  "museTrust.reading": "Die lêers word gelees.",
+  "museTrust.programs":
+    "Hooks en MCP-bedieners is programme. As jy instem, kan Muse hulle met jou regte begin, en Tervin vra jou nie voordat hulle iets doen nie. 'n Plugin onder .agents/ kan sy eie saambring. Skills en reëls sê vir die agent wat om te doen.",
+  "museTrust.flag":
+    "As jy instem, begin Tervin Muse met --trust-workspace in hierdie gids, en in 'n checkout wat Tervin daaruit maak, solank die lêers presies hierdie is. Jou antwoord word bewaar, en Tervin gaan die lêers weer na by elke begin en hervatting. 'n Thread wat nou loop, verander nie.",
+  "museTrust.limits":
+    "Wat Tervin nie kan dek nie: Muse publiseer geen volledige lys van wat dit laai nie, dus kan dit dalk 'n lêer lees wat nie hier is nie. 'n Program wat 'n hook of MCP-bediener noem, is nie in die lys nie, en 'n plugin wat van elders geïnstalleer is, ook nie. Muse kan 'n veranderde lêer weer lees terwyl 'n Thread loop.",
+  "museTrust.folder": "Muse begin in",
+  "museTrust.repository": "Lêers word genoem vanaf",
+  "museTrust.digest": "Digest van die lys",
+  "museTrust.files": "Lêers ({count})",
+  "museTrust.none": "Tervin het geen lêers hier gevind waarvan bekend is dat Muse hulle laai nie.",
+  "museTrust.file": "{bytes} grepe, SHA-256 {digest}",
+  "museTrust.link": "deur 'n skakel bereik; die lêer is {link}",
+  "museTrust.hooks": "noem hooks: programme wat Muse kan laat loop",
+  "museTrust.servers": "noem MCP-bedieners: programme wat Muse kan begin",
+  "museTrust.unasked": "Jy het nie ingestem nie. Tervin begin Muse hier sonder vertroue in die projek.",
+  "museTrust.given": "Jy het met presies hierdie lêers ingestem ({at}).",
+  "museTrust.through":
+    "Daardie antwoord is vir {project} gegee. As jy dit hier terugtrek, eindig dit ook daar.",
+  "museTrust.stale":
+    "Jy het ingestem ({at}), maar die lêers is nie nou dieselfde nie, of nie almal kon gelees word nie. Solank dit so is, tel jou antwoord nie, en Tervin begin Muse hier sonder vertroue in die projek.",
+  "museTrust.changed": "Verander: {path}",
+  "museTrust.added": "Bygevoeg: {path}",
+  "museTrust.removed": "Verwyder: {path}",
+  "museTrust.problems": "Jy kan nie met hierdie lêers instem nie, want:",
+  "museTrust.agree": "Stem in met hierdie lêers",
+  "museTrust.withdraw": "Trek my antwoord terug",
+  "museTrust.decline": "Stem nie in nie",
+  "museTrust.close": "Maak toe",
+  "museTrust.again": "Lees die lêers weer",
+  "museTrust.answering": "Die lêers word weer nagegaan voordat jou antwoord bewaar word.",
   "notebook.isStillBeingSavedIt": "{path} word nog gestoor. Dit gaan oop wanneer dit klaar is.",
   "notebook.wroteBytesTo": "{bytes} grepe na {path} geskryf.",
   "notebook.noRunsOutputWentInto": "Geen run se uitvoer is daarin nie.",
@@ -6061,7 +6110,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code het CLAUDE.md / AGENTS.md-opsporing vas ingeprogrammeer (geverifieer in 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex lees AGENTS.md as sy instruksielêer",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse lees AGENTS.md, of CLAUDE.md waar daar geen AGENTS.md langsaan is nie, en slegs nadat jy die werkruimte in Muse vertrou het (waargeneem in 1.5.5)",
+    "Muse lees AGENTS.md, of CLAUDE.md waar daar geen AGENTS.md langsaan is nie, en slegs nadat die werkruimte vertrou is (waargeneem in 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI lees GEMINI.md as sy kontekslêer",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor lees .cursorrules en .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot lees .github/copilot-instructions.md",

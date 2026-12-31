@@ -49,6 +49,7 @@ import { dropImages, imageLevel, imageRefusal, pasteImage } from "../lib/images"
 // importing a component module to reach a pure function.
 import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { AgentLetters } from "./AgentLetters";
+import { MuseTrust } from "./MuseTrust";
 import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
 import { StagedAttachment, StagedNotes, usePromptMenus } from "./PromptMenus";
@@ -58,6 +59,7 @@ import { VerificationRecipe } from "./VerificationRecipe";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { beginSend, draftSent, useIsSending } from "../lib/threadsend";
 import { addressedThread, liveHandles } from "../surfaces/terminal/useComposer";
+import { CoveredText } from "../design/tervin/Covered";
 
 /**
  * Where the composer's next send goes. Two values and no third: an "auto" arm would be
@@ -1305,6 +1307,9 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
               </span>
             </div>
           )}
+          {thread.runtimeId === "muse" && threadCwd && (
+            <MuseTrust folder={threadCwd} trusted={thread.info?.metadata?.workspace_trusted} />
+          )}
           {caps && <CapabilityStrip caps={caps} />}
           {protocol && <div className={cn(META, "select-text")}>{protocol}</div>}
           {liveSubagents.map((progress, i) => (
@@ -1431,6 +1436,8 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
               could not reach the model picker was while watching a Thread use the
               wrong model. */}
           <LaunchPickers profile={profile} appliesToNext={!!thread?.info?.running} />
+          {/* Before the first prompt, because what Muse loads is settled when it starts. */}
+          {profile?.runtime_id === "muse" && !continuesThread && nextCwd && <MuseTrust folder={nextCwd} />}
           </>
           )}
 
@@ -3832,7 +3839,7 @@ function TimelineRow({
             {severityLabel(severity)}
           </span>
         )}
-        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] select-text">{event.summary}</span>
+        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] select-text"><CoveredText text={event.summary} /></span>
         {verdict && (
           <Badge variant="outline" data-testid="thread-event-claim">
             {t("thread.event.claim", { verdict })}

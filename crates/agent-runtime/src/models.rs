@@ -169,7 +169,6 @@ pub fn provider_of(runtime_id: &str) -> Option<ProviderId> {
         "claude-code" | "claude-code-acp" => Some(ProviderId::Anthropic),
         "codex" => Some(ProviderId::OpenAi),
         "gemini" | "gemini-acp" => Some(ProviderId::Google),
-        // Spec 003's id. Nothing registers it yet, so the Meta row lists no runtime.
         "muse" => Some(ProviderId::Meta),
         // shortcut: a hand-written `[[endpoint]]` whose id fits neither shape answers
         // `None`; see `is_model_endpoint_id` for why the id is not normalised.
@@ -394,10 +393,7 @@ mod tests {
             "the panel draws the rows in the table's order",
         );
 
-        // `muse` is spec 003's id and nothing registers it yet, so Meta is named by the
-        // table alone until that spec lands, and its row lists no runtime (plan Q2).
-        let mut ids = registered_ids();
-        ids.push("muse".to_string());
+        let ids = registered_ids();
         for provider in PROVIDERS {
             assert!(
                 ids.iter().any(|id| provider_of(id) == Some(provider.id)),

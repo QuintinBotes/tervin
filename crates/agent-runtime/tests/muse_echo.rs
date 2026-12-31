@@ -213,7 +213,7 @@ async fn a_projects_skill_loads_only_on_a_host_started_to_trust_the_workspace() 
         )
         .unwrap();
         if trusted {
-            // Around the adapter, which refuses the flag until T029's consent exists.
+            // Around the adapter, which passes the flag only on a person's answer and refuses it here.
             let inner = config.binary.take().unwrap();
             let outer = dir.path().join("muse-trusting");
             std::fs::write(

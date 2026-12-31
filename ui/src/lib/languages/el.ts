@@ -3163,6 +3163,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Δοκιμή: {command}",
   "providers.button.pending": "Αναμονή απάντησης στη δοκιμή του {name}.",
   "providers.refused": "Η δοκιμή δεν εκτελέστηκε: {error}",
+  "providers.muse.button": "Ανάγνωση των μοντέλων του Muse",
+  "providers.muse.why":
+    "Εκκινεί το `muse serve --provider echo` με `MUSE_NO_AUTO_UPDATE=1`, του ζητά τη λίστα μοντέλων και το κλείνει. Το Tervin δεν έχει παρατηρήσει αν το `muse serve` κάνει προσπάθειες σύνδεσης στο δίκτυο ή εκκινεί κάτι από τη διαμόρφωση του Muse σας.",
+  "providers.muse.busy": "Αναμονή να απαντήσει το Muse με τη λίστα μοντέλων του.",
+  "providers.muse.read":
+    "{models, plural, one {Διαβάστηκε # μοντέλο} other {Διαβάστηκαν # μοντέλα}} από τότε που ξεκίνησε το Tervin. Μια εκκίνηση τα προσφέρει.",
+  "providers.muse.failed": "Τα μοντέλα του Muse δεν διαβάστηκαν: {error}",
   "settings.nav.isolation": "Προεπιλογές απομόνωσης",
   "settings.nav.isolation.line":
     "Τι απάντησε το docker, η βαθμίδα και το image από τα οποία ξεκινά μια εκκίνηση εδώ, και ένας έλεγχος που ξεκινά container μόνο όταν πατηθεί.",
@@ -5201,6 +5208,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Καθολικό",
   "graph.inspector.ledger.pending": "εκκρεμεί",
   "graph.inspector.command": "Εντολή",
+  "graph.inspector.command.asked":
+    "{command} (όπως το ζήτησε ο agent. Το Thread λέει τι του έκανε ένα άλλο hook)",
   "graph.inspector.result": "Αποτέλεσμα",
   "graph.inspector.exit": "Κωδικός εξόδου",
   "graph.inspector.subagent": "Subagent",
@@ -6017,6 +6026,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "για να βάλετε την πρώτη γραμμή σε αυτό.",
   "markdownView.nothingCanBeAddedTo": "Δεν μπορεί να προστεθεί τίποτα σε αυτό εδώ: {notWritable}",
   "markdownView.imageNotLoaded": "[η εικόνα δεν φορτώθηκε",
+  "museTrust.open": "Αρχεία του έργου για το Muse",
+  "museTrust.openWhy":
+    "Δείτε ποια αρχεία αυτού του έργου μπορεί να φορτώσει το Muse και αποφασίστε αν το Tervin θα του το επιτρέπει.",
+  "museTrust.notLoaded":
+    "Το Tervin ξεκίνησε το Muse χωρίς εμπιστοσύνη σε αυτό το έργο. Η τεκμηρίωση του Muse λέει ότι τότε δεν φορτώνει τα skill, τους κανόνες, τα hook και τους server MCP του έργου.",
+  "museTrust.allowed":
+    "Το Tervin ξεκίνησε αυτό το Thread επιτρέποντας τα αρχεία του έργου. Τι έκανε το Muse με αυτά, το αναφέρει το ίδιο.",
+  "museTrust.title": "Να φορτώνει το Muse τα αρχεία αυτού του έργου;",
+  "museTrust.reading": "Ανάγνωση των αρχείων.",
+  "museTrust.programs":
+    "Τα hook και οι server MCP είναι προγράμματα. Αν συμφωνήσετε, το Muse μπορεί να τα ξεκινά με τα δικαιώματά σας, και το Tervin δεν σας ρωτά πριν ενεργήσουν. Ένα plugin στο .agents/ μπορεί να φέρει δικά του. Τα skill και οι κανόνες λένε στον agent τι να κάνει.",
+  "museTrust.flag":
+    "Αν συμφωνήσετε, το Tervin ξεκινά το Muse με --trust-workspace σε αυτόν τον φάκελο, και σε checkout που δημιουργεί από αυτόν, εφόσον τα αρχεία είναι ακριβώς αυτά. Η απάντησή σας διατηρείται, και το Tervin ελέγχει ξανά τα αρχεία σε κάθε εκκίνηση και συνέχιση. Ένα Thread που εκτελείται τώρα δεν αλλάζει.",
+  "museTrust.limits":
+    "Τι δεν μπορεί να καλύψει το Tervin: το Muse δεν δημοσιεύει πλήρη λίστα με όσα φορτώνει, οπότε μπορεί να διαβάσει ένα αρχείο που δεν βρίσκεται εδώ. Ένα πρόγραμμα που κατονομάζει ένα hook ή ένας server MCP δεν είναι στη λίστα, ούτε ένα plugin που εγκαταστάθηκε από αλλού. Το Muse μπορεί να διαβάσει ξανά ένα αλλαγμένο αρχείο όσο εκτελείται ένα Thread.",
+  "museTrust.folder": "Το Muse ξεκινά στο",
+  "museTrust.repository": "Τα αρχεία ονομάζονται από το",
+  "museTrust.digest": "Digest της λίστας",
+  "museTrust.files": "Αρχεία ({count})",
+  "museTrust.none": "Το Tervin δεν βρήκε εδώ αρχεία που είναι γνωστό ότι φορτώνει το Muse.",
+  "museTrust.file": "{bytes} byte, SHA-256 {digest}",
+  "museTrust.link": "προσπελάζεται μέσω συνδέσμου. Το αρχείο είναι το {link}",
+  "museTrust.hooks": "κατονομάζει hook: προγράμματα που μπορεί να εκτελέσει το Muse",
+  "museTrust.servers": "κατονομάζει server MCP: προγράμματα που μπορεί να ξεκινήσει το Muse",
+  "museTrust.unasked": "Δεν έχετε συμφωνήσει. Το Tervin ξεκινά το Muse εδώ χωρίς εμπιστοσύνη στο έργο.",
+  "museTrust.given": "Συμφωνήσατε με ακριβώς αυτά τα αρχεία ({at}).",
+  "museTrust.through":
+    "Αυτή η απάντηση δόθηκε για το {project}. Αν την ανακαλέσετε εδώ, παύει να ισχύει και εκεί.",
+  "museTrust.stale":
+    "Συμφωνήσατε ({at}), αλλά τα αρχεία δεν είναι πλέον τα ίδια ή κάποια από αυτά δεν μπόρεσαν να διαβαστούν. Όσο συμβαίνει αυτό, η απάντησή σας δεν ισχύει, και το Tervin ξεκινά το Muse εδώ χωρίς εμπιστοσύνη στο έργο.",
+  "museTrust.changed": "Άλλαξε: {path}",
+  "museTrust.added": "Προστέθηκε: {path}",
+  "museTrust.removed": "Αφαιρέθηκε: {path}",
+  "museTrust.problems": "Δεν μπορείτε να συμφωνήσετε με αυτά τα αρχεία, επειδή:",
+  "museTrust.agree": "Συμφωνώ με αυτά τα αρχεία",
+  "museTrust.withdraw": "Ανάκληση της απάντησής μου",
+  "museTrust.decline": "Δεν συμφωνώ",
+  "museTrust.close": "Κλείσιμο",
+  "museTrust.again": "Νέα ανάγνωση των αρχείων",
+  "museTrust.answering": "Τα αρχεία ελέγχονται ξανά πριν διατηρηθεί η απάντησή σας.",
   "notebook.isStillBeingSavedIt": "Το {path} αποθηκεύεται ακόμη. Ανοίγει όταν ολοκληρωθεί.",
   "notebook.wroteBytesTo": "Γράφτηκαν {bytes} byte στο {path}.",
   "notebook.noRunsOutputWentInto": "Η έξοδος κανενός run δεν μπήκε σε αυτό.",
@@ -6171,7 +6220,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Το Claude Code έχει σταθερή ανακάλυψη για CLAUDE.md / AGENTS.md (επαληθεύτηκε στην 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Το Codex διαβάζει το AGENTS.md ως αρχείο οδηγιών του",
   "projectInstructions.museReadsAgentsMdOr":
-    "Το Muse διαβάζει το AGENTS.md, ή το CLAUDE.md όπου δεν υπάρχει AGENTS.md δίπλα του, και μόνο αφού εμπιστευτείτε το workspace στο Muse (παρατηρήθηκε στην 1.5.5)",
+    "Το Muse διαβάζει το AGENTS.md, ή το CLAUDE.md όπου δεν υπάρχει AGENTS.md δίπλα του, και μόνο αφού το workspace θεωρηθεί έμπιστο (παρατηρήθηκε στην 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Το Gemini CLI διαβάζει το GEMINI.md ως αρχείο context του",
   "projectInstructions.cursorReadsCursorrulesAndCursor":
     "Το Cursor διαβάζει τα .cursorrules και .cursor/rules/",

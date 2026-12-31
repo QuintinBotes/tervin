@@ -3060,6 +3060,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Test: {command}",
   "providers.button.pending": "Čeká se na odpověď testu {name}.",
   "providers.refused": "Test se nespustil: {error}",
+  "providers.muse.button": "Přečíst modely Muse",
+  "providers.muse.why":
+    "Spustí `muse serve --provider echo` s `MUSE_NO_AUTO_UPDATE=1`, vyžádá si seznam modelů a zavře ho. Tervin nepozoroval, zda se `muse serve` pokouší o síťové spojení nebo spouští něco z vaší konfigurace Muse.",
+  "providers.muse.busy": "Čeká se, až Muse odpoví seznamem modelů.",
+  "providers.muse.read":
+    "Od spuštění Tervinu {models, plural, one {přečten # model} few {přečteny # modely} other {přečteno # modelů}}. Spuštění je nabízí.",
+  "providers.muse.failed": "Modely Muse se nepřečetly: {error}",
   "settings.nav.isolation": "Výchozí izolace",
   "settings.nav.isolation.line":
     "Co odpověděl docker, z jaké úrovně a image tady spuštění vychází, a kontrola, která spouští kontejnery jen po stisku.",
@@ -5025,6 +5032,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "čeká",
   "graph.inspector.command": "Příkaz",
+  "graph.inspector.command.asked":
+    "{command} (jak o něj požádal agent; Thread říká, co s ním udělal jiný hook)",
   "graph.inspector.result": "Výsledek",
   "graph.inspector.exit": "Návratový kód",
   "graph.inspector.subagent": "Podagent",
@@ -5827,6 +5836,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "a vložte do něj první řádek.",
   "markdownView.nothingCanBeAddedTo": "Tady se k němu nedá nic přidat: {notWritable}",
   "markdownView.imageNotLoaded": "[obrázek nenačten",
+  "museTrust.open": "Soubory projektu pro Muse",
+  "museTrust.openWhy":
+    "Podívejte se, které soubory tohoto projektu může Muse načíst, a rozhodněte, zda mu to Tervin povolí.",
+  "museTrust.notLoaded":
+    "Tervin spustil Muse bez důvěry v tento projekt. Dokumentace Muse říká, že pak nenačítá dovednosti, pravidla, hooky a servery MCP projektu.",
+  "museTrust.allowed":
+    "Tervin spustil tento Thread s povolenými soubory projektu. Co s nimi Muse udělal, hlásí sám Muse.",
+  "museTrust.title": "Povolit Muse načíst soubory tohoto projektu?",
+  "museTrust.reading": "Soubory se čtou.",
+  "museTrust.programs":
+    "Hooky a servery MCP jsou programy. Pokud souhlasíte, Muse je může spouštět s vašimi právy a Tervin se vás nezeptá, než začnou jednat. Plugin pod .agents/ může přinést vlastní. Dovednosti a pravidla říkají agentovi, co má dělat.",
+  "museTrust.flag":
+    "Pokud souhlasíte, Tervin spouští Muse s --trust-workspace v této složce a v checkoutu, který z ní Tervin vytvoří, pokud jsou soubory přesně tyto. Vaše odpověď se uloží a Tervin soubory znovu kontroluje při každém spuštění a obnovení. Thread, který právě běží, se nemění.",
+  "museTrust.limits":
+    "Co Tervin nedokáže pokrýt: Muse nezveřejňuje úplný seznam toho, co načítá, takže může přečíst soubor, který tu není. Program, který hook nebo server MCP uvádí, v seznamu není a není v něm ani plugin nainstalovaný odjinud. Muse může změněný soubor přečíst znovu, zatímco Thread běží.",
+  "museTrust.folder": "Muse se spouští v",
+  "museTrust.repository": "Soubory jsou pojmenovány od",
+  "museTrust.digest": "Digest seznamu",
+  "museTrust.files": "Soubory ({count})",
+  "museTrust.none": "Tervin tu nenašel žádné soubory, o kterých je známo, že je Muse načítá.",
+  "museTrust.file": "Bajty: {bytes}, SHA-256 {digest}",
+  "museTrust.link": "vede sem odkaz; soubor je {link}",
+  "museTrust.hooks": "uvádí hooky: programy, které Muse může spustit",
+  "museTrust.servers": "uvádí servery MCP: programy, které Muse může spustit",
+  "museTrust.unasked": "Váš souhlas nebyl dán. Tervin tu spouští Muse bez důvěry v projekt.",
+  "museTrust.given": "Váš souhlas byl dán přesně k těmto souborům ({at}).",
+  "museTrust.through":
+    "Tato odpověď byla dána pro {project}. Když ji vezmete zpět tady, přestane platit i tam.",
+  "museTrust.stale":
+    "Váš souhlas byl dán ({at}), ale soubory teď nejsou stejné nebo se nepodařilo přečíst všechny. Dokud to tak je, vaše odpověď neplatí a Tervin tu spouští Muse bez důvěry v projekt.",
+  "museTrust.changed": "Změněno: {path}",
+  "museTrust.added": "Přidáno: {path}",
+  "museTrust.removed": "Odebráno: {path}",
+  "museTrust.problems": "S těmito soubory nemůžete souhlasit, protože:",
+  "museTrust.agree": "Souhlasím s těmito soubory",
+  "museTrust.withdraw": "Vzít mou odpověď zpět",
+  "museTrust.decline": "Nesouhlasím",
+  "museTrust.close": "Zavřít",
+  "museTrust.again": "Přečíst soubory znovu",
+  "museTrust.answering": "Soubory se znovu kontrolují, než se vaše odpověď uloží.",
   "notebook.isStillBeingSavedIt": "{path} se ještě ukládá. Otevře se, až to bude hotové.",
   "notebook.wroteBytesTo": "Do {path} zapsáno (bajty: {bytes}).",
   "notebook.noRunsOutputWentInto": "Do souboru nešel výstup žádného běhu.",
@@ -5976,7 +6025,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code má hledání CLAUDE.md / AGENTS.md pevně zabudované (ověřeno ve 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex čte AGENTS.md jako svůj soubor s pokyny",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse čte AGENTS.md, nebo CLAUDE.md, kde vedle něj není AGENTS.md, a jen poté, co v Muse pracovnímu prostoru důvěřujete (pozorováno v 1.5.5)",
+    "Muse čte AGENTS.md, nebo CLAUDE.md, kde vedle něj není AGENTS.md, a jen poté, co je pracovnímu prostoru udělena důvěra (pozorováno v 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI čte GEMINI.md jako svůj kontextový soubor",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor čte .cursorrules a .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot čte .github/copilot-instructions.md",

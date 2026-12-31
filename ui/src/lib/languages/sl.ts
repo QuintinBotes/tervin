@@ -3089,6 +3089,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Preizkusi: {command}",
   "providers.button.pending": "Čakam na odgovor preizkusa {name}.",
   "providers.refused": "Preizkus ni bil izveden: {error}",
+  "providers.muse.button": "Preberi modele Muse",
+  "providers.muse.why":
+    "Zažene `muse serve --provider echo` z `MUSE_NO_AUTO_UPDATE=1`, zahteva seznam modelov in ga zapre. Tervin ni opazil, ali `muse serve` poskuša uporabiti omrežje ali zažene kaj iz vaše konfiguracije Muse.",
+  "providers.muse.busy": "Čakam, da Muse odgovori s seznamom modelov.",
+  "providers.muse.read":
+    "Od zagona Tervina {models, plural, one {prebran # model} two {prebrana # modela} few {prebrani # modeli} other {prebranih # modelov}}. Zagon jih ponudi.",
+  "providers.muse.failed": "Modeli Muse niso bili prebrani: {error}",
   "settings.nav.isolation": "Privzeta izolacija",
   "settings.nav.isolation.line":
     "Kaj je odgovoril docker, raven in slika, s katerima se tukaj začne zagon, in preverjanje, ki zažene vsebnike samo ob pritisku.",
@@ -5081,6 +5088,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "v teku",
   "graph.inspector.command": "Ukaz",
+  "graph.inspector.command.asked":
+    "{command} (kot ga je zahteval agent; Thread pove, kaj je z njim naredila druga kljuka)",
   "graph.inspector.result": "Rezultat",
   "graph.inspector.exit": "Izhodna koda",
   "graph.inspector.subagent": "Podagent",
@@ -5881,6 +5890,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "in vanjo vpišite prvo vrstico.",
   "markdownView.nothingCanBeAddedTo": "Tu ji ni mogoče nič dodati: {notWritable}",
   "markdownView.imageNotLoaded": "[slika ni naložena",
+  "museTrust.open": "Datoteke projekta za Muse",
+  "museTrust.openWhy":
+    "Poglejte, katere datoteke tega projekta lahko Muse naloži, in odločite, ali mu Tervin to dovoli.",
+  "museTrust.notLoaded":
+    "Tervin je zagnal Muse brez zaupanja v ta projekt. Dokumentacija Muse pravi, da takrat ne naloži veščin, pravil, kljuk in strežnikov MCP projekta.",
+  "museTrust.allowed":
+    "Tervin je zagnal ta Thread z dovoljenimi datotekami projekta. Kaj je Muse z njimi naredil, poroča sam.",
+  "museTrust.title": "Naj Muse naloži datoteke tega projekta?",
+  "museTrust.reading": "Berem datoteke.",
+  "museTrust.programs":
+    "Kljuke in strežniki MCP so programi. Če se strinjate, jih lahko Muse zažene z vašimi pravicami, Tervin pa vas ne vpraša, preden kaj naredijo. Vtičnik v .agents/ lahko prinese svoje. Veščine in pravila agentu povedo, kaj naj dela.",
+  "museTrust.flag":
+    "Če se strinjate, Tervin zaganja Muse z --trust-workspace v tej mapi in v delovni kopiji, ki jo naredi iz nje, dokler so datoteke natanko te. Vaš odgovor se shrani, Tervin pa datoteke znova preveri ob vsakem zagonu in nadaljevanju. Thread, ki zdaj teče, se ne spremeni.",
+  "museTrust.limits":
+    "Česa Tervin ne more zajeti: Muse ne objavlja celotnega seznama tega, kar naloži, zato lahko prebere datoteko, ki je ni tukaj. Programa, ki ga navaja kljuka ali strežnik MCP, ni na seznamu, prav tako ne vtičnika, nameščenega od drugod. Muse lahko spremenjeno datoteko znova prebere, medtem ko Thread teče.",
+  "museTrust.folder": "Muse se zažene v",
+  "museTrust.repository": "Datoteke so poimenovane od",
+  "museTrust.digest": "Zgoščena vrednost seznama",
+  "museTrust.files": "Datoteke ({count})",
+  "museTrust.none": "Tervin tukaj ni našel datotek, za katere je znano, da jih Muse naloži.",
+  "museTrust.file": "Bajti: {bytes}, SHA-256 {digest}",
+  "museTrust.link": "do nje vodi povezava; datoteka je {link}",
+  "museTrust.hooks": "navaja kljuke: programe, ki jih Muse lahko požene",
+  "museTrust.servers": "navaja strežnike MCP: programe, ki jih Muse lahko zažene",
+  "museTrust.unasked": "Niste se strinjali. Tervin tukaj zaganja Muse brez zaupanja v projekt.",
+  "museTrust.given": "Strinjali ste se natanko s temi datotekami ({at}).",
+  "museTrust.through": "Ta odgovor je bil dan za {project}. Če ga vzamete nazaj tukaj, preneha tudi tam.",
+  "museTrust.stale":
+    "Strinjali ste se ({at}), vendar datoteke zdaj niso iste ali pa vseh ni bilo mogoče prebrati. Dokler je tako, vaš odgovor ne šteje in Tervin tukaj zaganja Muse brez zaupanja v projekt.",
+  "museTrust.changed": "Spremenjeno: {path}",
+  "museTrust.added": "Dodano: {path}",
+  "museTrust.removed": "Odstranjeno: {path}",
+  "museTrust.problems": "S temi datotekami se ne morete strinjati, ker:",
+  "museTrust.agree": "Strinjam se s temi datotekami",
+  "museTrust.withdraw": "Vzemi moj odgovor nazaj",
+  "museTrust.decline": "Ne strinjam se",
+  "museTrust.close": "Zapri",
+  "museTrust.again": "Znova preberi datoteke",
+  "museTrust.answering": "Datoteke se znova preverjajo, preden se vaš odgovor shrani.",
   "notebook.isStillBeingSavedIt": "{path} se še shranjuje. Odpre se, ko bo to končano.",
   "notebook.wroteBytesTo": "V {path} zapisano bajtov: {bytes}.",
   "notebook.noRunsOutputWentInto": "Vanj ni šel izpis nobenega zagona.",
@@ -6030,7 +6078,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code ima vgrajeno odkrivanje CLAUDE.md / AGENTS.md (preverjeno v 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex bere AGENTS.md kot datoteko z navodili",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse bere AGENTS.md ali CLAUDE.md, kjer ob njem ni AGENTS.md, in le potem, ko v Muse zaupate delovnemu prostoru (opaženo v 1.5.5)",
+    "Muse bere AGENTS.md ali CLAUDE.md, kjer ob njem ni AGENTS.md, in le, ko je delovni prostor zaupanja vreden (opaženo v 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI bere GEMINI.md kot datoteko s kontekstom",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor bere .cursorrules in .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot bere .github/copilot-instructions.md",

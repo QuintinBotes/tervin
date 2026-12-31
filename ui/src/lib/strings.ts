@@ -1864,7 +1864,7 @@ export const STRINGS = {
   // otherwise be a list that appears with nothing having said it would.
   "thread.composer.reply": "Reply to the agent… @ attaches a file or addresses a live Thread",
   // Spec 030: the two mid-turn sentences, each a claim about what the chord does. The
-  // second never says "steer" or "queued": the runtime has not been observed doing either.
+  // second never says "steer" or "queued": the runtime does not say when it reads the prompt.
   "thread.composer.steer": "Steer the running turn. ⌘⏎ sends this into it.",
   "thread.composer.joins":
     "The agent is working. ⌘⏎ sends this into the same conversation without stopping the turn.",
@@ -3485,6 +3485,12 @@ export const STRINGS = {
   "providers.button.cli": "Test: {command}",
   "providers.button.pending": "Waiting for the answer to the {name} test.",
   "providers.refused": "The test was not run: {error}",
+  "providers.muse.button": "Read Muse's models",
+  "providers.muse.why":
+    "Starts `muse serve --provider echo` with `MUSE_NO_AUTO_UPDATE=1`, asks it for its model list and closes it. Tervin has not observed whether `muse serve` makes network attempts or starts anything from your Muse configuration.",
+  "providers.muse.busy": "Waiting for Muse to answer with its model list.",
+  "providers.muse.read": "{models, plural, one {# model} other {# models}} read since Tervin started. A launch offers them.",
+  "providers.muse.failed": "Muse's models were not read: {error}",
   "settings.nav.isolation": "Isolation defaults",
   "settings.nav.isolation.line":
     "What docker answered, the tier and image a launch here starts from, and a check that starts containers only when pressed.",
@@ -5544,6 +5550,7 @@ export const STRINGS = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "pending",
   "graph.inspector.command": "Command",
+  "graph.inspector.command.asked": "{command} (as the agent asked for it; the Thread says what another hook did to it)",
   "graph.inspector.result": "Result",
   "graph.inspector.exit": "Exit code",
   "graph.inspector.subagent": "Subagent",
@@ -6363,6 +6370,47 @@ export const STRINGS = {
   "markdownView.nothingCanBeAddedTo": "Nothing can be added to it here: {notWritable}",
   "markdownView.imageNotLoaded": "[image not loaded",
 
+  // components/MuseTrust.tsx
+  "museTrust.open": "Project files for Muse",
+  "museTrust.openWhy":
+    "See which of this project's files Muse can load, and decide whether Tervin lets it.",
+  "museTrust.notLoaded":
+    "Tervin started Muse without trust in this project. Muse's documentation says it then does not load the project's skills, rules, hooks and MCP servers.",
+  "museTrust.allowed":
+    "Tervin started this Thread with the project's files allowed. What Muse did with them it reports itself.",
+  "museTrust.title": "Let Muse load this project's files?",
+  "museTrust.reading": "Reading the files.",
+  "museTrust.programs":
+    "Hooks and MCP servers are programs. If you agree, Muse can start them with your rights, and Tervin does not ask you before they act. A plugin under .agents/ may bring its own. Skills and rules tell the agent what to do.",
+  "museTrust.flag":
+    "If you agree, Tervin starts Muse with --trust-workspace in this folder, and in a checkout it cuts from it, as long as the files are exactly these. Your answer is kept, and Tervin checks the files again at every start and resume. A Thread that is running now does not change.",
+  "museTrust.limits":
+    "What Tervin cannot cover: Muse publishes no full list of what it loads, so it may read a file that is not here. A program that a hook or MCP server names is not in the list, and neither is a plugin installed from elsewhere. Muse can read a changed file again while a Thread runs.",
+  "museTrust.folder": "Muse starts in",
+  "museTrust.repository": "Files are named from",
+  "museTrust.digest": "Digest of the list",
+  "museTrust.files": "Files ({count})",
+  "museTrust.none": "Tervin found no files here that Muse is known to load.",
+  "museTrust.file": "{bytes} bytes, SHA-256 {digest}",
+  "museTrust.link": "reached by a link; the file is {link}",
+  "museTrust.hooks": "names hooks: programs Muse can run",
+  "museTrust.servers": "names MCP servers: programs Muse can start",
+  "museTrust.unasked": "You have not agreed. Tervin starts Muse here without trust in the project.",
+  "museTrust.given": "You agreed to exactly these files ({at}).",
+  "museTrust.through": "That answer was given for {project}. Taking it back here ends it there too.",
+  "museTrust.stale":
+    "You agreed ({at}), but the files are not the same now, or not all of them could be read. While that is so your answer does not count, and Tervin starts Muse here without trust in the project.",
+  "museTrust.changed": "Changed: {path}",
+  "museTrust.added": "Added: {path}",
+  "museTrust.removed": "Removed: {path}",
+  "museTrust.problems": "You cannot agree to these files, because:",
+  "museTrust.agree": "Agree to these files",
+  "museTrust.withdraw": "Take my answer back",
+  "museTrust.decline": "Do not agree",
+  "museTrust.close": "Close",
+  "museTrust.again": "Read the files again",
+  "museTrust.answering": "Checking the files again before your answer is kept.",
+
   // components/Notebook.tsx
   "notebook.isStillBeingSavedIt": "{path} is still being saved. It opens when that is done.",
   "notebook.wroteBytesTo": "Wrote {bytes} bytes to {path}.",
@@ -6523,7 +6571,7 @@ export const STRINGS = {
     "Claude Code hardcodes CLAUDE.md / AGENTS.md discovery (verified in 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex reads AGENTS.md as its instruction file",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, and only after you trust the workspace in Muse (observed in 1.5.5)",
+    "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, and only once the workspace is trusted (observed in 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI reads GEMINI.md as its context file",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor reads .cursorrules and .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

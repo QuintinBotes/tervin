@@ -376,14 +376,14 @@
   },
   "muse": {
     "agents": {
-      "evidence": "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, and only after you trust the workspace in Muse (observed in 1.5.5)",
+      "evidence": "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, and only once the workspace is trusted (observed in 1.5.5)",
       "readership": "after_trust"
     },
     "claude_local": {
       "readership": "ignored"
     },
     "claude_md": {
-      "evidence": "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, and only after you trust the workspace in Muse (observed in 1.5.5)",
+      "evidence": "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, and only once the workspace is trusted (observed in 1.5.5)",
       "readership": "after_trust"
     },
     "cline_rules": {

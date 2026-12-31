@@ -136,8 +136,9 @@ Tervin ends Codex's process and the Thread says so, to be resumed. A Thread star
 `danger-full-access` is refused by name. Codex's own hooks are listed with the session as Codex
 reports them, and one that blocks is a refusal credited to that hook, never to Tervin. All of
 this paragraph is exercised against a test peer speaking the protocol over a real pipe
-(`crates/agent-runtime/tests/codex_app_server.rs`); none of it has been observed on a real Codex
-turn yet, and the capability strip says partial for each.
+(`crates/agent-runtime/tests/codex_app_server.rs`); on a real Codex turn, only a
+refused command has been observed (codex-cli 0.180.0: it did not run), and the capability strip says
+partial for the rest.
 
 A resumed Thread is held open the same way and with the same policy, so it is gated as a new one
 is. Tervin first reads where the thread ran (`thread/read`): in that directory it is a
@@ -162,17 +163,16 @@ A real codex-cli 0.169.0 took a fork of a real conversation and answered with a 
 (`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); no live run has read a copy back or
 sent it a prompt, so what a copy remembers is not observed and the capability is partial.
 
-**A Claude Code Thread has the same Fork, and Tervin has not seen a real one work yet.** Tervin starts
-Claude Code with `--resume` and `--fork-session`, which its documentation says copies the conversation
-and leaves the original as it was. The menu says that this was not seen, and Tervin checks each one
-itself. Before the copy starts it reads the original's transcript in Claude Code's folder; it is
+**A Claude Code Thread has the same Fork.** Tervin starts Claude Code with `--resume` and
+`--fork-session`. Claude Code 2.1.358 was seen to do it on 2026-12-29: the copy had a session of its
+own and remembered the original, whose file was unchanged. Tervin still checks each one itself. Before the copy starts it reads the original's transcript in Claude Code's folder; it is
 refused where there is none. Claude Code makes and names the copy with its first prompt, so until then
 a fork is a promise and cannot be resumed. If Claude Code then answers in the original session, or the
 copy has written in the original's file when its first turn ends, Tervin stops it and says that your
 prompt may be in the original. If the original is unchanged, the session's diagnostics say so and the
 menu's note changes until Tervin is closed. Where the original's file grew by something else, or could
 not be read, that is said instead. Permissions you granted for the session are not copied. This is
-exercised against a scripted `claude` (`crates/agent-runtime/tests/claude_fork.rs`), and
+also exercised against a scripted `claude` (`crates/agent-runtime/tests/claude_fork.rs`), and
 `a_real_conversation_is_copied_and_shortened_and_the_original_is_unchanged` there is the live check,
 behind `TERVIN_LIVE_CLAUDE=1`. For every other runtime Fork is off, and the menu says to use Copy
 context bundle.
@@ -184,8 +184,8 @@ endpoint and `codex exec` have none that Tervin knows, and the menu says so. It 
 cannot be undone, and it is off during a turn. The timeline here stays whole, and says **Conversation
 shortened** only when the agent reports it. Claude Code gives a token count from before, and one from
 after in some versions; Codex gives none; Tervin works out neither. An ACP agent has no report for it,
-so there you see its answer and nothing else. No real agent has been seen doing it for Tervin yet: the
-live checks are the Claude Code one above and, behind `TERVIN_LIVE_CODEX=1`,
+so there you see its answer and nothing else. Claude Code 2.1.358 and
+codex-cli 0.180.0 were each seen to do it once, on 2026-12-29, by the Claude Code check above and, behind `TERVIN_LIVE_CODEX=1`,
 `a_real_codex_shortens_its_conversation_and_says_so` (`crates/agent-runtime/tests/codex_app_server.rs`).
 
 `codex exec` is not steerable. It is one non-interactive turn: there is no channel to send
@@ -227,7 +227,9 @@ in `agents.toml`), off. A new Thread you start in the composer under such a prof
 own and over `codex app-server`, goes on when you quit Tervin. A Thread that is not kept although its
 profile asks says so when it starts if you resumed it, or started it in your own files or on `codex exec`;
 a fork's and a Task's end with Tervin and do not say so. A profile with a secret by a local address is refused, because that address closes with
-Tervin. No real Codex turn has been seen to go on this way, so the capability is Partial.
+Tervin. One real Codex turn was seen to go on this way for a minute and to have its waiting question answered by
+the next Tervin (codex-cli 0.180.0). Hours, and quitting the real window, were not tried, so the
+capability is Partial.
 
 - **While Tervin is closed nothing is answered.** The agent waits at its next question. After 24 hours
   with no Tervin it is ended.
@@ -310,16 +312,54 @@ before its own rules, for every agent that asks Tervin.
 
 ## Muse Code
 
-**Not launchable yet, and Settings does not list it.** The adapter is built
-(`crates/agent-runtime/src/muse/`): it holds one `muse serve` per Thread over its stdio, starts
-every session in Muse's `promptUnmatched` mode so each stage no saved Muse rule allows is put to
-Tervin, and answers with Muse's own allow-once or deny choice. What it waits on is one fact
-nobody has observed: which of Muse's permission profiles asks Tervin before a stage runs. That
-shows only in a real model turn on your own Muse configuration, and Muse's own default is not a
-safe guess: on 1.5.5, with an empty configuration, it is `:auto-review`, where an AI answers and not you. Until it is observed every launch is
-refused, and Muse is registered with nothing.
+Tervin holds one `muse serve` per Thread over its stdio (`crates/agent-runtime/src/muse/`), on your
+own Muse sign-in, which it does not read. Settings, Agent tools offers a profile for it where
+`muse --version` answered as Muse Code. The first run does not add one by itself. A profile's arguments
+may be options only, with a value joined as `--option=value`: a bare word before `serve` is another Muse
+command or a prompt, and is refused.
 
-What it will do once it is, each held by a test against a peer that speaks Muse's protocol over
+**What has been seen is one refused shell command, on Muse Code 1.5.5** (2026-12-29,
+`specs/003-muse-runtime/research.md` R12): Muse asked, Tervin refused, Muse recorded the refusal as
+Tervin's, and the command did not run. So the gate is Partial until the first request is answered in your
+own session, and stays Partial on another version or protocol schema. Every session starts on Muse's
+`:ask-me` permission profile, the one that was seen to ask, and in its `promptUnmatched` mode. Muse's own
+default is not used: on 1.5.5 it is `:auto-review`, where an AI answers and not you.
+
+**Not everything is asked.** Muse describes `:ask-me` as "Edits workspace and temporary files; requires
+approval for protected writes, new network targets, and other restricted actions", so an edit in the
+workspace can happen without a question. Your saved Muse rules settle what they allow, and Muse's approval
+judge can settle a request before you do; Tervin then takes its question back and says who settled it. In
+the one request seen the judge settled nothing.
+
+**A project's own Muse files are loaded only after you agree to them.** Muse loads a project's skills,
+rules and hooks, and starts its MCP servers, only when it is told to trust the workspace. **Project files
+for Muse**, beside the model in the composer and on a Muse Thread, lists each file with its size and
+SHA-256. Hooks and MCP servers are programs: Muse can start them with your rights, and Tervin does not ask
+you before they act. If you agree, Tervin starts Muse with `--trust-workspace` in that folder, and in a
+checkout it cuts from it, for as long as the files are exactly those. It reads them again at every start and
+resume, and once more after Muse opened the session and before a prompt is sent. While one is changed, added
+or removed, or cannot be read, your answer does not count, and the sheet names the file. Without your answer
+Muse starts without the flag and the Thread says so. This answer and the one for `.tervin/` are apart: neither
+gives the other. A profile, a `.tervin/` file or an agent cannot give it, and a profile that runs Muse with the
+flag among its arguments is refused, whichever adapter it names. In a terminal, what you start is yours, a saved
+layout of your own included.
+
+A resumed session that Muse opens in another folder than its Thread's is ended before a prompt is sent.
+
+The list holds `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `.muse/hooks.json`, `.mcp.json`, `.agents/`,
+`.claude/skills/` and `.codex/skills/`, in every folder from the one Muse starts in up to the repository's
+root. You cannot agree where a link leads out of the project, a file cannot be read or is over 8 MiB, there
+are more than 2000 entries, the folder is not in a Git repository, or there is a Sapling or Mercurial one,
+whose hooks Muse could run. **What it cannot cover**: Muse publishes no full list of what it loads; a program
+a hook or MCP server names is not in it, nor a plugin installed from elsewhere; and Muse can read a changed
+file again while a Thread runs. On Muse Code 1.5.5 a project's `AGENTS.md` reached the model
+with your answer and did not without it; hooks and MCP servers were not tried. Trust you saved in Muse yourself
+is not read here.
+
+**Not in a container and not on another machine.** Tervin cannot yet stop a Muse container it started. On a
+host nothing would be asking you. Both are refused with a sentence.
+
+Each of these is held by a test against a peer that speaks Muse's protocol over
 a real pipe: a denied stage does not run and Muse is told why
 (`a_denied_shell_stage_never_runs_and_muse_is_told_why`); an allowance is for that stage once,
 never for the session (`an_allowed_stage_is_answered_approved_once_and_never_for_the_session`);
@@ -336,10 +376,20 @@ Every `muse` Tervin starts runs with `MUSE_NO_AUTO_UPDATE=1`, because the launch
 checks for an update with `curl` on every invocation.
 
 Muse's models are not read when Settings opens, because reading them starts `muse serve`. They
-are read when you press **Read Muse's models**, which starts `muse serve --provider echo` with
+are read when you press **Read Muse's models**, on the Meta row under Settings, Agent tools, Model
+providers. That starts `muse serve --provider echo` with
 the update check off, asks it for its model list and closes it. Tervin has not observed whether
-`muse serve` makes network attempts or starts anything from your Muse configuration. The
-control belongs to the Settings row spec 009 draws and is not in the window yet.
+`muse serve` makes network attempts or starts anything from your Muse configuration. The list is
+kept until Tervin closes, and a Thread's launch offers it.
+
+**On the Board.** A Task can run on Muse on this Mac. Stop, Approve and Reject rest on Tervin seeing the
+session end: on Muse Code 1.5.5, stopping it in the middle of a command ended the command and the background
+job its script had started. A Role's permission level holds only what Muse asks about, and Muse can edit
+files in the Task's checkout without asking, so a Role that may not edit is not held to that. The launch
+sheet says so.
+
+Muse's input tokens leave out the cached ones, which Muse counts inside its own figure. Where its total
+does not show that, the input count is left out.
 
 ## Swarm Code Factory
 
@@ -1017,7 +1067,7 @@ told it exists.
 **Steering a running turn is a capability of its own, `steer`.** Where a host can take a
 prompt into the turn it is running, the composer's placeholder reads *Steer the running
 turn* and the send chord puts the prompt there, naming the turn: Codex over its app-server
-with `turn/steer`, and Muse the same way once Muse is launchable. Each is partial until the
+with `turn/steer`, and Muse the same way. Each is partial until the
 host has taken one in that session and supported for the rest of it: Codex by accepting the
 `turn/steer`, Muse by reporting the prompt as steered
 (`a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered`).
@@ -1025,8 +1075,10 @@ Both are exercised against test peers over a real pipe and neither against a rea
 Nowhere else is the word drawn
 (`the_placeholder_names_what_the_send_chord_does_and_never_offers_a_steer_that_queues`).
 Claude Code's composer says the prompt goes into the same conversation without stopping the
-turn, because that is what is known: nothing has observed one redirect the turn, so `steer`
-is unsupported there with that reason, and interrupting is the way to redirect it. ACP
+turn. One was seen read in the running turn, on Claude Code 2.1.358
+(`a_mid_turn_prompt_to_claude_is_answered_and_when_is_recorded`), so `steer` is partial there. It
+stays so, because Claude Code does not say when it reads a prompt: Tervin cannot tell whether the
+next one changes the turn or follows it, and interrupting is the way to be sure. ACP
 version 1, `codex exec` and a model endpoint cannot take a prompt into a running turn at
 all, and Tervin holds it as above. Which of the two a prompt gets is decided in one place,
 `agent_runtime::runtime::dispatch_prompt`, so no host is sent a steer it did not declare
@@ -1059,9 +1111,9 @@ can stop the session, but does not gate individual actions.
 
 **"Nothing to approve"**: a model endpoint. It cannot act.
 
-A **Muse** Thread, once one can be launched, starts as "installed but not consulted yet" and
+A **Muse** Thread starts as "installed but not consulted yet" and
 reads as gated only after Muse records a person's decision as the one Tervin sent, on the Muse
-schema Tervin was built against. A request Muse's own saved rules or its approval judge settle
+version and schema Tervin was tested on. A request Muse's own saved rules or its approval judge settle
 is shown as Muse's decision, "allowed by Muse's saved rules, not by Tervin", and never as
 Tervin's.
 
@@ -1335,8 +1387,8 @@ is therefore reported against a runtime — the active Thread's, unless you pick
 and there are five answers:
 
 - **the runtime reads it itself**, in which case Tervin must not also inject it;
-- **the runtime reads it once you trust the workspace in it**, which is Muse's rule; Tervin does not
-  read whether you have, so it is not called in force;
+- **the runtime reads it once the workspace is trusted**, which is Muse's rule; this list does not say
+  whether it is, so it is not called in force;
 - **the runtime ignores it**, reported so nobody assumes it is in force;
 - **the runtime reads no instruction files**, so Tervin *could* pass this one in;
 - **Tervin cannot tell**, which is what a generic ACP agent gets. It may read anything or
@@ -1357,7 +1409,7 @@ about `.cursorrules`, `GEMINI.md` and the rest without discovering them, which i
 those are reported as ignored for it.
 
 **Muse reads one file per folder**: `AGENTS.md`, or `CLAUDE.md` where there is no `AGENTS.md`
-beside it, and none of a project's until you trust the workspace in Muse. That was observed on
+beside it, and none of a project's until the workspace is trusted, in Muse or on Tervin's sheet. That was observed on
 1.5.5 with its echo provider and no network. For a file in your home directory or below the
 project root the list says it cannot tell. The `AGENTS.md` row at the root also says, in one
 line, what Claude, Codex and Muse each do with it.
@@ -2764,9 +2816,9 @@ scripted agent over a real pipe.
 | `crates/agent-runtime/src/local/mod.rs:429` | model endpoint `model_selection` | pipe: `discovery_reports_the_models_the_server_actually_has` (`tests/local_model.rs`, a hand-written HTTP server) |
 | `crates/agent-runtime/src/local/mod.rs:434` | model endpoint `multi_turn` | pipe: `the_conversation_is_carried_because_the_server_keeps_nothing` |
 | `crates/agent-runtime/src/local/mod.rs:453` | model endpoint `interrupt` | pipe: `interrupting_mid_stream_is_not_reported_as_a_failure` |
-| `crates/agent-runtime/src/muse/mod.rs:1715` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`. No Muse session has been run live (spec 054 T031) |
-| `crates/agent-runtime/src/muse/mod.rs:1724` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
-| `crates/agent-runtime/src/isolation.rs:1176` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
+| `crates/agent-runtime/src/muse/mod.rs:1961` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`; live: `the_real_host_asks_and_a_denied_command_leaves_no_file`, Muse Code 1.5.5, 2026-12-29 (spec 003 R12) |
+| `crates/agent-runtime/src/muse/mod.rs:1970` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
+| `crates/agent-runtime/src/isolation.rs:1195` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
 
 ### Completions and the macOS section
 

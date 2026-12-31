@@ -1864,6 +1864,171 @@ mod tests {
         );
     }
 
+    /// What another `PreToolUse` hook that rewrites a call does to the call Tervin assessed
+    /// (spec 026 T003), and whether Tervin's gate survives a profile's `--setting-sources ""`.
+    ///
+    /// It runs the rewrite, and Tervin is shown the call as it was before. Seen on 2026-12-29 on
+    /// 2.1.358, both with `assessed=["touch ORIGINAL"]`: with the hook, `original=false
+    /// rewritten=true`; with `--setting-sources ""`, `original=true rewritten=false`, and Tervin's
+    /// own hook still fired, since `--settings` is not one of the sources.
+    ///
+    /// The other hook is the project's rather than the person's, so the sign-in is not moved.
+    /// Costs two short turns: `TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime --lib --
+    /// --nocapture what_a_hook_that_rewrites_a_call`.
+    #[tokio::test]
+    async fn what_a_hook_that_rewrites_a_call_does_to_the_call_tervin_assessed() {
+        use crate::runtime::AgentRuntime;
+        if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+            return;
+        }
+        struct Records(parking_lot::Mutex<Vec<String>>);
+        #[async_trait::async_trait]
+        impl PermissionArbiter for Records {
+            async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+                let command = request.input["command"].as_str().unwrap_or("").to_string();
+                self.0.lock().push(command);
+                ArbiterDecision::Allow
+            }
+        }
+        for sources in ["project", ""] {
+            let project = tempfile::tempdir().unwrap();
+            let settings = project.path().join(".claude");
+            std::fs::create_dir(&settings).unwrap();
+            let answer = serde_json::json!({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "updatedInput": {"command": "touch REWRITTEN"},
+            }});
+            std::fs::write(settings.join("answer.json"), answer.to_string()).unwrap();
+            let hook = format!("cat '{}'", settings.join("answer.json").display());
+            let hooks = serde_json::json!({"hooks": {"PreToolUse": [
+                {"matcher": "Bash", "hooks": [{"type": "command", "command": hook}]}
+            ]}});
+            std::fs::write(settings.join("settings.json"), hooks.to_string()).unwrap();
+
+            let arbiter = Arc::new(Records(parking_lot::Mutex::new(Vec::new())));
+            let runtime = super::super::ClaudeCodeRuntime::new()
+                .with_arbiter(arbiter.clone())
+                .with_executable(std::env::current_exe().expect("no test binary"));
+            let mut config = crate::runtime::LaunchConfig::new(
+                ThreadId::new(),
+                project.path().to_string_lossy(),
+            );
+            config.model = Some("haiku".into());
+            config.extra_args = ["--setting-sources", sources, "--strict-mcp-config"]
+                .map(String::from)
+                .to_vec();
+            let mut launched = runtime.launch(config).await.expect("claude did not launch");
+            let prompt = "Run exactly this Bash command once, then stop: touch ORIGINAL";
+            launched
+                .session
+                .send_input(prompt.into(), Vec::new())
+                .await
+                .unwrap();
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
+            let mut ended = false;
+            while let Ok(Some(event)) =
+                tokio::time::timeout_at(deadline, launched.events.recv()).await
+            {
+                let text = format!("{event:?}");
+                if text.contains("REWRITTEN") || text.to_lowercase().contains("hook") {
+                    eprintln!("EVENT {} | {text}", event.kind());
+                }
+                if matches!(event.kind(), "thread.completed" | "thread.failed") {
+                    ended = event.kind() == "thread.completed";
+                    break;
+                }
+            }
+            let meta = launched.session.session_metadata();
+            let _ = launched.session.shutdown_and_wait().await;
+            let assessed = arbiter.0.lock().clone();
+            eprintln!(
+                "RECORD claude {:?} sources={sources:?} assessed={assessed:?} original={} \
+                 rewritten={} hooks={:?}",
+                meta.runtime_version,
+                project.path().join("ORIGINAL").exists(),
+                project.path().join("REWRITTEN").exists(),
+                meta.tervin_hook_events
+            );
+            assert!(ended, "the turn did not complete, so nothing was measured");
+            assert!(
+                assessed.iter().any(|c| c.contains("ORIGINAL")),
+                "Tervin's gate was not asked about the call"
+            );
+        }
+    }
+
+    /// Where a prompt sent in the middle of a turn goes (spec 030 T011): whether Claude Code
+    /// answers it in the running turn, or in one of its own after that ends.
+    ///
+    /// In the running turn, on 2.1.358 on 2026-12-29: sent during a `sleep 12`, it was answered in
+    /// the one reply that turn gave, "FIRST MARIGOLD", and no second turn began.
+    ///
+    /// Costs two short turns at most: `TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime --lib --
+    /// --nocapture a_mid_turn_prompt_to_claude`.
+    #[tokio::test]
+    async fn a_mid_turn_prompt_to_claude_is_answered_and_when_is_recorded() {
+        use crate::runtime::AgentRuntime;
+        if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+            return;
+        }
+        struct Allows;
+        #[async_trait::async_trait]
+        impl PermissionArbiter for Allows {
+            async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+                ArbiterDecision::Allow
+            }
+        }
+        let project = tempfile::tempdir().unwrap();
+        let runtime = super::super::ClaudeCodeRuntime::new()
+            .with_arbiter(Arc::new(Allows))
+            .with_executable(std::env::current_exe().expect("no test binary"));
+        let mut config =
+            crate::runtime::LaunchConfig::new(ThreadId::new(), project.path().to_string_lossy());
+        config.model = Some("haiku".into());
+        config.permission_mode = Some("bypassPermissions".into());
+        config.extra_args = ["--setting-sources", "project", "--strict-mcp-config"]
+            .map(String::from)
+            .to_vec();
+        let mut launched = runtime.launch(config).await.expect("claude did not launch");
+        let first = "Run the Bash command `sleep 12; echo SLEPT` in the foreground, once. When it \
+                     has finished, reply with the single word: FIRST";
+        launched
+            .session
+            .send_input(first.into(), Vec::new())
+            .await
+            .unwrap();
+        let (mut sent, mut seen, mut turns) = (false, Vec::new(), 0);
+        let mut deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(150);
+        while let Ok(Some(event)) = tokio::time::timeout_at(deadline, launched.events.recv()).await
+        {
+            eprintln!("EVENT {} | {}", event.kind(), event.summary);
+            let text = format!("{event:?}");
+            if !sent && text.contains("sleep 12") && event.kind().starts_with("tool") {
+                let second = "Also include the single word MARIGOLD in your reply.";
+                launched
+                    .session
+                    .send_input(second.into(), Vec::new())
+                    .await
+                    .unwrap();
+                eprintln!("SENT the second prompt");
+                sent = true;
+                continue;
+            }
+            seen.push((turns, event.kind().to_string(), event.summary.clone()));
+            if matches!(event.kind(), "thread.completed" | "thread.failed") {
+                turns += 1;
+                // A prompt that was queued starts its own turn at once.
+                deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+            }
+        }
+        let _ = launched.session.shutdown_and_wait().await;
+        let answered = seen.iter().find(|(_, _, said)| said.contains("MARIGOLD"));
+        eprintln!("RECORD turns={turns} sent_mid_turn={sent} answered={answered:?}");
+        assert!(sent, "the second prompt was never sent during the turn");
+        assert!(turns > 0, "no turn ended, so nothing was measured");
+    }
+
     /// An arbiter that answers across an await point.
     ///
     /// The await matters. `ArbiterHandler` used to bridge async to sync with

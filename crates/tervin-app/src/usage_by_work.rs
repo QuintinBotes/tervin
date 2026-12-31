@@ -413,7 +413,8 @@ fn counted(s: &CostSnapshot) -> Option<u64> {
 /// What a conversation reported, and whether that may be only part of it.
 fn tokens(conversation: &[&ThreadUsage]) -> Option<(u64, bool)> {
     let is_turn = |s: &CostSnapshot| s.token_scope == Some(TokenScope::Turn);
-    // Muse leaves the input count out, so its reports are never the whole.
+    // Muse's input count is left out where it cannot be told from the cached one, and such a
+    // report is never the whole.
     let both = |s: &CostSnapshot| s.input_tokens.is_some() && s.output_tokens.is_some();
     let mut turns: Option<u64> = None;
     let mut partial = any_unreadable(conversation);

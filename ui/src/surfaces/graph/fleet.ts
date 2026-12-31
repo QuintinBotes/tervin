@@ -195,13 +195,19 @@ function toolCalls(
     }
   }
 
+  // Calls another hook answered on, which are not drawn as the command that was asked for (#824).
+  const rewritten = new Set(
+    thread.events
+      .filter((event) => event.payload.type === "tool.rewritten" && seen(event.ts))
+      .map((event) => text(event.payload, "tool_use_id")),
+  );
   for (const event of thread.events) {
     if (event.payload.type !== "tool.requested" || !seen(event.ts)) continue;
     const callId = text(event.payload, "tool_use_id");
     if (!callId) continue;
     const id = `${thread.id}:tool:${callId}`;
     const parent = text(event.payload, "parent_tool_use_id");
-    const summary = text(event.payload, "input_summary")?.trim() ?? "";
+    const summary = rewritten.has(callId) ? "" : (text(event.payload, "input_summary")?.trim() ?? "");
     const end = ended.get(callId);
     const waits = !end && heldCalls.has(callId);
     const caption = waits
@@ -690,7 +696,14 @@ function recordRows(
         event.payload.type === "tool.requested" &&
         `${thread.id}:tool:${String(event.payload.tool_use_id)}` === node.id,
     );
-    const command = request && text(request.payload, "input_summary");
+    const asked = request && text(request.payload, "input_summary");
+    const rewritten = thread.events.some(
+      (e) =>
+        e.payload.type === "tool.rewritten" &&
+        e.payload.tool_use_id === request?.payload.tool_use_id &&
+        (cut === null || Date.parse(e.ts) <= cut),
+    );
+    const command = asked && rewritten ? t("graph.inspector.command.asked", { command: asked }) : asked;
     return [
       command ? { label: t("graph.inspector.command"), value: command } : unreported(t("graph.inspector.command")),
       { label: t("graph.inspector.result"), value: node.caption },

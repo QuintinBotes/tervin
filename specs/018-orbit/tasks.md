@@ -125,3 +125,7 @@ automation path to `run`, `resume`, `verify` or `init`.
 4. The Grill (T006 to T008), the rows when 032 lands.
 5. The report beside the verdict (T026, T027), the surfaces with 048 phases 4 to 6.
 6. Gates.
+
+## Seen with a real Claude (2026-12-29, 2.1.358, Haiku, one turn)
+
+`a_real_claude_s_grill_is_read_into_questions`: a Task whose Spec says only "It caches" gave two questions for a person and one assumption, each read into its row; what else it wrote is kept as written, and no file changed. #849.

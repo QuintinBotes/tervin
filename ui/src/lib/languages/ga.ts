@@ -3211,6 +3211,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Tástáil: {command}",
   "providers.button.pending": "Ag feitheamh leis an bhfreagra ar thástáil {name}.",
   "providers.refused": "Níor ritheadh an tástáil: {error}",
+  "providers.muse.button": "Léigh samhlacha Muse",
+  "providers.muse.why":
+    "Tosaíonn sé `muse serve --provider echo` le `MUSE_NO_AUTO_UPDATE=1`, iarrann sé a liosta samhlacha air agus dúnann sé é. Níor bhreathnaigh Tervin an ndéanann `muse serve` iarrachtaí líonra nó an dtosaíonn sé aon rud ó do chumraíocht Muse.",
+  "providers.muse.busy": "Ag feitheamh le Muse freagra a thabhairt lena liosta samhlacha.",
+  "providers.muse.read":
+    "{models, plural, one {# samhail} two {# shamhail} few {# shamhail} many {# samhail} other {# samhail}} léite ó thosaigh Tervin. Cuireann lainseáil ar fáil iad.",
+  "providers.muse.failed": "Níor léadh samhlacha Muse: {error}",
   "settings.nav.isolation": "Réamhshocruithe leithlisithe",
   "settings.nav.isolation.line":
     "A d'fhreagair docker, an tsraith agus an íomhá a dtosaíonn lainseáil anseo uathu, agus seiceáil nach dtosaíonn coimeádáin ach nuair a bhrúitear í.",
@@ -5250,6 +5257,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "ar feitheamh",
   "graph.inspector.command": "Ordú",
+  "graph.inspector.command.asked":
+    "{command} (mar a d'iarr an gníomhaire é; deir an Thread cad a rinne crúca eile leis)",
   "graph.inspector.result": "Toradh",
   "graph.inspector.exit": "Cód scoir",
   "graph.inspector.subagent": "Fo-ghníomhaire",
@@ -6069,6 +6078,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "chun an chéad líne a chur ann.",
   "markdownView.nothingCanBeAddedTo": "Ní féidir rud ar bith a chur leis anseo: {notWritable}",
   "markdownView.imageNotLoaded": "[níor lódáladh an íomhá",
+  "museTrust.open": "Comhaid tionscadail do Muse",
+  "museTrust.openWhy":
+    "Féach cé acu de chomhaid an tionscadail seo is féidir le Muse a lódáil, agus socraigh an ligeann Tervin dó.",
+  "museTrust.notLoaded":
+    "Thosaigh Tervin Muse gan muinín sa tionscadal seo. Deir doiciméadacht Muse nach lódálann sé ansin scileanna, rialacha, crúcaí ná freastalaithe MCP an tionscadail.",
+  "museTrust.allowed":
+    "Thosaigh Tervin an Thread seo agus comhaid an tionscadail ceadaithe. Is é Muse féin a thuairiscíonn cad a rinne sé leo.",
+  "museTrust.title": "Ligean do Muse comhaid an tionscadail seo a lódáil?",
+  "museTrust.reading": "Na comhaid á léamh.",
+  "museTrust.programs":
+    "Is ríomhchláir iad crúcaí agus freastalaithe MCP. Má aontaíonn tú, is féidir le Muse iad a thosú le do chearta, agus ní fhiafraíonn Tervin díot sula ngníomhaíonn siad. Féadfaidh breiseán faoi .agents/ a chuid féin a thabhairt leis. Insíonn scileanna agus rialacha don ghníomhaire cad atá le déanamh.",
+  "museTrust.flag":
+    "Má aontaíonn tú, tosaíonn Tervin Muse le --trust-workspace san fhillteán seo, agus i gcóip oibre a dhéanann sé as, fad is gurb iad seo go díreach na comhaid. Coinnítear do fhreagra, agus seiceálann Tervin na comhaid arís ag gach tosú agus gach atosú. Ní athraíonn Thread atá ag rith anois.",
+  "museTrust.limits":
+    "An rud nach féidir le Tervin a chlúdach: ní fhoilsíonn Muse liosta iomlán den mhéid a lódálann sé, mar sin d'fhéadfadh sé comhad nach bhfuil anseo a léamh. Níl ríomhchlár a ainmníonn crúca nó freastalaí MCP ar an liosta, ná breiseán a suiteáladh ó áit eile. Is féidir le Muse comhad athraithe a léamh arís fad a bhíonn Thread ag rith.",
+  "museTrust.folder": "Tosaíonn Muse in",
+  "museTrust.repository": "Ainmnítear comhaid ó",
+  "museTrust.digest": "Achoimre an liosta",
+  "museTrust.files": "Comhaid ({count})",
+  "museTrust.none": "Níor aimsigh Tervin aon chomhaid anseo a bhfuil sé ar eolas go lódálann Muse iad.",
+  "museTrust.file": "{bytes} beart, SHA-256 {digest}",
+  "museTrust.link": "sroichte trí nasc; is é {link} an comhad",
+  "museTrust.hooks": "ainmníonn sé crúcaí: ríomhchláir is féidir le Muse a rith",
+  "museTrust.servers": "ainmníonn sé freastalaithe MCP: ríomhchláir is féidir le Muse a thosú",
+  "museTrust.unasked": "Níor aontaigh tú. Tosaíonn Tervin Muse anseo gan muinín sa tionscadal.",
+  "museTrust.given": "D'aontaigh tú leis na comhaid seo go díreach ({at}).",
+  "museTrust.through":
+    "Tugadh an freagra sin do {project}. Má thógann tú ar ais anseo é, cuirtear deireadh leis ansin freisin.",
+  "museTrust.stale":
+    "D'aontaigh tú ({at}), ach níl na comhaid mar an gcéanna anois, nó níorbh fhéidir cuid acu a léamh. Fad is atá sé sin amhlaidh ní áirítear do fhreagra, agus tosaíonn Tervin Muse anseo gan muinín sa tionscadal.",
+  "museTrust.changed": "Athraithe: {path}",
+  "museTrust.added": "Curtha leis: {path}",
+  "museTrust.removed": "Bainte: {path}",
+  "museTrust.problems": "Ní féidir leat aontú leis na comhaid seo, mar:",
+  "museTrust.agree": "Aontaigh leis na comhaid seo",
+  "museTrust.withdraw": "Tóg mo fhreagra ar ais",
+  "museTrust.decline": "Ná haontaigh",
+  "museTrust.close": "Dún",
+  "museTrust.again": "Léigh na comhaid arís",
+  "museTrust.answering": "Na comhaid á seiceáil arís sula gcoinnítear do fhreagra.",
   "notebook.isStillBeingSavedIt": "Tá {path} á shábháil fós. Osclaítear é nuair a bheidh sé sin déanta.",
   "notebook.wroteBytesTo": "Scríobhadh {bytes} beart chuig {path}.",
   "notebook.noRunsOutputWentInto": "Ní dheachaigh aschur aon rith isteach ann.",
@@ -6223,7 +6272,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Tá aimsiú CLAUDE.md / AGENTS.md códaithe go crua i Claude Code (fíoraithe in 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Léann Codex AGENTS.md mar a chomhad treoracha",
   "projectInstructions.museReadsAgentsMdOr":
-    "Léann Muse AGENTS.md, nó CLAUDE.md san áit nach bhfuil AGENTS.md taobh leis, agus ní léann ach tar éis duit muinín a chur sa spás oibre i Muse (breathnaithe in 1.5.5)",
+    "Léann Muse AGENTS.md, nó CLAUDE.md san áit nach bhfuil AGENTS.md taobh leis, agus ní léann ach nuair atá muinín curtha sa spás oibre (breathnaithe in 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Léann Gemini CLI GEMINI.md mar a chomhad comhthéacs",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Léann Cursor .cursorrules agus .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

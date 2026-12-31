@@ -1024,7 +1024,7 @@ it("an_arena_the_host_refuses_says_why_beside_the_disabled_press", async () => {
   expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("Lane B: Choose a model before launching.");
 });
 
-// Spec 003 T026. Muse is not registered, so its profile is written in the host's shape.
+// Spec 003 T026. Its profile is written in the host's shape.
 const muse = (over: Partial<api.LaunchProfile> = {}): Partial<api.LaunchPreview> => ({
   profiles: [...preview().profiles, { id: "muse", name: "Muse Code", runtime_id: "muse", models: [{ value: "muse-spark-1.3", label: "muse-spark-1.3" }], efforts: [], models_absent: null, default_model: "muse-spark-1.3", located: { kind: "on_login_path", value: "/opt/bin/muse" }, note: null, conversational: false, lifecycle_unmet: null, permission_mode: null, ...over }],
   profile_id: "muse", model: "muse-spark-1.3",

@@ -1168,6 +1168,8 @@ export interface HookRun {
   message?: string | null;
   /** True for Tervin's own permission gate, not the user's configuration. */
   is_tervin: boolean;
+  /** The input the hook answered to run in place of the call's own (#824). */
+  updated_input?: Record<string, unknown>;
 }
 
 /** One event Tervin's own hook is registered on, and whether a valid call for it arrived. */
@@ -1218,6 +1220,8 @@ export interface SessionMetadata {
   plugins?: string[];
   /** The skills the runtime says it found, by name (spec 038 T014): found, not used. */
   skills?: string[];
+  /** Muse: whether Tervin started it with `--trust-workspace`. Null where nothing asks. */
+  workspace_trusted?: boolean | null;
 }
 
 /** Mirrors `agent_runtime::ProtocolSeen`. */
@@ -2480,6 +2484,8 @@ export interface Trace {
   reported?: OrbitTimelineLine[] | null;
   /** What a sidecar's own Run kept on a Task's board, dropped ones too; outside the seal (#829). */
   findings?: KeptFinding[];
+  /** What another hook did to the Run's command, from the audit log; outside the seal (#824). */
+  rewritten?: string;
   event_rows_read: number;
   event_limit: number;
   event_limit_reached: boolean;
@@ -2568,6 +2574,8 @@ export type LedgerVerification =
 /** A ledger row, with who refused it and why where the audit log says. The seal covers neither. */
 export interface LedgerRow extends SealedRun {
   refusal?: { by: string; detail: string };
+  /** What another hook did to the command, where one answered on it (#824). */
+  rewritten?: string;
 }
 
 export const ledgerRecent = (limit?: number) =>
@@ -4227,6 +4235,44 @@ export const rulesProject = () => invoke<ProjectPolicy>("rules_project");
 /** Approve the file's bytes the window showed, or withdraw the approval with `null`. */
 export const rulesProjectAnswer = (root: string, digest: string | null) =>
   invoke<ProjectPolicy>("rules_project_answer", { root, digest });
+
+/** One file a project brings that Muse Code may load once the workspace is trusted. */
+export interface MuseProjectFile {
+  /** From the repository's root. */
+  path: string;
+  /** Where its bytes are, when a link on the way led elsewhere. */
+  link: string | null;
+  bytes: number;
+  /** SHA-256 of its bytes. */
+  digest: string;
+}
+
+/** What Muse may load in one folder, and how the person's answer stands on it (spec 003 US4.2). */
+export interface MuseTrust {
+  root: string;
+  files: MuseProjectFile[];
+  /** Why these files cannot be agreed to. */
+  problems: string[];
+  /** The folder the files' paths start from; empty where there is no repository. */
+  repository: string;
+  digest: string;
+  agreeable: boolean;
+  standing: "unasked" | "given" | "stale";
+  at: string | null;
+  /** The project whose answer stands here, for a checkout Tervin cut from it. */
+  through: string | null;
+  changed: string[];
+  added: string[];
+  removed: string[];
+  revision: number;
+}
+
+/** Read what Muse may load when it is started in `root`. Runs and records nothing. */
+export const museWorkspaceTrust = (root: string) =>
+  invoke<MuseTrust>("muse_workspace_trust", { root });
+/** Agree to exactly the files the sheet showed, or take the answer back with `null`. */
+export const museWorkspaceTrustAnswer = (root: string, digest: string | null, revision: number) =>
+  invoke<MuseTrust>("muse_workspace_trust_answer", { root, digest, revision });
 
 /** One thing Proofmesh found, where it is. Its text, cleaned by the host and drawn as text. */
 export interface ImpactPlace {

@@ -21,8 +21,8 @@
 //!   their own to read.
 //! - [`models`] — the five model providers and which runtime reaches which, by name
 //!   only: a key is the variable it is read from.
-//! - [`muse`] — Muse Code over its session protocol. A runtime that nothing registers
-//!   yet, and whose launch is refused until the profile that gates is known (spec 003).
+//! - [`muse`] — Muse Code over its session protocol, on the one permission profile seen to
+//!   ask Tervin (spec 003).
 //! - [`path`] — the one PATH resolution, shared by every lookup and every spawn.
 //!   A `.app` launched from Finder has launchd's PATH, not the user's.
 //! - [`profile`] — multiple installs or accounts of the same runtime.

@@ -3058,6 +3058,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testi: {command}",
   "providers.button.pending": "Ootan testi {name} vastust.",
   "providers.refused": "Testi ei käivitatud: {error}",
+  "providers.muse.button": "Loe Muse'i mudelid",
+  "providers.muse.why":
+    "Käivitab `muse serve --provider echo` muutujaga `MUSE_NO_AUTO_UPDATE=1`, küsib mudelite loendit ja sulgeb selle. Tervin ei ole täheldanud, kas `muse serve` proovib võrku kasutada või käivitab midagi teie Muse'i seadistusest.",
+  "providers.muse.busy": "Ootan, et Muse vastaks oma mudelite loendiga.",
+  "providers.muse.read":
+    "Tervini käivitumisest alates loetud {models, plural, one {# mudel} other {# mudelit}}. Käivitamisel pakutakse neid.",
+  "providers.muse.failed": "Muse'i mudeleid ei loetud: {error}",
   "settings.nav.isolation": "Isolatsiooni vaikeväärtused",
   "settings.nav.isolation.line":
     "Mida docker vastas, tase ja tõmmis, millest siinne käivitus algab, ning kontroll, mis käivitab konteinerid ainult vajutusel.",
@@ -5027,6 +5034,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "ootel",
   "graph.inspector.command": "Käsk",
+  "graph.inspector.command.asked":
+    "{command} (nagu agent seda palus; Thread ütleb, mida teine hook sellega tegi)",
   "graph.inspector.result": "Tulemus",
   "graph.inspector.exit": "Väljumiskood",
   "graph.inspector.subagent": "Alamagent",
@@ -5819,6 +5828,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "et panna sellesse esimene rida.",
   "markdownView.nothingCanBeAddedTo": "Siia ei saa sellele midagi lisada: {notWritable}",
   "markdownView.imageNotLoaded": "[pilti ei laaditud",
+  "museTrust.open": "Projekti failid Muse'i jaoks",
+  "museTrust.openWhy":
+    "Vaadake, milliseid selle projekti faile Muse saab laadida, ja otsustage, kas Tervin lubab seda.",
+  "museTrust.notLoaded":
+    "Tervin käivitas Muse'i ilma usalduseta selle projekti vastu. Muse'i dokumentatsioon ütleb, et siis ei laadi see projekti oskusi, reegleid, hook'e ega MCP-servereid.",
+  "museTrust.allowed":
+    "Tervin käivitas selle Thread'i nii, et projekti failid olid lubatud. Mida Muse nendega tegi, sellest teatab ta ise.",
+  "museTrust.title": "Kas lubada Muse'il laadida selle projekti failid?",
+  "museTrust.reading": "Failide lugemine.",
+  "museTrust.programs":
+    "Hook'id ja MCP-serverid on programmid. Kui nõustute, saab Muse neid käivitada teie õigustega ja Tervin ei küsi teilt enne nende tegutsemist. Kaustas .agents/ olev plugin võib tuua enda omad. Oskused ja reeglid ütlevad agendile, mida teha.",
+  "museTrust.flag":
+    "Kui nõustute, käivitab Tervin Muse'i lipuga --trust-workspace selles kaustas ja checkout'is, mille ta sellest teeb, seni kuni failid on täpselt need. Teie vastus säilitatakse ja Tervin kontrollib faile uuesti igal käivitamisel ja jätkamisel. Praegu töötav Thread ei muutu.",
+  "museTrust.limits":
+    "Mida Tervin katta ei saa: Muse ei avalda täielikku loendit sellest, mida ta laadib, seega võib ta lugeda faili, mida siin pole. Programmi, mida hook või MCP-server nimetab, loendis pole, ega ka mujalt paigaldatud pluginat. Muse saab muutunud faili Thread'i töötamise ajal uuesti lugeda.",
+  "museTrust.folder": "Muse käivitub kaustas",
+  "museTrust.repository": "Failinimede lähtekaust",
+  "museTrust.digest": "Loendi räsi",
+  "museTrust.files": "Failid ({count})",
+  "museTrust.none": "Tervin ei leidnud siit faile, mille kohta on teada, et Muse neid laadib.",
+  "museTrust.file": "{bytes} baiti, SHA-256 {digest}",
+  "museTrust.link": "siia jõutakse viida kaudu; fail on {link}",
+  "museTrust.hooks": "nimetab hook'e: programme, mida Muse saab käitada",
+  "museTrust.servers": "nimetab MCP-servereid: programme, mida Muse saab käivitada",
+  "museTrust.unasked": "Te pole nõustunud. Tervin käivitab Muse'i siin ilma usalduseta projekti vastu.",
+  "museTrust.given": "Nõustusite täpselt nende failidega ({at}).",
+  "museTrust.through":
+    "See vastus anti projektile {project}. Kui võtate selle siin tagasi, lõpeb see ka seal.",
+  "museTrust.stale":
+    "Te nõustusite ({at}), kuid failid pole enam samad või mõnda neist ei õnnestunud lugeda. Kuni see on nii, teie vastus ei kehti ja Tervin käivitab Muse'i siin ilma usalduseta projekti vastu.",
+  "museTrust.changed": "Muudetud: {path}",
+  "museTrust.added": "Lisatud: {path}",
+  "museTrust.removed": "Eemaldatud: {path}",
+  "museTrust.problems": "Te ei saa nende failidega nõustuda, sest:",
+  "museTrust.agree": "Nõustu nende failidega",
+  "museTrust.withdraw": "Võta mu vastus tagasi",
+  "museTrust.decline": "Ära nõustu",
+  "museTrust.close": "Sulge",
+  "museTrust.again": "Loe failid uuesti",
+  "museTrust.answering": "Failid kontrollitakse enne teie vastuse säilitamist uuesti üle.",
   "notebook.isStillBeingSavedIt": "Faili {path} veel salvestatakse. See avaneb, kui see on valmis.",
   "notebook.wroteBytesTo": "Kirjutati {bytes} baiti asukohta {path}.",
   "notebook.noRunsOutputWentInto": "Ühegi käivituse väljund sinna ei läinud.",
@@ -5965,7 +6014,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code'il on CLAUDE.md / AGENTS.md leidmine koodi sisse kirjutatud (kontrollitud versioonis 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex loeb AGENTS.md-d oma juhisefailina",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse loeb AGENTS.md-d või CLAUDE.md-d, kui selle kõrval AGENTS.md-d pole, ja alles pärast seda, kui usaldate tööruumi Muse'is (täheldatud versioonis 1.5.5)",
+    "Muse loeb AGENTS.md-d või CLAUDE.md-d, kui selle kõrval AGENTS.md-d pole, ja alles siis, kui tööruum on usaldatud (täheldatud versioonis 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI loeb GEMINI.md-d oma kontekstifailina",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor loeb .cursorrules ja .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot loeb .github/copilot-instructions.md",

@@ -3142,6 +3142,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Ittestja: {command}",
   "providers.button.pending": "Qed tistenna t-tweġiba għat-test ta' {name}.",
   "providers.refused": "It-test ma tħaddimx: {error}",
+  "providers.muse.button": "Aqra l-mudelli ta' Muse",
+  "providers.muse.why":
+    "Jibda `muse serve --provider echo` b'`MUSE_NO_AUTO_UPDATE=1`, jitolbu l-lista tal-mudelli u jagħlqu. Tervin ma osservax jekk `muse serve` jipprovax juża n-netwerk jew jibdiex xi ħaġa mill-konfigurazzjoni tiegħek ta' Muse.",
+  "providers.muse.busy": "Qed nistennew li Muse jirrispondi bil-lista tal-mudelli tiegħu.",
+  "providers.muse.read":
+    "{models, plural, one {Mudell wieħed inqara} two {# mudelli nqraw} few {# mudelli nqraw} many {#-il mudell inqraw} other {# mudell inqraw}} minn meta beda Tervin. Tnedija toffrihom.",
+  "providers.muse.failed": "Il-mudelli ta' Muse ma nqrawx: {error}",
   "settings.nav.isolation": "Prestabbiliti tal-iżolament",
   "settings.nav.isolation.line":
     "X'wieġeb docker, il-livell u l-image li minnhom tibda tnedija hawn, u kontroll li jibda containers biss meta jingħafas.",
@@ -5149,6 +5156,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "pendenti",
   "graph.inspector.command": "Kmand",
+  "graph.inspector.command.asked": "{command} (kif talbu l-aġent; it-Thread jgħid x'għamel bih hook ieħor)",
   "graph.inspector.result": "Riżultat",
   "graph.inspector.exit": "Kodiċi tal-ħruġ",
   "graph.inspector.subagent": "Subaġent",
@@ -5964,6 +5972,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "biex tpoġġi l-ewwel linja fih.",
   "markdownView.nothingCanBeAddedTo": "Ma jista' jiżdied xejn miegħu hawn: {notWritable}",
   "markdownView.imageNotLoaded": "[immaġni mhux imtella'",
+  "museTrust.open": "Fajls tal-proġett għal Muse",
+  "museTrust.openWhy":
+    "Ara liema fajls ta' dan il-proġett jista' jgħabbi Muse, u ddeċiedi jekk Tervin iħallihx.",
+  "museTrust.notLoaded":
+    "Tervin beda Muse mingħajr fiduċja f'dan il-proġett. Id-dokumentazzjoni ta' Muse tgħid li mbagħad ma jgħabbix l-iskills, ir-regoli, il-hooks u s-servers MCP tal-proġett.",
+  "museTrust.allowed":
+    "Tervin beda dan it-Thread bil-fajls tal-proġett permessi. X'għamel Muse bihom jirrappurtah hu stess.",
+  "museTrust.title": "Tħalli lil Muse jgħabbi l-fajls ta' dan il-proġett?",
+  "museTrust.reading": "Qed jinqraw il-fajls.",
+  "museTrust.programs":
+    "Il-hooks u s-servers MCP huma programmi. Jekk taqbel, Muse jista' jibdihom bid-drittijiet tiegħek, u Tervin ma jistaqsikx qabel ma jaġixxu. Plugin taħt .agents/ jista' jġib tiegħu. L-iskills u r-regoli jgħidu lill-aġent x'għandu jagħmel.",
+  "museTrust.flag":
+    "Jekk taqbel, Tervin jibda Muse b'--trust-workspace f'dan il-fowlder, u f'checkout li joħloq minnu, sakemm il-fajls ikunu eżattament dawn. It-tweġiba tiegħek tinżamm, u Tervin jerġa' jiċċekkja l-fajls ma' kull bidu u kull tkomplija. Thread li qed jaħdem bħalissa ma jinbidilx.",
+  "museTrust.limits":
+    "Dak li Tervin ma jistax ikopri: Muse ma jippubblika l-ebda lista sħiħa ta' dak li jgħabbi, għalhekk jista' jaqra fajl li mhux hawn. Programm li jsemmi hook jew server MCP mhux fil-lista, u lanqas plugin installat minn x'imkien ieħor. Muse jista' jerġa' jaqra fajl mibdul waqt li Thread ikun qed jaħdem.",
+  "museTrust.folder": "Muse jibda f'",
+  "museTrust.repository": "Il-fajls jissemmew minn",
+  "museTrust.digest": "Digest tal-lista",
+  "museTrust.files": "Fajls ({count})",
+  "museTrust.none": "Tervin ma sab l-ebda fajl hawn li hu magħruf li Muse jgħabbi.",
+  "museTrust.file": "{bytes} bytes, SHA-256 {digest}",
+  "museTrust.link": "jintlaħaq permezz ta' link; il-fajl hu {link}",
+  "museTrust.hooks": "isemmi hooks: programmi li Muse jista' jħaddem",
+  "museTrust.servers": "isemmi servers MCP: programmi li Muse jista' jibda",
+  "museTrust.unasked": "Ma qbiltx. Tervin jibda Muse hawn mingħajr fiduċja fil-proġett.",
+  "museTrust.given": "Qbilt ma' eżattament dawn il-fajls ({at}).",
+  "museTrust.through": "Dik it-tweġiba ngħatat għal {project}. Jekk teħodha lura hawn, tintemm hemm ukoll.",
+  "museTrust.stale":
+    "Qbilt ({at}), imma l-fajls issa mhumiex l-istess, jew mhux kollha setgħu jinqraw. Sakemm ikun hekk, it-tweġiba tiegħek ma tgħoddx, u Tervin jibda Muse hawn mingħajr fiduċja fil-proġett.",
+  "museTrust.changed": "Mibdul: {path}",
+  "museTrust.added": "Miżjud: {path}",
+  "museTrust.removed": "Imneħħi: {path}",
+  "museTrust.problems": "Ma tistax taqbel ma' dawn il-fajls, għax:",
+  "museTrust.agree": "Naqbel ma' dawn il-fajls",
+  "museTrust.withdraw": "Ħu lura t-tweġiba tiegħi",
+  "museTrust.decline": "Ma naqbilx",
+  "museTrust.close": "Agħlaq",
+  "museTrust.again": "Erġa' aqra l-fajls",
+  "museTrust.answering": "Il-fajls qed jerġgħu jiġu ċċekkjati qabel ma tinżamm it-tweġiba tiegħek.",
   "notebook.isStillBeingSavedIt": "{path} għadu qed jiġi salvat. Jinfetaħ meta jlesti.",
   "notebook.wroteBytesTo": "Inkitbu {bytes} bytes f'{path}.",
   "notebook.noRunsOutputWentInto": "L-output tal-ebda run ma daħal fih.",
@@ -6117,7 +6164,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code għandu l-iskoperta ta' CLAUDE.md / AGENTS.md miktuba fil-kodiċi (ivverifikat fi 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex jaqra AGENTS.md bħala l-fajl tal-istruzzjonijiet tiegħu",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse jaqra AGENTS.md, jew CLAUDE.md fejn m'hemm l-ebda AGENTS.md maġenbu, u biss wara li tafda l-workspace f'Muse (osservat f'1.5.5)",
+    "Muse jaqra AGENTS.md, jew CLAUDE.md fejn m'hemm l-ebda AGENTS.md maġenbu, u biss ladarba l-workspace ikun fdat (osservat f'1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI jaqra GEMINI.md bħala l-fajl tal-kuntest tiegħu",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor jaqra .cursorrules u .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

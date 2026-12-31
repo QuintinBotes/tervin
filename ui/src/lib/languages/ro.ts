@@ -3140,6 +3140,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testați: {command}",
   "providers.button.pending": "Se așteaptă răspunsul la testul {name}.",
   "providers.refused": "Testul nu a fost rulat: {error}",
+  "providers.muse.button": "Citește modelele Muse",
+  "providers.muse.why":
+    "Pornește `muse serve --provider echo` cu `MUSE_NO_AUTO_UPDATE=1`, îi cere lista de modele și îl închide. Tervin nu a observat dacă `muse serve` face încercări de rețea sau pornește ceva din configurația Muse a dumneavoastră.",
+  "providers.muse.busy": "Se așteaptă ca Muse să răspundă cu lista sa de modele.",
+  "providers.muse.read":
+    "{models, plural, one {# model citit} few {# modele citite} other {# de modele citite}} de la pornirea Tervin. O lansare le oferă.",
+  "providers.muse.failed": "Modelele Muse nu au fost citite: {error}",
   "settings.nav.isolation": "Setări implicite de izolare",
   "settings.nav.isolation.line":
     "Ce a răspuns docker, nivelul și imaginea de la care pornește o lansare aici și o verificare care pornește containere doar când este apăsată.",
@@ -5159,6 +5166,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "în așteptare",
   "graph.inspector.command": "Comandă",
+  "graph.inspector.command.asked":
+    "{command} (așa cum a cerut-o agentul; Thread spune ce a făcut cu ea alt hook)",
   "graph.inspector.result": "Rezultat",
   "graph.inspector.exit": "Cod de ieșire",
   "graph.inspector.subagent": "Subagent",
@@ -5966,6 +5975,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "ca să puneți prima linie în el.",
   "markdownView.nothingCanBeAddedTo": "Nu i se poate adăuga nimic aici: {notWritable}",
   "markdownView.imageNotLoaded": "[imagine neîncărcată",
+  "museTrust.open": "Fișierele proiectului pentru Muse",
+  "museTrust.openWhy":
+    "Vedeți ce fișiere ale acestui proiect poate încărca Muse și decideți dacă Tervin îi permite.",
+  "museTrust.notLoaded":
+    "Tervin a pornit Muse fără încredere în acest proiect. Documentația Muse spune că atunci nu încarcă skill-urile, regulile, hook-urile și serverele MCP ale proiectului.",
+  "museTrust.allowed":
+    "Tervin a pornit acest Thread cu fișierele proiectului permise. Ce a făcut Muse cu ele raportează el însuși.",
+  "museTrust.title": "Permiteți ca Muse să încarce fișierele acestui proiect?",
+  "museTrust.reading": "Se citesc fișierele.",
+  "museTrust.programs":
+    "Hook-urile și serverele MCP sunt programe. Dacă sunteți de acord, Muse le poate porni cu drepturile dumneavoastră, iar Tervin nu vă întreabă înainte ca ele să acționeze. Un plugin din .agents/ le poate aduce pe ale lui. Skill-urile și regulile îi spun agentului ce să facă.",
+  "museTrust.flag":
+    "Dacă sunteți de acord, Tervin pornește Muse cu --trust-workspace în acest dosar și într-un checkout pe care îl creează din el, cât timp fișierele sunt exact acestea. Răspunsul dumneavoastră se păstrează, iar Tervin verifică din nou fișierele la fiecare pornire și reluare. Un Thread care rulează acum nu se schimbă.",
+  "museTrust.limits":
+    "Ce nu poate acoperi Tervin: Muse nu publică o listă completă a ceea ce încarcă, așa că poate citi un fișier care nu este aici. Un program pe care îl numește un hook sau un server MCP nu este în listă, și nici un plugin instalat din altă parte. Muse poate citi din nou un fișier modificat în timp ce rulează un Thread.",
+  "museTrust.folder": "Muse pornește în",
+  "museTrust.repository": "Fișierele sunt numite începând de la",
+  "museTrust.digest": "Digestul listei",
+  "museTrust.files": "Fișiere ({count})",
+  "museTrust.none": "Tervin nu a găsit aici fișiere despre care se știe că Muse le încarcă.",
+  "museTrust.file": "Octeți: {bytes}, SHA-256 {digest}",
+  "museTrust.link": "se ajunge printr-un link; fișierul este {link}",
+  "museTrust.hooks": "numește hook-uri: programe pe care Muse le poate rula",
+  "museTrust.servers": "numește servere MCP: programe pe care Muse le poate porni",
+  "museTrust.unasked": "Nu v-ați dat acordul. Tervin pornește Muse aici fără încredere în proiect.",
+  "museTrust.given": "Ați fost de acord exact cu aceste fișiere ({at}).",
+  "museTrust.through":
+    "Acel răspuns a fost dat pentru {project}. Dacă îl retrageți aici, încetează și acolo.",
+  "museTrust.stale":
+    "Ați fost de acord ({at}), dar fișierele nu mai sunt aceleași acum sau nu toate au putut fi citite. Cât timp este așa, răspunsul dumneavoastră nu contează, iar Tervin pornește Muse aici fără încredere în proiect.",
+  "museTrust.changed": "Modificat: {path}",
+  "museTrust.added": "Adăugat: {path}",
+  "museTrust.removed": "Eliminat: {path}",
+  "museTrust.problems": "Nu puteți fi de acord cu aceste fișiere, deoarece:",
+  "museTrust.agree": "De acord cu aceste fișiere",
+  "museTrust.withdraw": "Retrageți răspunsul meu",
+  "museTrust.decline": "Nu sunt de acord",
+  "museTrust.close": "Închideți",
+  "museTrust.again": "Citiți din nou fișierele",
+  "museTrust.answering": "Fișierele se verifică din nou înainte ca răspunsul dumneavoastră să fie păstrat.",
   "notebook.isStillBeingSavedIt": "{path} încă se salvează. Se deschide după ce se termină.",
   "notebook.wroteBytesTo": "S-au scris {bytes} octeți în {path}.",
   "notebook.noRunsOutputWentInto": "Output-ul niciunei rulări nu a intrat în el.",
@@ -6119,7 +6168,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code are descoperirea CLAUDE.md / AGENTS.md fixată în cod (verificat în 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex citește AGENTS.md ca fișier de instrucțiuni",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse citește AGENTS.md, sau CLAUDE.md unde nu are un AGENTS.md lângă el, și doar după ce acordați încredere spațiului de lucru în Muse (observat în 1.5.5)",
+    "Muse citește AGENTS.md, sau CLAUDE.md unde nu are un AGENTS.md lângă el, și doar după ce spațiul de lucru este de încredere (observat în 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI citește GEMINI.md ca fișier de context",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor citește .cursorrules și .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

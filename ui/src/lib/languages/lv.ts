@@ -3062,6 +3062,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Tests: {command}",
   "providers.button.pending": "Gaida atbildi uz {name} testu.",
   "providers.refused": "Tests netika palaists: {error}",
+  "providers.muse.button": "Nolasīt Muse modeļus",
+  "providers.muse.why":
+    "Palaiž `muse serve --provider echo` ar `MUSE_NO_AUTO_UPDATE=1`, paprasa modeļu sarakstu un aizver to. Tervin nav novērojis, vai `muse serve` mēģina izmantot tīklu vai palaiž kaut ko no jūsu Muse konfigurācijas.",
+  "providers.muse.busy": "Gaida, līdz Muse atbildēs ar savu modeļu sarakstu.",
+  "providers.muse.read":
+    "Kopš Tervin palaišanas {models, plural, zero {nolasīti # modeļi} one {nolasīts # modelis} other {nolasīti # modeļi}}. Palaišana tos piedāvā.",
+  "providers.muse.failed": "Muse modeļi netika nolasīti: {error}",
   "settings.nav.isolation": "Izolācijas noklusējumi",
   "settings.nav.isolation.line":
     "Ko atbildēja docker, līmenis un attēls, no kā šeit sākas palaišana, un pārbaude, kas palaiž konteinerus tikai pēc nospiediena.",
@@ -5037,6 +5044,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "gaida",
   "graph.inspector.command": "Komanda",
+  "graph.inspector.command.asked": "{command} (kā to lūdza aģents; Thread saka, ko ar to izdarīja cits hook)",
   "graph.inspector.result": "Rezultāts",
   "graph.inspector.exit": "Izejas kods",
   "graph.inspector.subagent": "Apakšaģents",
@@ -5833,6 +5841,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "lai ierakstītu tajā pirmo rindu.",
   "markdownView.nothingCanBeAddedTo": "Šeit tam neko nevar pievienot: {notWritable}",
   "markdownView.imageNotLoaded": "[attēls nav ielādēts",
+  "museTrust.open": "Projekta faili Muse vajadzībām",
+  "museTrust.openWhy": "Skatiet, kurus šī projekta failus Muse var ielādēt, un izlemiet, vai Tervin to ļauj.",
+  "museTrust.notLoaded":
+    "Tervin palaida Muse bez uzticēšanās šim projektam. Muse dokumentācijā teikts, ka tad tas neielādē projekta prasmes, noteikumus, hook un MCP serverus.",
+  "museTrust.allowed":
+    "Tervin palaida šo Thread ar atļautiem projekta failiem. Par to, ko Muse ar tiem darīja, tas ziņo pats.",
+  "museTrust.title": "Vai ļaut Muse ielādēt šī projekta failus?",
+  "museTrust.reading": "Nolasa failus.",
+  "museTrust.programs":
+    "Hook un MCP serveri ir programmas. Ja piekrītat, Muse var tās palaist ar jūsu tiesībām, un Tervin jums nejautā, pirms tās rīkojas. Spraudnis mapē .agents/ var nest līdzi savus. Prasmes un noteikumi norāda aģentam, ko darīt.",
+  "museTrust.flag":
+    "Ja piekrītat, Tervin palaiž Muse ar --trust-workspace šajā mapē un checkout, ko tas no tās izveido, kamēr faili ir tieši šie. Jūsu atbilde tiek saglabāta, un Tervin pārbauda failus vēlreiz katrā palaišanas un atsākšanas reizē. Thread, kas darbojas tagad, nemainās.",
+  "museTrust.limits":
+    "Ko Tervin nevar aptvert: Muse nepublicē pilnu sarakstu ar to, ko tas ielādē, tāpēc tas var nolasīt failu, kura šeit nav. Programma, ko nosauc hook vai MCP serveris, nav sarakstā, un nav arī no citurienes instalēts spraudnis. Muse var vēlreiz nolasīt mainītu failu, kamēr Thread darbojas.",
+  "museTrust.folder": "Muse palaiž mapē",
+  "museTrust.repository": "Failu nosaukumi sākas no",
+  "museTrust.digest": "Saraksta īssavilkums",
+  "museTrust.files": "Faili ({count})",
+  "museTrust.none": "Tervin šeit neatrada failus, par kuriem zināms, ka Muse tos ielādē.",
+  "museTrust.file": "{bytes} baiti, SHA-256 {digest}",
+  "museTrust.link": "sasniegts caur saiti; fails ir {link}",
+  "museTrust.hooks": "nosauc hook: programmas, ko Muse var izpildīt",
+  "museTrust.servers": "nosauc MCP serverus: programmas, ko Muse var palaist",
+  "museTrust.unasked": "Jūsu piekrišanas nav. Tervin šeit palaiž Muse bez uzticēšanās projektam.",
+  "museTrust.given": "Jūs piekritāt tieši šiem failiem ({at}).",
+  "museTrust.through":
+    "Šī atbilde tika dota projektam {project}. Ja to atsauksiet šeit, tā beigsies arī tur.",
+  "museTrust.stale":
+    "Jūs piekritāt ({at}), bet faili tagad nav tie paši vai ne visus no tiem varēja nolasīt. Kamēr tas tā ir, jūsu atbilde nav spēkā, un Tervin šeit palaiž Muse bez uzticēšanās projektam.",
+  "museTrust.changed": "Mainīts: {path}",
+  "museTrust.added": "Pievienots: {path}",
+  "museTrust.removed": "Noņemts: {path}",
+  "museTrust.problems": "Jūs nevarat piekrist šiem failiem, jo:",
+  "museTrust.agree": "Piekrist šiem failiem",
+  "museTrust.withdraw": "Atsaukt manu atbildi",
+  "museTrust.decline": "Nepiekrist",
+  "museTrust.close": "Aizvērt",
+  "museTrust.again": "Nolasīt failus vēlreiz",
+  "museTrust.answering": "Pārbauda failus vēlreiz, pirms jūsu atbilde tiek saglabāta.",
   "notebook.isStillBeingSavedIt": "{path} vēl tiek saglabāts. Tas atveras, kad tas ir paveikts.",
   "notebook.wroteBytesTo": "Failā {path} ierakstīti {bytes} baiti.",
   "notebook.noRunsOutputWentInto": "Neviena run izvade tajā nenonāca.",
@@ -5981,7 +6028,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code iekodēti atrod CLAUDE.md / AGENTS.md (pārbaudīts versijā 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex lasa AGENTS.md kā savu norādījumu failu",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse lasa AGENTS.md vai CLAUDE.md, kur blakus nav AGENTS.md, un tikai pēc tam, kad Muse uzticaties darbvidei (novērots versijā 1.5.5)",
+    "Muse lasa AGENTS.md vai CLAUDE.md, kur blakus nav AGENTS.md, un tikai tad, kad darbvidei uzticas (novērots versijā 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI lasa GEMINI.md kā savu konteksta failu",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor lasa .cursorrules un .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot lasa .github/copilot-instructions.md",

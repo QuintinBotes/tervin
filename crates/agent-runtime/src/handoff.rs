@@ -7,7 +7,7 @@
 //!
 //! Tervin already has the one thing that makes a real handoff possible: a
 //! provider-neutral event stream. Every Thread, whichever agent produced it, is the
-//! same 39 events. A bundle is that stream turned into something another agent can
+//! same 40 events. A bundle is that stream turned into something another agent can
 //! read.
 //!
 //! ## Why it is prose, not a data structure
@@ -684,7 +684,9 @@ impl ContextBundle {
             // means the next command is not that call's.
             if !matches!(
                 event.payload,
-                EventPayload::CommandProposed { .. } | EventPayload::CommandStarted { .. }
+                EventPayload::CommandProposed { .. }
+                    | EventPayload::CommandStarted { .. }
+                    | EventPayload::ToolRewritten { .. }
             ) {
                 requested = None;
             }
@@ -779,6 +781,22 @@ impl ContextBundle {
                         label: format!("{tool_name} {input_summary}").trim().to_string(),
                     });
                     requested = Some(steps.len() - 1);
+                }
+                EventPayload::ToolRewritten {
+                    tool_use_id,
+                    tool_name,
+                    shown,
+                    rewritten,
+                    ..
+                } => {
+                    // A start said before this names the command without these words.
+                    let said = tervin_core::events::as_asked(shown, rewritten.is_some());
+                    if let Some(step) = steps.iter_mut().find(|s| s.tool == Some(tool_use_id)) {
+                        step.label = format!("{tool_name} {said}");
+                        if let Some(i) = step.command {
+                            bundle.commands[i].command = said;
+                        }
+                    }
                 }
                 EventPayload::ToolCompleted { tool_use_id, .. } => {
                     if let Some(step) = steps
@@ -6368,6 +6386,29 @@ mod tests {
             bundle.left_out,
             vec!["In-flight step unknown: make".to_string()]
         );
+    }
+
+    /// #824: the next agent is not told a command ran that another hook replaced, also where its
+    /// start was said before that hook answered.
+    #[test]
+    fn a_command_another_hook_answered_on_is_handed_over_saying_so() {
+        for to in [Some("rtk cargo test"), None] {
+            let events = [
+                tool_requested("t1", "Bash", "cargo test"),
+                start("cargo test"),
+                event(EventPayload::ToolRewritten {
+                    tool_use_id: "t1".into(),
+                    tool_name: "Bash".into(),
+                    hook: "PreToolUse:Bash".into(),
+                    shown: "cargo test".into(),
+                    rewritten: to.map(String::from),
+                }),
+            ];
+            let bundle = ContextBundle::from_events(&events);
+            let said = tervin_core::events::as_asked("cargo test", to.is_some());
+            assert_eq!(bundle.commands[0].command, said);
+            assert_eq!(bundle.left_out, [format!("In-flight step unknown: {said}")]);
+        }
     }
 
     #[test]

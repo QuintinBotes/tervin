@@ -3135,6 +3135,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testa: {command}",
   "providers.button.pending": "Attesa della risposta al test di {name}.",
   "providers.refused": "Il test non è stato eseguito: {error}",
+  "providers.muse.button": "Leggi i modelli di Muse",
+  "providers.muse.why":
+    "Avvia `muse serve --provider echo` con `MUSE_NO_AUTO_UPDATE=1`, gli chiede l'elenco dei modelli e lo chiude. Tervin non ha osservato se `muse serve` fa tentativi di rete o avvia qualcosa dalla tua configurazione di Muse.",
+  "providers.muse.busy": "In attesa che Muse risponda con l'elenco dei suoi modelli.",
+  "providers.muse.read":
+    "{models, plural, one {# modello letto} other {# modelli letti}} da quando Tervin è stato avviato. Un avvio li propone.",
+  "providers.muse.failed": "I modelli di Muse non sono stati letti: {error}",
   "settings.nav.isolation": "Isolamento predefinito",
   "settings.nav.isolation.line":
     "Cosa ha risposto docker, il livello e l'immagine da cui parte un avvio qui, e un controllo che avvia container solo se premuto.",
@@ -5146,6 +5153,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "in sospeso",
   "graph.inspector.command": "Comando",
+  "graph.inspector.command.asked":
+    "{command} (come l'ha chiesto l'agente; il Thread dice che cosa ne ha fatto un altro hook)",
   "graph.inspector.result": "Risultato",
   "graph.inspector.exit": "Codice di uscita",
   "graph.inspector.subagent": "Sottoagente",
@@ -5956,6 +5965,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "per metterci la prima riga.",
   "markdownView.nothingCanBeAddedTo": "Qui non si può aggiungere nulla: {notWritable}",
   "markdownView.imageNotLoaded": "[immagine non caricata",
+  "museTrust.open": "File del progetto per Muse",
+  "museTrust.openWhy":
+    "Guarda quali file di questo progetto Muse può caricare, e decidi se Tervin glielo consente.",
+  "museTrust.notLoaded":
+    "Tervin ha avviato Muse senza fiducia in questo progetto. La documentazione di Muse dice che in tal caso non carica le skill, le regole, gli hook e i server MCP del progetto.",
+  "museTrust.allowed":
+    "Tervin ha avviato questo Thread con i file del progetto consentiti. Che cosa ne ha fatto Muse, lo dichiara Muse stesso.",
+  "museTrust.title": "Consentire a Muse di caricare i file di questo progetto?",
+  "museTrust.reading": "Lettura dei file.",
+  "museTrust.programs":
+    "Gli hook e i server MCP sono programmi. Se accetti, Muse può avviarli con i tuoi diritti, e Tervin non ti chiede nulla prima che agiscano. Un plugin sotto .agents/ può portare i propri. Le skill e le regole dicono all'agente che cosa fare.",
+  "museTrust.flag":
+    "Se accetti, Tervin avvia Muse con --trust-workspace in questa cartella, e in un checkout che Tervin ne ricava, finché i file sono esattamente questi. La tua risposta viene conservata, e Tervin controlla di nuovo i file a ogni avvio e a ogni ripresa. Un Thread in esecuzione adesso non cambia.",
+  "museTrust.limits":
+    "Che cosa Tervin non può coprire: Muse non pubblica un elenco completo di ciò che carica, quindi potrebbe leggere un file che non è qui. Un programma indicato da un hook o da un server MCP non è nell'elenco, e nemmeno un plugin installato da altrove. Muse può leggere di nuovo un file modificato mentre un Thread è in esecuzione.",
+  "museTrust.folder": "Muse si avvia in",
+  "museTrust.repository": "I file sono indicati a partire da",
+  "museTrust.digest": "Digest dell'elenco",
+  "museTrust.files": "File ({count})",
+  "museTrust.none": "Tervin non ha trovato qui alcun file che si sappia che Muse carica.",
+  "museTrust.file": "{bytes} byte, SHA-256 {digest}",
+  "museTrust.link": "raggiunto tramite un link; il file è {link}",
+  "museTrust.hooks": "indica hook: programmi che Muse può eseguire",
+  "museTrust.servers": "indica server MCP: programmi che Muse può avviare",
+  "museTrust.unasked": "Non hai accettato. Tervin avvia Muse qui senza fiducia nel progetto.",
+  "museTrust.given": "Hai accettato esattamente questi file ({at}).",
+  "museTrust.through": "Quella risposta è stata data per {project}. Se la ritiri qui, termina anche lì.",
+  "museTrust.stale":
+    "Hai accettato ({at}), ma ora i file non sono gli stessi, o non è stato possibile leggerli tutti. Finché è così la tua risposta non vale, e Tervin avvia Muse qui senza fiducia nel progetto.",
+  "museTrust.changed": "Modificato: {path}",
+  "museTrust.added": "Aggiunto: {path}",
+  "museTrust.removed": "Rimosso: {path}",
+  "museTrust.problems": "Non puoi accettare questi file, perché:",
+  "museTrust.agree": "Accetto questi file",
+  "museTrust.withdraw": "Ritira la mia risposta",
+  "museTrust.decline": "Non accetto",
+  "museTrust.close": "Chiudi",
+  "museTrust.again": "Leggi di nuovo i file",
+  "museTrust.answering": "Nuovo controllo dei file prima che la tua risposta venga conservata.",
   "notebook.isStillBeingSavedIt": "{path} è ancora in salvataggio. Si apre quando ha finito.",
   "notebook.wroteBytesTo": "Scritti {bytes} byte in {path}.",
   "notebook.noRunsOutputWentInto": "L'output di nessun run vi è entrato.",
@@ -6108,7 +6156,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code ha la ricerca di CLAUDE.md / AGENTS.md scritta nel codice (verificato nella 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex legge AGENTS.md come suo file di istruzioni",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse legge AGENTS.md, o CLAUDE.md dove accanto non c'è AGENTS.md, e solo dopo che hai dato fiducia al workspace in Muse (osservato nella 1.5.5)",
+    "Muse legge AGENTS.md, o CLAUDE.md dove accanto non c'è AGENTS.md, e solo una volta data fiducia al workspace (osservato nella 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI legge GEMINI.md come suo file di contesto",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor legge .cursorrules e .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

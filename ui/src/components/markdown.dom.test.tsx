@@ -115,7 +115,7 @@ describe("the repository's own README renders", () => {
     );
     expect(runtimes, "no rendered table headed Runtime").toBeTruthy();
     expect(runtimes!.querySelectorAll("th").length).toBe(3);
-    expect(runtimes!.querySelectorAll("tbody tr").length).toBe(4);
+    expect(runtimes!.querySelectorAll("tbody tr").length).toBe(5);
 
     // A quote is drawn as one, which is what the whole "in development" notice at the
     // top of that file is.

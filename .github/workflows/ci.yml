@@ -144,7 +144,7 @@ jobs:
 
       # The supply-chain lane. It lives at the end of this job, after the suite, because
       # it answers a different question: not "is this commit correct" but "is anything in
-      # the 624 crates under it now known to be dangerous". Both of those go red without
+      # the 625 crates under it now known to be dangerous". Both of those go red without
       # a diff here, and putting them last means a code failure is reported without
       # waiting on a tool install.
       - name: Install the supply-chain tools
@@ -158,29 +158,18 @@ jobs:
         # generation rather than once per run.
         run: cargo install --locked cargo-audit cargo-deny
 
-      - name: The crate whose advisory is set aside is in no macOS build
-        # RUSTSEC-2026-0724 is ignored below and in `deny.toml` because zbus is built on Linux
-        # only. This is what makes that sentence something other than a hope.
-        run: |
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            found="$(cargo tree --workspace --all-features --edges all --prefix none --target "$target")"
-            if grep -q '^zbus ' <<<"$found"; then
-              echo "::error::zbus is in the $target build now, so RUSTSEC-2026-0724 cannot be ignored"
-              exit 1
-            fi
-          done
-
       - name: Advisories against the Rust dependency graph
         # RustSec's database, fetched when the step runs. That is what makes this the one
         # step here that can turn red on a commit that changed nothing: an advisory filed
         # against a crate already in `Cargo.lock` is news, and a lane that only reacted to
         # our own diffs would never carry it.
         #
-        # It has fired once, which is the thing to know about this step: RUSTSEC-2026-0258
+        # It has fired twice, and the first is the thing to know about this step: RUSTSEC-2026-0258
         # against `h2` 0.4.15 was filed on 2026-08-17 and turned this lane red on a tree
         # whose commits had changed no dependency. `cargo update -p h2` to 0.4.17 closed it.
+        # RUSTSEC-2026-0740 and 0741, against zbus and zvariant, closed the same way on 2026-12-30.
         #
-        # `cargo audit` fails on a vulnerability and warns on the rest. Read on 2026-12-23
+        # `cargo audit` fails on a vulnerability and warns on the rest. Read on 2026-12-30
         # it exits 0 with six warnings — five unmaintained crates and one unsoundness,
         # all of them in the GTK3 stack Tauri carries for Linux, the D-Bus crates
         # `tauri-plugin-opener` uses there, or under `tauri-utils`. One is chrono (RUSTSEC-2026-0543): no crate here uses it since
@@ -189,9 +178,7 @@ jobs:
         # than the build; `cargo deny` below reads the build and does not report it. The
         # date is on that sentence because the database moves under it: a warning count
         # with no date reads as a promise instead of an observation.
-        #
-        # One id is ignored, with the reason and what ends it beside the same id in `deny.toml`.
-        run: cargo audit --ignore RUSTSEC-2026-0724
+        run: cargo audit
 
       - name: Licences, bans and sources
         # `deny.toml` is the argument; this line just runs it. All four checks, because

@@ -3149,6 +3149,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Tester : {command}",
   "providers.button.pending": "En attente de la réponse au test {name}.",
   "providers.refused": "Le test n’a pas été exécuté : {error}",
+  "providers.muse.button": "Lire les modèles de Muse",
+  "providers.muse.why":
+    "Démarre `muse serve --provider echo` avec `MUSE_NO_AUTO_UPDATE=1`, lui demande sa liste de modèles et le ferme. Tervin n’a pas observé si `muse serve` fait des tentatives réseau ou démarre quelque chose de votre configuration Muse.",
+  "providers.muse.busy": "En attente de la liste de modèles de Muse.",
+  "providers.muse.read":
+    "{models, plural, one {# modèle lu} other {# modèles lus}} depuis le démarrage de Tervin. Un lancement les propose.",
+  "providers.muse.failed": "Les modèles de Muse n’ont pas été lus : {error}",
   "settings.nav.isolation": "Isolation par défaut",
   "settings.nav.isolation.line":
     "Ce que docker a répondu, le niveau et l’image d’où part un lancement ici, et un contrôle qui ne démarre des conteneurs que sur appui.",
@@ -5165,6 +5172,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "en attente",
   "graph.inspector.command": "Commande",
+  "graph.inspector.command.asked":
+    "{command} (telle que l’agent l’a demandée ; le Thread dit ce qu’un autre hook en a fait)",
   "graph.inspector.result": "Résultat",
   "graph.inspector.exit": "Code de sortie",
   "graph.inspector.subagent": "Sous-agent",
@@ -5974,6 +5983,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "pour y mettre la première ligne.",
   "markdownView.nothingCanBeAddedTo": "Rien ne peut y être ajouté ici : {notWritable}",
   "markdownView.imageNotLoaded": "[image non chargée",
+  "museTrust.open": "Fichiers du projet pour Muse",
+  "museTrust.openWhy":
+    "Voyez quels fichiers de ce projet Muse peut charger, et décidez si Tervin le laisse faire.",
+  "museTrust.notLoaded":
+    "Tervin a lancé Muse sans confiance accordée à ce projet. La documentation de Muse dit qu’il ne charge alors pas les skills, règles, hooks et serveurs MCP du projet.",
+  "museTrust.allowed":
+    "Tervin a lancé ce Thread avec les fichiers du projet autorisés. Ce que Muse en a fait, il le déclare lui-même.",
+  "museTrust.title": "Laisser Muse charger les fichiers de ce projet ?",
+  "museTrust.reading": "Lecture des fichiers.",
+  "museTrust.programs":
+    "Les hooks et les serveurs MCP sont des programmes. Si vous acceptez, Muse peut les lancer avec vos droits, et Tervin ne vous demande rien avant qu’ils agissent. Un plugin sous .agents/ peut apporter les siens. Les skills et les règles disent à l’agent quoi faire.",
+  "museTrust.flag":
+    "Si vous acceptez, Tervin lance Muse avec --trust-workspace dans ce dossier, et dans un checkout que Tervin en tire, tant que les fichiers sont exactement ceux-ci. Votre réponse est conservée, et Tervin vérifie à nouveau les fichiers à chaque lancement et à chaque reprise. Un Thread en cours d’exécution ne change pas.",
+  "museTrust.limits":
+    "Ce que Tervin ne peut pas couvrir : Muse ne publie aucune liste complète de ce qu’il charge, il se peut donc qu’il lise un fichier qui n’est pas ici. Un programme que nomme un hook ou un serveur MCP n’est pas dans la liste, et un plugin installé depuis un autre endroit non plus. Muse peut relire un fichier modifié pendant qu’un Thread s’exécute.",
+  "museTrust.folder": "Muse démarre dans",
+  "museTrust.repository": "Fichiers nommés à partir de",
+  "museTrust.digest": "Empreinte de la liste",
+  "museTrust.files": "Fichiers ({count})",
+  "museTrust.none": "Tervin n’a trouvé ici aucun fichier que Muse est connu pour charger.",
+  "museTrust.file": "{bytes} octets, SHA-256 {digest}",
+  "museTrust.link": "atteint par un lien ; le fichier est {link}",
+  "museTrust.hooks": "nomme des hooks : des programmes que Muse peut exécuter",
+  "museTrust.servers": "nomme des serveurs MCP : des programmes que Muse peut lancer",
+  "museTrust.unasked": "Vous n’avez pas accepté. Tervin lance Muse ici sans confiance accordée au projet.",
+  "museTrust.given": "Vous avez accepté exactement ces fichiers ({at}).",
+  "museTrust.through": "Cette réponse a été donnée pour {project}. La retirer ici y met fin là-bas aussi.",
+  "museTrust.stale":
+    "Vous avez accepté ({at}), mais les fichiers ne sont pas les mêmes maintenant, ou ils n’ont pas tous pu être lus. Tant que c’est le cas, votre réponse ne compte pas, et Tervin lance Muse ici sans confiance accordée au projet.",
+  "museTrust.changed": "Modifié : {path}",
+  "museTrust.added": "Ajouté : {path}",
+  "museTrust.removed": "Supprimé : {path}",
+  "museTrust.problems": "Vous ne pouvez pas accepter ces fichiers, car :",
+  "museTrust.agree": "Accepter ces fichiers",
+  "museTrust.withdraw": "Retirer ma réponse",
+  "museTrust.decline": "Ne pas accepter",
+  "museTrust.close": "Fermer",
+  "museTrust.again": "Relire les fichiers",
+  "museTrust.answering": "Nouvelle vérification des fichiers avant que votre réponse soit conservée.",
   "notebook.isStillBeingSavedIt":
     "{path} est encore en cours d’enregistrement. Il s’ouvre quand c’est terminé.",
   "notebook.wroteBytesTo": "{bytes} octets écrits dans {path}.",
@@ -6128,7 +6176,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code code en dur la découverte de CLAUDE.md / AGENTS.md (vérifié dans la version 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex lit AGENTS.md comme son fichier d’instructions",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse lit AGENTS.md, ou CLAUDE.md là où aucun AGENTS.md n’est à côté, et seulement après que vous avez accordé votre confiance à l’espace de travail dans Muse (observé dans la version 1.5.5)",
+    "Muse lit AGENTS.md, ou CLAUDE.md là où aucun AGENTS.md n’est à côté, et seulement une fois la confiance accordée à l’espace de travail (observé dans la version 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI lit GEMINI.md comme son fichier de contexte",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor lit .cursorrules et .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot lit .github/copilot-instructions.md",

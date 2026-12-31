@@ -36,7 +36,7 @@ No shared prerequisite: each story's first task is its own. (The feature adds no
 - [x] T008 [US1] **Built, `b2047514`, converged**: `pub async fn dispatch_prompt(session: &dyn AgentSession, content, attachments) -> Result<Sent>` in `crates/agent-runtime/src/runtime.rs` (`:989`), so the ACP, Codex and Muse peers exercise both branches; `thread_send` (`crates/tervin-app/src/commands.rs:5428`) calls it. No IPC change. Muse's steer branch is `a_composer_prompt_is_a_steer_while_a_turn_runs_and_a_turn_when_none_does` (`muse_session.rs`)
 - [x] T009 [P] [US1] **Built, `8be75b88`**, named `the_placeholder_names_what_the_send_chord_does_and_never_offers_a_steer_that_queues` in `ui/src/surfaces/terminal/composer.turnactive.dom.test.tsx`: the chord is ⌘⏎ (`lib/editing.ts:509`), not Enter. Codex-shaped (steer `partial`, `turn_active`), Claude-shaped (steer `unsupported`, working, no `turn_active`) and ACP-shaped Threads draw three distinct placeholders; the first two send, the third holds; no "steer" on screen in the second and third
 - [x] T010 [US1] **Built, `8be75b88`.** `steers` and `joins` beside `holdsPrompt` in `ui/src/surfaces/terminal/useComposer.ts`; `send()` no longer returns early on `turn_active` where `steers`; keys `thread.composer.steer` ("Steer the running turn. ⌘⏎ sends this into it.") and `thread.composer.joins` ("The agent is working. ⌘⏎ sends this into the same conversation without stopping the turn.") in `ui/src/lib/strings.ts`. Not the spec's "Queued by Claude Code for its next turn", which nothing has observed. The Agents surface's composer (`components/ThreadPanel.tsx:767-768`) is unchanged
-- [ ] T011 [P] [US1] [BLOCKED: owner chose not to run a paid live Claude steer, 2026-11-17] Add live test `a_mid_turn_prompt_to_claude_is_read_after_the_turn_ends` to the tests module of `crates/agent-runtime/src/claude/mod.rs`, returning early unless `TERVIN_LIVE_CLAUDE` is set (as `crates/agent-runtime/src/claude/hooks.rs` does). Its observation is what would let the composer say "queued" for Claude
+- [x] T011 [P] [US1] [Done 2026-12-29 on 2.1.358, by the owner's word, as `a_mid_turn_prompt_to_claude_is_answered_and_when_is_recorded` in `claude/hooks.rs`: the prompt was read **in the running turn** and not after it] Add live test `a_mid_turn_prompt_to_claude_is_read_after_the_turn_ends` to the tests module of `crates/agent-runtime/src/claude/mod.rs`, returning early unless `TERVIN_LIVE_CLAUDE` is set (as `crates/agent-runtime/src/claude/hooks.rs` does). Its observation is what would let the composer say "queued" for Claude
 - [x] T012 [US1] **Built, `8be75b88`.** `docs/AGENTS.md` ("One turn at a time, and where your next prompt goes", `:537`) and `docs/superpowers/TODO.md` ("Spec 030: steering a running turn")
 - [x] T013 [US1] **Built, `b2047514`, converged against Muse 1.4.20's schema** (sha256 `70c91759…`, read 2026-11-17): `turn/steer`'s result is `{commandId, status, turnId}` with no `disposition`, so the capability rises on the steered user message's own `steered: true`. `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered`, `a_steer_muse_admits_without_saying_steered_leaves_the_capability_unproven` and `a_steer_with_no_turn_running_sends_nothing` in `crates/agent-runtime/tests/muse_session.rs` (003's peer over a real pipe)
 - [x] T014 [US1] **Built, `b2047514`**, in `crates/agent-runtime/src/muse/mod.rs`: `steer` sends `turn/steer {commandId, sessionId, expectedTurnId, input}` naming the turn Muse said is running (`turn/started` until `turn/completed`), and `turn_active` reads that turn (it was always `false`). `Partial` through `unobserved`, `Supported` for the session after `steered: true`. Muse reaches no window until 003 T002 registers it
@@ -44,7 +44,7 @@ No shared prerequisite: each story's first task is its own. (The feature adds no
 - [x] T016 [US1] **Built, `b2047514`; `turn/steer` itself landed in `1acb9d15` (027)**: `steer` overridden in `crates/agent-runtime/src/codex/app_server.rs` to send into the turn Codex named, and nowhere else; `Partial` until Codex accepts one, then `Supported` for the session (027's inner helper is now `steer_into`, and records the acceptance)
 - [x] T016b [US1] **Closed with nothing to build, 2026-11-17 (plan Q6, the coordinating session's answer)**: `dispatch_prompt` stays the one place a prompt is routed; 027's `send_input` steering remains as built and `steer` sits beside it. Was: `send_input` on the Codex app-server no longer sends `turn/steer`
 
-**Checkpoint**: US1 is built; T011 is not run, by the owner's choice.
+**Checkpoint**: US1 is built. T011 was run on 2026-12-29.
 
 ---
 
@@ -127,11 +127,11 @@ composer, fixed in `68c46f6d`. `pnpm lint` and `pnpm typecheck`: exit 0.
 
 ## Dependencies
 
-- US1: built. T011 is not run (owner, Q8); T016b is closed (Q6).
+- US1: built. T011 was run on 2026-12-29, and `steer` is Partial for Claude Code by it; T016b is closed (Q6).
 - US2: the schedule half is built (`feat-routines-030`, 2026-12-22), with both of brief B's last P2s closed. T025, T026, T029 and T030 are not.
 - US3: brief A round 2 first (T041 and T042 were GO in round 1); T033 before T034; T035 and T036 before T038 (T038 needs T034); T037 after T038; T039 and T040 after T038; T041 before T042. T043 waits for an observed `--channels`; T044 for 016 decision 3; T051 for the owner. Independent of US1 and US2.
 - US4: built with US2.
 
 ## Implementation strategy
 
-Done: US1 (T002 to T016); US3 T033 to T042 (the deny-only socket, `afa711dd`, `1e672ef2`, `8deaba18`; the relay row `e7834b1f`, its discovery ordering `28b1cb9d`). T045 and T052 on 2026-11-19. US2's schedule half and US4 on 2026-12-22. Not built: T025, T026, T029, T030, T051, T053. Blocked on others: T011 (the owner), T043 (a `claude` that lists `--channels`), T044 (016 decision 3).
+Done: US1 (T002 to T016); US3 T033 to T042 (the deny-only socket, `afa711dd`, `1e672ef2`, `8deaba18`; the relay row `e7834b1f`, its discovery ordering `28b1cb9d`). T045 and T052 on 2026-11-19. US2's schedule half and US4 on 2026-12-22. Not built: T025, T026, T029, T030, T051, T053. Blocked on others: T043 (a `claude` that lists `--channels`), T044 (016 decision 3).

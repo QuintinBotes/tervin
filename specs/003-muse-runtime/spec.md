@@ -289,10 +289,8 @@ grows by one per `hookRun` item with `runStatus` as `outcome`.
   answer is a choice from `availableChoices`, `scope: once`, the echoed `requirementId`; never
   `allowAll`, `approvedForSession` or `approvedPolicyAmendment`. A request with no `denied`
   choice stays unanswered and reads "Muse offered no refusal". `permissionProfile` is always
-  explicit [NEEDS CLARIFICATION: the gating profile's id; the first task starts a session on
-  each id the host's documentation names ("Ask me", "Auto-review", "Read-only") and keeps the one
-  on which a shell stage with no saved rule produces `approval/request`; `permissionProfile/list`
-  is not on the stable surface].
+  explicit: `:ask-me`, on which a shell stage with no saved rule produced `approval/request`
+  (`research.md` R12, 1.5.5, 2026-12-29).
 - **FR-004**: `native_permission_bridge` starts `Partial` ("Muse asks Tervin through
   approval/request; unproven until the first request is answered in this session") and becomes
   `Supported` per session once `approval/resolved {resolvedBy: user}` follows Tervin's decide
@@ -378,7 +376,7 @@ grows by one per `hookRun` item with `runStatus` as `outcome`.
 - Line-delimited framing is from the SDK wire-guide index; its "Framing and caps" page was not
   read.
 - Whether an `:unrestricted` profile honours `approvalMode: promptUnmatched` is unverified;
-  FR-003's observation settles it before any capability is claimed.
+  Tervin does not offer it, so nothing rests on it.
 - Muse's OS sandbox stays on; spec 008's tiers wrap the process and never replace it.
 
 ## Changes outside this repository

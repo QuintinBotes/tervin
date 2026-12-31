@@ -1853,6 +1853,21 @@ fn a_profile_that_speaks_acp_is_not_launched_on_a_host() {
     assert!(unmet.contains("ACP"), "{unmet}");
 }
 
+/// #98: registering Muse gave its profiles an adapter, which is what had kept them off a host.
+#[test]
+fn a_muse_profile_is_not_launched_on_a_host_where_an_ai_would_answer_for_the_person() {
+    let host = host_or_return!(Options::default());
+    let board = Board {
+        runtime: agent_runtime::muse::RUNTIME_ID,
+        ..host.board()
+    };
+    let view = host.preview(&board).unwrap().view;
+    assert_eq!(
+        view.launch_unmet.as_deref(),
+        Some(remote::MUSE_ANSWERS_ITSELF)
+    );
+}
+
 #[test]
 fn removal_after_the_merge_leaves_ignored_files_and_a_live_pane_alone() {
     let host = host_or_return!(Options::default());

@@ -675,9 +675,8 @@ impl ClaudeCodeRuntime {
             // From Claude Code's documentation (agent-sdk/slash-commands, read 2026-12-28), and the
             // `compact` in the `slash_commands` of `claude_stream_sample.jsonl`.
             compact: CapabilityLevel::partial(
-                "Tervin sends Claude Code its own `/compact`, which Claude Code's documentation says \
-                 a session like this one takes. Tervin has not seen a real one do it yet. The \
-                 timeline says so when Claude Code reports it, with the tokens it gives.",
+                "Tervin sends Claude Code its own `/compact`. Claude Code 2.1.358 was seen to \
+                 shorten one conversation for it. The timeline says so when Claude Code reports it, with the tokens it gives.",
             ),
             hold: CapabilityLevel::unsupported(
                 "Tervin keeps only Codex running when it closes, not Claude Code yet. Resume the \
@@ -745,13 +744,14 @@ impl ClaudeCodeRuntime {
                  is written onto the same input stream, not run alongside it. Start a \
                  second Thread to work on two things at once.",
             ),
-            // What Claude Code does with a prompt read mid-turn is its own, and nothing
-            // here has watched it change a turn already running.
-            steer: CapabilityLevel::unsupported(
+            // One observation, `a_mid_turn_prompt_to_claude_is_answered_and_when_is_recorded`,
+            // and no receipt to read a second one from, so never more than partial.
+            steer: CapabilityLevel::partial(
                 "A prompt sent while Claude Code is working is written onto the same input \
-                 stream and joins the conversation when Claude Code reads it; Tervin has not \
-                 observed one redirect the running turn. To redirect it, interrupt the turn \
-                 and send the prompt.",
+                 stream. In the one run Tervin measured, on Claude Code 2.1.358, it was read in \
+                 the running turn. Claude Code does not say when it reads a prompt, so Tervin \
+                 cannot tell whether yours changes this turn or starts the next one. To be sure, \
+                 interrupt the turn and then send the prompt.",
             ),
             channel_relay: relay_from_help(None),
             skills: crate::skills::capability(RUNTIME_ID),
@@ -1624,6 +1624,12 @@ impl AgentSession for ClaudeSession {
             .await
     }
 
+    /// The write [`Self::send_input`] makes: Claude Code has one input stream, and reads a prompt
+    /// on it when it chooses.
+    async fn steer(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        self.send_input(content, attachments).await
+    }
+
     /// `/compact` as the whole message and a plain string, which is the form documented.
     async fn compact(&self) -> Result<()> {
         if !self.shared.running.load(Ordering::SeqCst) {
@@ -2015,6 +2021,9 @@ async fn handle_inbound_control(
             .to_string();
         let input = request.get("input").cloned().unwrap_or(Value::Null);
         let call_id = request.get("tool_use_id").and_then(Value::as_str);
+        if let Some(call) = call_id {
+            shared.publish(|n| n.prompted(call, &input));
+        }
 
         let decision = match arbiter {
             // Allowing it as it came would hand the question back with no answer in it, which
@@ -2439,6 +2448,69 @@ cat > /dev/null
         let rt = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Yes));
         assert!(rt.executable.is_some());
         rt
+    }
+
+    /// Spec 026 T006, on the answer measured on 2.1.358: `--setting-sources ""` unloads the
+    /// person's hooks and not Tervin's, whose file is named by `--settings`. The stand-in answers
+    /// as that run did, with one silent hook run for the call.
+    #[tokio::test]
+    async fn a_profile_with_setting_sources_launches_and_lists_no_user_hook_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("claude");
+        let log = dir.path().join("argv");
+        std::fs::write(
+            &program,
+            r#"#!/bin/sh
+case "$*" in *--version*) echo '2.1.358 (Claude Code)'; exit 0 ;; esac
+printf '%s\n' "$@" > "$FAKE_LOG"
+read line
+id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s"}}\n' "$id"
+cat <<'LINES'
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git status"}}]}}
+{"type":"system","subtype":"hook_started","hook_id":"h1","hook_name":"PreToolUse:Bash","hook_event":"PreToolUse"}
+{"type":"system","subtype":"hook_response","hook_id":"h1","hook_name":"PreToolUse:Bash","hook_event":"PreToolUse","stdout":"","stderr":"","exit_code":0,"outcome":"success"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":false,"content":"clean"}]}}
+LINES
+cat > /dev/null
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = LaunchConfig::new(ThreadId::new(), dir.path().to_string_lossy());
+        config.binary = Some(program.to_string_lossy().into_owned());
+        config.env = vec![("FAKE_LOG".into(), log.to_string_lossy().into_owned())];
+        config.extra_args = vec!["--setting-sources".into(), String::new()];
+
+        let mut launched = gating_runtime().launch(config).await.expect("no launch");
+        let mut seen = Vec::new();
+        while !seen.contains(&"command.completed") {
+            let next =
+                tokio::time::timeout(std::time::Duration::from_secs(20), launched.events.recv());
+            seen.push(next.await.expect("no result").expect("ended").kind());
+        }
+        let runs = launched.session.session_metadata().hook_runs;
+        let _ = launched.session.shutdown().await;
+
+        let argv = std::fs::read_to_string(&log).unwrap();
+        let argv: Vec<&str> = argv.lines().collect();
+        let sources: Vec<_> = argv
+            .windows(2)
+            .filter(|a| a[0] == "--setting-sources")
+            .collect();
+        assert_eq!(
+            sources,
+            [["--setting-sources", ""]],
+            "Tervin adds none of its own"
+        );
+        assert!(argv.contains(&"--settings"), "Tervin's gate is not loaded");
+        assert_eq!(runs.len(), 1);
+        assert!(
+            runs[0].is_tervin,
+            "a run nobody configured is listed as the person's"
+        );
+        assert!(!seen.contains(&"tool.rewritten"));
     }
 
     /// What the launch was given, and nothing where the process may use another (#521).

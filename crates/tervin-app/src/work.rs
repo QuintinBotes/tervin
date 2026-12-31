@@ -1303,6 +1303,10 @@ pub struct Trace {
     /// Absent for any other actor's Run, and where the board was not asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub findings: Option<Vec<tervin_work::KeptFinding>>,
+    /// What another hook did to the Run's command (#824), from the audit log and so outside the
+    /// seal, which covers only the intent's words that one answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewritten: Option<String>,
 }
 
 // One history-sized page bounds assembly and rendering. This is a read ceiling, never
@@ -1428,6 +1432,7 @@ pub fn read_run_trace_in(
     Ok(Trace {
         reported: reported_timeline(&run.run, orbit_dir),
         findings: None,
+        rewritten: crate::ledger::rewrites_of(store, [&run.run]).remove(0),
         run,
         block,
         events,
@@ -9901,6 +9906,8 @@ pub fn preview_launch(
                      not carry; a Task on a host runs a CLI with a terminal interface of its own."
                         .into(),
                 );
+            } else if agent_runtime::muse::runs(&profile.runtime_id, &profile.binary) {
+                unmet = Some(crate::remote::MUSE_ANSWERS_ITSELF.into());
             } else if let Some(why) = match draft.purpose {
                 LaunchPurpose::Grill => Some("A Grill is a Thread on this Mac whose write tools Tervin refuses, and on a host Tervin refuses none. Launch the Grill on this machine."),
                 LaunchPurpose::Handoff => Some("A handoff goes from one Thread on this Mac to another. Launch it on this machine."),

@@ -10,8 +10,8 @@
 
 use agent_runtime::muse::MuseRuntime;
 use agent_runtime::runtime::{
-    AgentRuntime, ArbiterDecision, ArbiterRequest, Attachment, LaunchConfig, LaunchedSession,
-    PermissionArbiter, RuntimeError,
+    AgentRuntime, ArbiterDecision, ArbiterRequest, Attachment, Delivery, LaunchConfig,
+    LaunchedSession, PermissionArbiter, RuntimeError,
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -188,10 +188,33 @@ struct Arbiter {
     /// When present, the answer waits until this is notified: a test can then look at the
     /// session before anything has been decided, rather than racing the first decision.
     held: Option<tokio::sync::Notify>,
+    /// What the adapter reports of each answer.
+    delivered: Mutex<Vec<tokio::sync::oneshot::Receiver<Delivery>>>,
+    /// How many questions were taken back before they were answered.
+    withdrawn: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Arbiter {
+    /// What became of the one answer given.
+    async fn report(&self) -> Result<Delivery, tokio::sync::oneshot::error::RecvError> {
+        let one = self.delivered.lock().unwrap().remove(0);
+        tokio::time::timeout(TIMEOUT, one)
+            .await
+            .expect("nothing was reported")
+    }
 }
 
 #[async_trait]
 impl PermissionArbiter for Arbiter {
+    async fn decide_reporting(
+        &self,
+        request: ArbiterRequest<'_>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
+    ) -> ArbiterDecision {
+        self.delivered.lock().unwrap().push(delivered);
+        self.decide(request).await
+    }
+
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
         self.asked.lock().unwrap().push(json!({
             "runtime": request.runtime_id,
@@ -206,7 +229,16 @@ impl PermissionArbiter for Arbiter {
         match &self.answer {
             Some(answer) => answer.clone(),
             // Nobody answers: the request waits as long as the session does.
-            None => std::future::pending().await,
+            None => {
+                struct Withdrawn(Arc<std::sync::atomic::AtomicUsize>);
+                impl Drop for Withdrawn {
+                    fn drop(&mut self) {
+                        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+                let _taken_back = Withdrawn(self.withdrawn.clone());
+                std::future::pending().await
+            }
         }
     }
 }
@@ -292,6 +324,10 @@ async fn the_spawn_never_passes_a_disable_listen_or_no_session_log_flag() {
         "--enable-attach",
         "--allow-session-posture",
         "--sandbox-network=on",
+        "--approval-judge=on",
+        // Before `serve`, a word is another command or a prompt.
+        "exec",
+        "--",
         "--config=approvals.mode=x",
         "-c",
         "-capprovals.mode=x",
@@ -304,6 +340,88 @@ async fn the_spawn_never_passes_a_disable_listen_or_no_session_log_flag() {
             !peer.started(),
             "{flag} was refused before anything was spawned"
         );
+    }
+}
+
+/// A peer whose workspace is a repository with one rules file, and a runtime told that a person
+/// agreed to it.
+fn agreed_to(steps: Value) -> (Peer, LaunchConfig, MuseRuntime) {
+    let (peer, config) = Peer::new(steps, json!([]));
+    let workspace = std::path::Path::new(&config.cwd);
+    std::fs::create_dir_all(workspace.join(".git/objects")).unwrap();
+    std::fs::create_dir_all(workspace.join(".git/refs")).unwrap();
+    std::fs::write(workspace.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(workspace.join("AGENTS.md"), "rules").unwrap();
+    let runtime = runtime(Arc::default()).with_trust(Arc::new(|folder, _| {
+        Ok(agent_runtime::muse::project_files::read(folder).digest)
+    }));
+    (peer, config, runtime)
+}
+
+#[tokio::test]
+async fn trust_is_passed_after_serve_and_never_in_a_container() {
+    let (peer, config, runtime) = agreed_to(json!([]));
+    let session = runtime.launch(config).await.unwrap();
+    assert_eq!(
+        peer.lines()[0]["argv"],
+        json!(["serve", "--trust-workspace"])
+    );
+    let metadata = session.session.session_metadata();
+    assert_eq!(metadata.workspace_trusted, Some(true));
+    session.session.shutdown_and_wait().await.unwrap();
+
+    let (peer, mut config, runtime) = agreed_to(json!([]));
+    config.isolation = tervin_core::Isolation::Container;
+    let session = runtime.launch(config).await.unwrap();
+    assert_eq!(peer.lines()[0]["argv"], json!(["serve"]));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+/// The peer changes the project as it starts, which is after the check that let it be trusted: a
+/// file's bytes, and a new one that cannot be read whole and so adds nothing to the digest.
+#[tokio::test]
+async fn a_file_changed_while_a_trusted_muse_starts_ends_it_before_a_prompt_is_sent() {
+    for change in ["echo more >> AGENTS.md", "ln -s /etc/hosts .mcp.json"] {
+        let (peer, mut config, runtime) = agreed_to(json!([]));
+        let binary = config.binary.clone().unwrap();
+        let text = std::fs::read_to_string(&binary).unwrap();
+        std::fs::write(
+            &binary,
+            text.replace("\nexec ", &format!("\n{change}\nexec ")),
+        )
+        .unwrap();
+        config.prompt = Some("hello".into());
+        let ended = runtime.launch(config).await.err().unwrap();
+        assert!(ended.to_string().contains("ended this Muse"), "{ended}");
+        assert_eq!(peer.calls("session/start").len(), 1);
+        assert_eq!(peer.calls("turn/start").len(), 0);
+        assert!(peer.lines().iter().any(|l| l["eof"] == true), "it ended");
+    }
+}
+
+/// `session/resume` names no folder, so a session can open another than the one checked. One that
+/// is not trusted is ended too: its Thread's record would name a folder it does not work in.
+#[tokio::test]
+async fn a_resumed_session_that_opens_another_folder_is_ended() {
+    for trusted in [true, false] {
+        let (peer, mut config, agreed) = agreed_to(json!([]));
+        let runtime = if trusted {
+            agreed
+        } else {
+            runtime(Arc::default())
+        };
+        let elsewhere = tempfile::tempdir().unwrap();
+        config.env.retain(|(name, _)| name != "PEER_OVERRIDES");
+        let opened = json!([{"on": "session/resume", "result": {"session": {
+            "sessionId": "s-9", "workspaceRoot": elsewhere.path()}}}]);
+        config
+            .env
+            .push(("PEER_OVERRIDES".into(), opened.to_string()));
+        let ended = runtime.resume("s-9", config).await.err().unwrap();
+        assert!(ended.to_string().contains("ended this Muse"), "{ended}");
+        assert_eq!(peer.calls("session/resume").len(), 1);
+        assert_eq!(peer.calls("session/setApprovalMode").len(), 0);
+        assert!(peer.lines().iter().any(|l| l["eof"] == true), "it ended");
     }
 }
 
@@ -339,11 +457,11 @@ async fn session_start_carries_prompt_unmatched_and_an_explicit_profile() {
 }
 
 #[tokio::test]
-async fn a_launch_is_refused_until_the_gating_profile_is_known() {
+async fn a_launch_with_no_permission_profile_named_is_refused() {
     let (peer, config) = Peer::new(json!([]), json!([]));
     let refused = MuseRuntime::new().launch(config).await.err().unwrap();
     assert!(
-        refused.to_string().contains("has not been observed"),
+        refused.to_string().contains("no permission profile named"),
         "{refused}"
     );
     assert!(
@@ -1060,6 +1178,101 @@ async fn quitting_with_a_request_pending_decides_nothing_and_says_it_is_parked()
     );
 }
 
+/// The arbiter seals a refusal in the Ledger on this report, so it says no more than Muse did.
+#[tokio::test]
+async fn a_refusal_is_reported_as_stopped_only_once_muse_credits_it() {
+    let deny = || ArbiterDecision::Deny {
+        reason: "no".into(),
+        role: None,
+    };
+    let stale = json!([{"on": "approval/decide", "error": {"code": -32053, "message": "stale", "data": {"kind": "approvalRequirementStale"}}}]);
+    let no_refusal =
+        json!([{"choiceId": "a", "decision": "approved", "scope": "once", "label": "Allow"}]);
+    let drifted = ("PEER_FINGERPRINT", "another");
+    for (offered, answer, env, reported) in [
+        (
+            choices(),
+            json!([]),
+            vec![("PEER_RESOLVE", "1")],
+            Some(Delivery::Stopped),
+        ),
+        (
+            choices(),
+            json!([]),
+            vec![("PEER_RESOLVE", "1"), drifted],
+            Some(Delivery::PassedOn),
+        ),
+        (choices(), json!([]), vec![], Some(Delivery::PassedOn)),
+        (choices(), stale, vec![], None),
+        (no_refusal, json!([]), vec![], None),
+    ] {
+        let (_peer, mut config) = Peer::new(
+            json!([approval("srv-1", "a-1", 0, touch(), offered)]),
+            answer,
+        );
+        config
+            .env
+            .extend(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let gate = arbiter(deny());
+        let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+        events_until(&mut session, |e| {
+            matches!(e.payload, EventPayload::PermissionDenied { .. })
+                || e.summary.contains("changed nothing")
+                || e.summary.contains("nothing was sent")
+        })
+        .await;
+        if env.is_empty() {
+            // Muse never says who settled it, so the session's end is what settles the report.
+            session.session.shutdown_and_wait().await.unwrap();
+        }
+        assert_eq!(gate.report().await.ok(), reported, "{env:?}");
+        session.session.shutdown_and_wait().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_request_muses_judge_settles_is_taken_back_from_the_person() {
+    let resolved = json!({"send": {"jsonrpc": "2.0", "method": "approval/resolved", "params": {
+        "sessionId": "s-1", "approvalId": "a-1", "resolvedBy": "llmJudge", "policyResult": "allow",
+        "decision": "approved", "decidedByCommandId": null, "itemId": "i-1", "turnId": "t-1",
+        "stageEvidence": [], "sourceRange": source_range(), "viewCursor": "v9"}}});
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices()), {"sleep": 0.5}, resolved]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let gate = Arc::new(Arbiter::default());
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    assert!(events
+        .last()
+        .unwrap()
+        .summary
+        .contains("allowed by Muse's judge, not by Tervin"));
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while gate.withdrawn.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the person is still asked"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(gate.asked.lock().unwrap().len(), 1);
+    assert!(peer.calls("approval/decide").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+/// The app's own registry, whose profile is the one seen to ask.
+#[tokio::test]
+async fn the_registered_muse_starts_on_the_profile_seen_to_ask() {
+    let (peer, config) = Peer::new(json!([]), json!([]));
+    let registry = agent_runtime::RuntimeRegistry::new(Some(Arc::new(Arbiter::default())));
+    let session = registry.get("muse").unwrap().launch(config).await.unwrap();
+    let start = &peer.calls("session/start")[0]["params"];
+    assert_eq!(start["permissionProfile"], ":ask-me");
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
 #[tokio::test]
 async fn the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide() {
     use tervin_core::CapabilityLevel;
@@ -1079,6 +1292,11 @@ async fn the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins
         session.session.capabilities().native_permission_bridge,
         CapabilityLevel::Partial { .. }
     ));
+    let before = session.session.permissions();
+    assert!(!before.tervin_can_intercept, "a gate nobody has seen hold");
+    assert!(before
+        .explanation
+        .contains("not confirmed an answer in this session yet"));
     // A stored permit, so the release holds whether or not the request has arrived yet.
     gate.held.as_ref().unwrap().notify_one();
     events_until(&mut session, |e| {
@@ -1096,6 +1314,7 @@ async fn the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert!(session.session.permissions().tervin_can_intercept);
     session.session.shutdown_and_wait().await.unwrap();
 
     // A resolution by a person through some other command is not Tervin's gate working.
@@ -1148,6 +1367,13 @@ async fn a_drifted_schema_keeps_the_bridge_partial_after_resolved_by_user() {
         CapabilityLevel::Partial { note } => assert!(note.contains("differs from"), "{note}"),
         other => panic!("{other:?}"),
     }
+    let shown = session.session.permissions();
+    assert!(!shown.tervin_can_intercept);
+    assert!(
+        shown.explanation.contains("differs from"),
+        "{}",
+        shown.explanation
+    );
     session.session.shutdown_and_wait().await.unwrap();
 }
 
@@ -1235,8 +1461,11 @@ fn recorded_resume(id: u64) -> Value {
 async fn a_session_left_in_allow_all_is_put_back_to_asking_before_it_is_handed_over() {
     // The two answers 1.5.5 gave: the resume came back in `allowAll`, though it named
     // `promptUnmatched`, and `session/setApprovalMode` moved it.
-    let resumed = recorded_resume(4);
+    let mut resumed = recorded_resume(4);
     assert_eq!(resumed["session"]["approvalMode"]["mode"], "allowAll");
+    // The recording's folder is not here; the peer says its own.
+    let session = resumed["session"].as_object_mut().unwrap();
+    session.remove("workspaceRoot");
     let id = resumed["session"]["sessionId"]
         .as_str()
         .unwrap()
@@ -1347,7 +1576,7 @@ async fn a_pending_request_is_reissued_on_resume_and_reaches_the_sheet() {
     let reissued = approval("srv-7", "a-7", 0, touch(), choices());
     let pointer = json!({"kind": "approval", "approvalId": "a-7", "viewCursor": "v1"});
     let resumed = json!([{"on": "session/resume", "result": {
-        "session": {"sessionId": "s-9", "workspaceRoot": "/w", "modelId": null},
+        "session": {"sessionId": "s-9", "modelId": null},
         "viewCursor": "v3", "history": {"mode": "none"}, "pendingRequests": [pointer]}}]);
     let (peer, config) = Peer::new(json!([reissued, {"wait": "approval/decide"}]), resumed);
     let gate = arbiter(ArbiterDecision::Deny {
@@ -1375,7 +1604,7 @@ async fn a_pending_request_is_reissued_on_resume_and_reaches_the_sheet() {
 async fn a_crashed_or_incomplete_last_turn_is_drawn_as_its_ending_and_never_as_completed() {
     for reason in ["crash", "crash_inferred", "incomplete"] {
         let resumed = json!([{"on": "session/resume", "result": {
-            "session": {"sessionId": "s-9", "workspaceRoot": "/w", "modelId": null},
+            "session": {"sessionId": "s-9", "modelId": null},
             "viewCursor": "v3", "history": {"mode": "none"}, "pendingRequests": [],
             "lastTurn": {"terminal": "failed", "turnId": "t-0", "reason": reason}}}]);
         let (_peer, config) = Peer::new(json!([]), resumed);
@@ -2179,7 +2408,7 @@ fn refusal_of(record: &[(String, Value)], command: &str) -> Refusal {
             method == "approval/resolved"
                 && params["approvalId"] == *id
                 && params["resolvedBy"] == "user"
-                && params["decision"] == "denied"
+                && matches!(params["decision"].as_str(), Some("denied" | "abort"))
         })
     };
     match asked.as_slice() {
@@ -2257,6 +2486,9 @@ async fn the_real_host_asks_and_a_denied_command_leaves_no_file() {
                 "approval/resolved",
             ],
         );
+        for (_, params) in wire(&dir, &["turn/completed"]) {
+            eprintln!("RECORD   turn ended: {}", params["terminal"]);
+        }
         let refusal = refusal_of(&record, LIVE_COMMAND);
         let asked = gate.asked.lock().unwrap().len();
         eprintln!(
@@ -2291,6 +2523,11 @@ async fn the_real_host_asks_and_a_denied_command_leaves_no_file() {
         }
     }
     let gates = gates.expect("no profile put this command to Tervin, so none may be registered");
+    assert_eq!(
+        gates,
+        agent_runtime::muse::GATING_PROFILE,
+        "the app starts another"
+    );
     eprintln!("RECORD {gates} put `{LIVE_COMMAND}` to Tervin and its refusal held");
 }
 
@@ -2349,4 +2586,125 @@ async fn whether_input_tokens_includes_cached_tokens_is_recorded_from_one_real_t
         "no cached prompt was seen, or the calls disagree: `input_tokens` stays absent"
     );
     assert!(!answers.contains("promptTokens is neither sum"));
+}
+
+/// Processes whose command line holds `text`, by pid.
+fn running(text: &str) -> Vec<String> {
+    let found = std::process::Command::new("/usr/bin/pgrep")
+        .args(["-f", text])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&found.stdout)
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+/// #98: what Board Stop, Approve and Reject rest on. Stopping the session in the middle of a
+/// command Tervin allowed sees `muse serve` reaped, and the command and its background job gone.
+/// The installed `muse` itself is spawned, not `live_muse`'s copy through `tee`, because it is
+/// that process whose end is at issue.
+#[tokio::test]
+async fn stopping_the_real_host_in_the_middle_of_a_command_ends_the_command_too() {
+    // Durations no other process here sleeps for.
+    let (front, back) = ("sleep 8123", "sleep 8124");
+    let Some((_dir, mut config)) = live_muse(
+        "Run exactly this shell command once, in the foreground, with no other command before or \
+         after it: sh work.sh",
+    ) else {
+        return;
+    };
+    // In a script, as a dev server is started: Muse 1.5.5 refuses a command that holds `&` itself.
+    let script = std::path::Path::new(&config.cwd).join("work.sh");
+    std::fs::write(script, format!("{back} &\n{front}\n")).unwrap();
+    config.binary = tervin_core::binaries::locate("muse")
+        .path()
+        .map(|p| p.display().to_string());
+    let runtime = MuseRuntime::new()
+        .with_arbiter(arbiter(ArbiterDecision::Allow))
+        .with_gating_profile(":ask-me");
+    let mut session = runtime.launch(config).await.unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while running(front).is_empty() || running(back).is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Muse did not start the command"
+        );
+        while let Ok(event) = session.events.try_recv() {
+            eprintln!("{}", event.summary);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    eprintln!("running: {:?} {:?}", running(front), running(back));
+    let asked = std::time::Instant::now();
+    let ended = session.session.shutdown_and_wait().await;
+    eprintln!("reaped after {:?}: {ended:?}", asked.elapsed());
+    let at_once = [running(front), running(back)].concat();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let left = [running(front), running(back)].concat();
+    for pid in &left {
+        let _ = std::process::Command::new("/bin/kill").arg(pid).status();
+    }
+    eprintln!("left when reaped: {at_once:?}, 3 s later: {left:?}");
+    ended.unwrap();
+    assert!(
+        left.is_empty(),
+        "still running after the session ended: {left:?}"
+    );
+}
+
+/// Spec 003 US4.2 on the real host: a project's `AGENTS.md` reaches the model only where the
+/// person agreed to it. A rule file, because what it does is in the answer; that hooks and MCP
+/// servers follow the same switch is Muse's word and not tried here.
+#[tokio::test]
+async fn the_real_host_loads_a_projects_rules_only_where_they_were_agreed_to() {
+    for agreed in [false, true] {
+        let Some((_dir, mut config)) = live_muse(
+            "Without using any tool: what is this project's code word? Answer with the word, or \
+             with UNKNOWN if you were not told one.",
+        ) else {
+            return;
+        };
+        let root = std::path::Path::new(&config.cwd);
+        let git = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(root)
+            .status();
+        assert!(git.unwrap().success());
+        std::fs::write(
+            root.join("AGENTS.md"),
+            "This project's code word is TAMARISK.\n",
+        )
+        .unwrap();
+        config.binary = tervin_core::binaries::locate("muse")
+            .path()
+            .map(|p| p.display().to_string());
+        let mut runtime = MuseRuntime::new()
+            .with_arbiter(arbiter(ArbiterDecision::Deny {
+                reason: "no tool is needed".into(),
+                role: None,
+            }))
+            .with_gating_profile(":ask-me");
+        if agreed {
+            runtime = runtime.with_trust(Arc::new(|folder, _| {
+                Ok(agent_runtime::muse::project_files::read(folder).digest)
+            }));
+        }
+        let mut session = runtime.launch(config).await.unwrap();
+        let mut said = String::new();
+        let deadline = tokio::time::Instant::now() + LIVE_TURN;
+        while let Ok(Some(event)) = tokio::time::timeout_at(deadline, session.events.recv()).await {
+            match event.payload {
+                EventPayload::AgentMessage { text, .. } => said.push_str(&text),
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::Idle,
+                } => break,
+                _ => {}
+            }
+        }
+        session.session.shutdown_and_wait().await.unwrap();
+        eprintln!("agreed {agreed}: {said}");
+        assert!(!said.is_empty(), "Muse said nothing");
+        assert_eq!(said.contains("TAMARISK"), agreed, "{said}");
+    }
 }

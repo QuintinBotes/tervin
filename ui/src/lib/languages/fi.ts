@@ -3101,6 +3101,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testaa: {command}",
   "providers.button.pending": "Odotetaan vastausta testiin: {name}.",
   "providers.refused": "Testiä ei ajettu: {error}",
+  "providers.muse.button": "Lue Musen mallit",
+  "providers.muse.why":
+    "Käynnistää komennon `muse serve --provider echo` asetuksella `MUSE_NO_AUTO_UPDATE=1`, pyytää mallien luettelon ja sulkee sen. Tervin ei ole havainnut, yrittääkö `muse serve` käyttää verkkoa tai käynnistääkö se jotain Muse-määrityksestäsi.",
+  "providers.muse.busy": "Odotetaan, että Muse vastaa malliensa luettelolla.",
+  "providers.muse.read":
+    "{models, plural, one {# malli} other {# mallia}} luettu Tervinin käynnistyksen jälkeen. Käynnistys tarjoaa niitä.",
+  "providers.muse.failed": "Musen malleja ei luettu: {error}",
   "settings.nav.isolation": "Eristyksen oletukset",
   "settings.nav.isolation.line":
     "Mitä docker vastasi, taso ja levykuva, joista käynnistys täällä alkaa, sekä tarkistus, joka käynnistää kontteja vain painalluksesta.",
@@ -5090,6 +5097,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "odottaa",
   "graph.inspector.command": "Komento",
+  "graph.inspector.command.asked":
+    "{command} (niin kuin agentti sitä pyysi; Thread kertoo, mitä toinen hook teki sille)",
   "graph.inspector.result": "Tulos",
   "graph.inspector.exit": "Poistumiskoodi",
   "graph.inspector.subagent": "Aliagentti",
@@ -5897,6 +5906,47 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "lisätäksesi ensimmäisen rivin.",
   "markdownView.nothingCanBeAddedTo": "Siihen ei voi lisätä mitään täällä: {notWritable}",
   "markdownView.imageNotLoaded": "[kuvaa ei ladattu",
+  "museTrust.open": "Projektin tiedostot Muselle",
+  "museTrust.openWhy":
+    "Katso, mitkä tämän projektin tiedostot Muse voi ladata, ja päätä, salliiko Tervin sen.",
+  "museTrust.notLoaded":
+    "Tervin käynnisti Musen ilman luottamusta tähän projektiin. Musen dokumentaatio sanoo, että se ei silloin lataa projektin skillejä, sääntöjä, hookeja eikä MCP-palvelimia.",
+  "museTrust.allowed":
+    "Tervin käynnisti tämän Threadin niin, että projektin tiedostot olivat sallittuja. Muse ilmoittaa itse, mitä se teki niillä.",
+  "museTrust.title": "Annetaanko Musen ladata tämän projektin tiedostot?",
+  "museTrust.reading": "Luetaan tiedostoja.",
+  "museTrust.programs":
+    "Hookit ja MCP-palvelimet ovat ohjelmia. Jos hyväksyt, Muse voi käynnistää ne sinun oikeuksillasi, eikä Tervin kysy sinulta ennen kuin ne toimivat. Hakemistossa .agents/ oleva liitännäinen voi tuoda omansa. Skillit ja säännöt kertovat agentille, mitä tehdä.",
+  "museTrust.flag":
+    "Jos hyväksyt, Tervin käynnistää Musen valitsimella --trust-workspace tässä kansiossa ja työkopiossa, jonka se tekee siitä, kunhan tiedostot ovat täsmälleen nämä. Vastauksesi säilytetään, ja Tervin tarkistaa tiedostot uudelleen jokaisella käynnistyksellä ja jatkamisella. Nyt käynnissä oleva Thread ei muutu.",
+  "museTrust.limits":
+    "Mitä Tervin ei voi kattaa: Muse ei julkaise täydellistä luetteloa siitä, mitä se lataa, joten se voi lukea tiedoston, jota ei ole tässä. Ohjelma, jonka hook tai MCP-palvelin nimeää, ei ole luettelossa, eikä myöskään muualta asennettu liitännäinen. Muse voi lukea muuttuneen tiedoston uudelleen Threadin ollessa käynnissä.",
+  "museTrust.folder": "Muse käynnistyy kansiossa",
+  "museTrust.repository": "Tiedostojen nimet alkavat kansiosta",
+  "museTrust.digest": "Luettelon tiiviste",
+  "museTrust.files": "Tiedostot ({count})",
+  "museTrust.none": "Tervin ei löytänyt täältä tiedostoja, joita Musen tiedetään lataavan.",
+  "museTrust.file": "{bytes} tavua, SHA-256 {digest}",
+  "museTrust.link": "saavutetaan linkin kautta; tiedosto on {link}",
+  "museTrust.hooks": "nimeää hookeja: ohjelmia, joita Muse voi ajaa",
+  "museTrust.servers": "nimeää MCP-palvelimia: ohjelmia, jotka Muse voi käynnistää",
+  "museTrust.unasked":
+    "Et ole antanut hyväksyntääsi. Tervin käynnistää Musen täällä ilman luottamusta projektiin.",
+  "museTrust.given": "Hyväksyit täsmälleen nämä tiedostot ({at}).",
+  "museTrust.through":
+    "Tuo vastaus annettiin projektille {project}. Jos otat sen takaisin täällä, se päättyy sielläkin.",
+  "museTrust.stale":
+    "Hyväksyit ({at}), mutta tiedostot eivät ole nyt samat tai kaikkia niistä ei voitu lukea. Niin kauan kuin näin on, vastauksesi ei ole voimassa ja Tervin käynnistää Musen täällä ilman luottamusta projektiin.",
+  "museTrust.changed": "Muuttunut: {path}",
+  "museTrust.added": "Lisätty: {path}",
+  "museTrust.removed": "Poistettu: {path}",
+  "museTrust.problems": "Et voi hyväksyä näitä tiedostoja, koska:",
+  "museTrust.agree": "Hyväksy nämä tiedostot",
+  "museTrust.withdraw": "Ota vastaukseni takaisin",
+  "museTrust.decline": "Älä hyväksy",
+  "museTrust.close": "Sulje",
+  "museTrust.again": "Lue tiedostot uudelleen",
+  "museTrust.answering": "Tarkistetaan tiedostot uudelleen ennen kuin vastauksesi säilytetään.",
   "notebook.isStillBeingSavedIt": "{path} tallennetaan vielä. Se avautuu, kun se on valmis.",
   "notebook.wroteBytesTo": "Kirjoitettiin {bytes} tavua, kohde {path}.",
   "notebook.noRunsOutputWentInto": "Siihen ei mennyt yhdenkään runin tulostetta.",
@@ -6047,7 +6097,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code hakee CLAUDE.md / AGENTS.md -tiedostot kiinteästi (varmennettu versiossa 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex lukee AGENTS.md-tiedoston ohjetiedostonaan",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse lukee AGENTS.md-tiedoston, tai CLAUDE.md-tiedoston, jos sen vierellä ei ole AGENTS.md-tiedostoa, ja vain sen jälkeen, kun olet luottanut työtilaan Musessa (havaittu versiossa 1.5.5)",
+    "Muse lukee AGENTS.md-tiedoston, tai CLAUDE.md-tiedoston, jos sen vierellä ei ole AGENTS.md-tiedostoa, ja vasta kun työtilaan luotetaan (havaittu versiossa 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI lukee GEMINI.md-tiedoston kontekstitiedostonaan",
   "projectInstructions.cursorReadsCursorrulesAndCursor":
     "Cursor lukee tiedostot .cursorrules ja .cursor/rules/",

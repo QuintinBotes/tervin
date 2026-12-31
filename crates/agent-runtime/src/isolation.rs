@@ -1203,8 +1203,14 @@ pub const CLAUDE_HELD_BACK: &str = "Container is not offered for Claude Code unt
     container has been observed asking for permission through Tervin. Use a profile for another \
     agent, or launch in a worktree.";
 
-/// `Some` with the hold's sentence for a Claude profile: runtime `claude-code` (the native
-/// adapter's id) or `claude-code-acp` whatever the binary, or a binary whose file name is
+/// Why both container segments are unmet for a Muse profile: its adapter does not remove the
+/// container its docker client starts, as the others' reapers do.
+pub const MUSE_HELD_BACK: &str = "Container is not offered for Muse Code: Tervin cannot yet stop \
+    a Muse container it started, and no Muse in a container has been observed asking for \
+    permission through Tervin. Use a profile for another agent, or launch in a worktree.";
+
+/// `Some` with the hold's sentence for a Muse profile ([`crate::muse::runs`]), or for a Claude
+/// profile: runtime `claude-code` (the native adapter's id) or `claude-code-acp` whatever the binary, or a binary whose file name is
 /// `claude` or `claude-code-acp` under any runtime. The narrower reading the decision took:
 /// a wrapper with another name that runs Claude under another runtime is not recognised.
 pub fn container_hold(runtime_id: &str, binary: &str) -> Option<&'static str> {
@@ -1213,6 +1219,9 @@ pub fn container_hold(runtime_id: &str, binary: &str) -> Option<&'static str> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(binary);
+    if crate::muse::runs(runtime_id, binary) {
+        return Some(MUSE_HELD_BACK);
+    }
     (held_runtime.contains(&runtime_id)
         || ["claude", crate::acp::CLAUDE_ACP_RUNTIME_ID].contains(&name))
     .then_some(CLAUDE_HELD_BACK)
@@ -3096,5 +3105,16 @@ mod tests {
         ] {
             assert_eq!(container_hold(runtime, binary), None, "{runtime} {binary}");
         }
+    }
+
+    #[test]
+    fn a_muse_profile_is_held_back_from_containers_whatever_its_binary() {
+        for binary in ["muse", "/opt/agents/muse-work"] {
+            assert_eq!(container_hold("muse", binary), Some(MUSE_HELD_BACK));
+        }
+        assert_eq!(
+            container_hold("codex", "/opt/bin/muse"),
+            Some(MUSE_HELD_BACK)
+        );
     }
 }

@@ -87,6 +87,7 @@ pub mod mcp_reach;
 pub mod mcp_server;
 pub mod mcp_servers;
 pub mod mcp_sign_in;
+pub mod muse_trust;
 pub mod newer_version;
 pub mod notice_sound;
 pub mod notices;
@@ -1764,6 +1765,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::rules_preview,
             commands::rules_project,
             commands::rules_project_answer,
+            commands::muse_workspace_trust,
+            commands::muse_workspace_trust_answer,
             commands::audit_recent,
             commands::audit_unrecorded,
             // agents

@@ -281,6 +281,23 @@ async fn a_launched_thread_is_resumed_after_a_restart_with_its_own_session_in_it
     resumed.launched.session.shutdown().await.unwrap();
 }
 
+/// #98: Muse's list is read on a press and kept until Tervin closes, so after a restart it is
+/// empty. This runtime's is always empty.
+#[tokio::test]
+async fn a_model_the_thread_ran_on_is_not_refused_by_a_list_nobody_has_read() {
+    let Some(mut world) = World::start() else {
+        return;
+    };
+    let (id, _) = world.launched().await;
+    world.edit(&id, |thread| {
+        thread.launch.as_mut().unwrap().model = Some("a-model".into())
+    });
+    world.restart();
+    if let Err(e) = world.resume(&id).await {
+        panic!("{}: {}", e.code, e.message);
+    }
+}
+
 #[tokio::test]
 async fn a_composer_launch_and_a_resume_both_carry_tervin_agent() {
     let Some(mut world) = World::start() else {

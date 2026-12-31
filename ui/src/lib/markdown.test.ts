@@ -114,7 +114,7 @@ describe("the repository's own README parses into the document it is", () => {
     const runtimes = byHeader("Runtime")!;
     expect(runtimes, "no table headed Runtime").toBeDefined();
     expect(runtimes.header.map(inlineText)).toEqual(["Runtime", "How", "Real permission gate?"]);
-    expect(runtimes.rows.length).toBe(4);
+    expect(runtimes.rows.length).toBe(5);
 
     // `curl … install.sh \| sh`: an escaped pipe inside a cell. Split naively, this row
     // gains a column and every cell after it moves one to the left. README's install-route

@@ -83,9 +83,11 @@ lets anyone turn it on, waits for Q5.
   runtime table) and SECURITY.md (D5, in full), in the commits that make them true.
 - [x] T015 Measure one holder's memory and the added time to launch. Record both in PERFORMANCE.md.
   `what_a_holder_costs_in_memory_and_at_a_launch`, behind `TERVIN_MEASURE_HOLD`.
-- [ ] T016 **Owner, live and paid (Q4)**: `TERVIN_LIVE_CODEX=1`,
-  `a_real_codex_turn_goes_on_and_waits_with_no_tervin_running`, and a request left overnight.
-  Until then the capability stays `Partial` and says so.
+- [x] T016 `a_real_codex_turn_goes_on_and_waits_with_no_tervin_running`, behind `TERVIN_LIVE_CODEX=1`.
+  Run 2026-12-29 on codex-cli 0.180.0: handed over during a `sleep 20`, nobody there for 60 s. The same
+  agent was still running, its command had ended, its question was asked of the next Tervin, the file
+  was absent until it was allowed and there after it, and the turn finished.
+  **Not done: a request left overnight**, and quitting the real window. The capability stays `Partial`.
 
 ## Slice 2: a newer build takes the agent back (`../held-update-911/plan.md`)
 
@@ -106,7 +108,10 @@ lets anyone turn it on, waits for Q5.
 
 ## Later slices: not planned here
 
-3. Claude Code. First task: the owner's live run of a `PreToolUse` hook held for hours. No code before it.
+3. Claude Code. Its first task is done: on 2026-12-29 Claude Code 2.1.358 (`claude -p`, Haiku) waited 9,000 s on one
+   `PreToolUse` hook, from 21:30:54 to 00:00:54, then honoured its refusal: the command did not run and Claude was given
+   the reason. The limit was set in a project's settings file, on an awake Mac. Not seen: a session Tervin holds over
+   stream-json, sleep, and longer than that. It can be planned now.
 4. Surviving a crash.
 5. Threads of a Task or a Role.
 6. ACP.

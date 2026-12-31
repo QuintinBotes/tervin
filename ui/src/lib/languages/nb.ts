@@ -3060,6 +3060,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Test: {command}",
   "providers.button.pending": "Venter på svaret fra testen av {name}.",
   "providers.refused": "Testen ble ikke kjørt: {error}",
+  "providers.muse.button": "Les modellene til Muse",
+  "providers.muse.why":
+    "Starter `muse serve --provider echo` med `MUSE_NO_AUTO_UPDATE=1`, ber om modellisten og lukker den. Tervin har ikke observert om `muse serve` prøver å bruke nettverket eller starter noe fra Muse-konfigurasjonen din.",
+  "providers.muse.busy": "Venter på at Muse svarer med modellisten sin.",
+  "providers.muse.read":
+    "{models, plural, one {# modell} other {# modeller}} lest siden Tervin startet. En oppstart tilbyr dem.",
+  "providers.muse.failed": "Modellene til Muse ble ikke lest: {error}",
   "settings.nav.isolation": "Standarder for isolasjon",
   "settings.nav.isolation.line":
     "Hva docker svarte, nivået og imaget en oppstart her starter fra, og en sjekk som bare starter containere når du trykker.",
@@ -5030,6 +5037,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "venter",
   "graph.inspector.command": "Kommando",
+  "graph.inspector.command.asked":
+    "{command} (slik agenten ba om den; Thread sier hva en annen hook gjorde med den)",
   "graph.inspector.result": "Resultat",
   "graph.inspector.exit": "Avslutningskode",
   "graph.inspector.subagent": "Underagent",
@@ -5824,6 +5833,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "for å skrive den første linjen i den.",
   "markdownView.nothingCanBeAddedTo": "Ingenting kan legges til her: {notWritable}",
   "markdownView.imageNotLoaded": "[bilde ikke lastet",
+  "museTrust.open": "Prosjektfiler for Muse",
+  "museTrust.openWhy":
+    "Se hvilke av dette prosjektets filer Muse kan laste, og avgjør om Tervin lar den gjøre det.",
+  "museTrust.notLoaded":
+    "Tervin startet Muse uten at dette prosjektet er klarert. Dokumentasjonen til Muse sier at den da ikke laster prosjektets skills, regler, hooks og MCP-servere.",
+  "museTrust.allowed":
+    "Tervin startet denne Threaden med prosjektets filer tillatt. Hva Muse gjorde med dem, rapporterer den selv.",
+  "museTrust.title": "La Muse laste filene i dette prosjektet?",
+  "museTrust.reading": "Leser filene.",
+  "museTrust.programs":
+    "Hooks og MCP-servere er programmer. Hvis du godtar, kan Muse starte dem med dine rettigheter, og Tervin spør deg ikke før de handler. En plugin under .agents/ kan ha med sine egne. Skills og regler forteller agenten hva den skal gjøre.",
+  "museTrust.flag":
+    "Hvis du godtar, starter Tervin Muse med --trust-workspace i denne mappen, og i en utsjekking Tervin lager fra den, så lenge filene er nøyaktig disse. Svaret ditt beholdes, og Tervin kontrollerer filene på nytt ved hver start og gjenopptaking. En Thread som kjører nå, endres ikke.",
+  "museTrust.limits":
+    "Det Tervin ikke kan dekke: Muse publiserer ingen fullstendig liste over hva den laster, så det kan hende den leser en fil som ikke er her. Et program som en hook eller MCP-server nevner, er ikke i listen, og det er heller ikke en plugin som er installert fra et annet sted. Muse kan lese en endret fil på nytt mens en Thread kjører.",
+  "museTrust.folder": "Muse starter i",
+  "museTrust.repository": "Filer er navngitt ut fra",
+  "museTrust.digest": "Hash av listen",
+  "museTrust.files": "Filer ({count})",
+  "museTrust.none": "Tervin fant ingen filer her som Muse er kjent for å laste.",
+  "museTrust.file": "{bytes} byte, SHA-256 {digest}",
+  "museTrust.link": "nådd via en lenke; filen er {link}",
+  "museTrust.hooks": "nevner hooks: programmer Muse kan kjøre",
+  "museTrust.servers": "nevner MCP-servere: programmer Muse kan starte",
+  "museTrust.unasked": "Du har ikke godtatt. Tervin starter Muse her uten at prosjektet er klarert.",
+  "museTrust.given": "Du godtok nøyaktig disse filene ({at}).",
+  "museTrust.through": "Det svaret ble gitt for {project}. Tar du det tilbake her, opphører det også der.",
+  "museTrust.stale":
+    "Du godtok ({at}), men filene er ikke de samme nå, eller ikke alle kunne leses. Så lenge det er slik, teller ikke svaret ditt, og Tervin starter Muse her uten at prosjektet er klarert.",
+  "museTrust.changed": "Endret: {path}",
+  "museTrust.added": "Lagt til: {path}",
+  "museTrust.removed": "Fjernet: {path}",
+  "museTrust.problems": "Du kan ikke godta disse filene, fordi:",
+  "museTrust.agree": "Godta disse filene",
+  "museTrust.withdraw": "Ta tilbake svaret mitt",
+  "museTrust.decline": "Ikke godta",
+  "museTrust.close": "Lukk",
+  "museTrust.again": "Les filene på nytt",
+  "museTrust.answering": "Kontrollerer filene på nytt før svaret ditt beholdes.",
   "notebook.isStillBeingSavedIt": "{path} lagres fortsatt. Den åpnes når det er ferdig.",
   "notebook.wroteBytesTo": "Skrev {bytes} byte til {path}.",
   "notebook.noRunsOutputWentInto": "Ingen kjørings utdata gikk inn i den.",
@@ -5973,7 +6021,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code har fast innebygd oppdagelse av CLAUDE.md / AGENTS.md (verifisert i 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex leser AGENTS.md som instruksjonsfilen sin",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse leser AGENTS.md, eller CLAUDE.md der det ikke ligger noen AGENTS.md ved siden av, og bare etter at du har klarert arbeidsområdet i Muse (observert i 1.5.5)",
+    "Muse leser AGENTS.md, eller CLAUDE.md der det ikke ligger noen AGENTS.md ved siden av, og bare når arbeidsområdet er klarert (observert i 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI leser GEMINI.md som kontekstfilen sin",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor leser .cursorrules og .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":

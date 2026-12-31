@@ -238,7 +238,7 @@ agents, shells and those programs send by themselves, a link you open in your br
 `every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing` holds it to the table.
 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
-Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own
+Claude Code, an ACP agent, Codex or Muse Code and speaks to it over stdio, and that program opens its own
 connection to its own provider and any MCP servers it uses. No test here can speak for what
 that program sends. **A reviewer is one too** (spec 043): a program you name by its path in
 `reviewers.toml`, run as you only when you press Run on its sheet, and handed its arguments, the
@@ -1460,6 +1460,20 @@ holds a character your shell acts on is pointed out beside the field, and the ne
 extension's workflow cannot name such a command. A saved prompt can, and
 it is one you wrote, so the project's `.tervin/` need not be enabled for it.
 
+### A project's Muse files, which can start programs
+
+A repository can also bring hooks (`.muse/hooks.json`), MCP servers (`.mcp.json`), skills and rules for Muse
+Code. Muse loads them only where it is started with `--trust-workspace`, and Tervin passes that flag only on
+your answer to a sheet that lists each file with its SHA-256. The answer is kept for exactly those bytes, the
+files are read again before every start and resume, and it is not the answer for `.tervin/`. In doubt Muse starts without the
+flag: a link out of the project, a file that cannot be read or is too large, no Git repository.
+
+**After you agree, those programs run with your rights and Tervin Rules do not see what they do.** The list
+covers the files that name a program and not the program itself, Muse publishes no full list of what it loads,
+and between Tervin's last look and Muse's own there is a moment nothing outside Muse can close: Tervin looks
+again before it sends the first prompt and ends the session where a file differs, but a hook or server can
+have started by then. Muse can also read a changed file while a Thread runs.
+
 ### A language server, which runs beside the file panel
 
 A language server (`crates/tervin-app/src/language_server.rs`, #989) is a program from outside that can run the project's
@@ -2434,7 +2448,7 @@ skill directory, the project's included, when Settings or a launch lists skills 
 what parses it. *Closed by* a pure-Rust YAML parser that reads Warp's published format, which does
 not exist today.
 - **The npm dev tree carries known advisories the green audit step does not read.** `cargo audit`
-runs over the 624 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
+runs over the 625 crates in `Cargo.lock`, the workspace's own included; on the JavaScript side
 `pnpm audit --prod` exits 0 while `pnpm audit` over the whole tree does not. Advisories are filed
 without a commit here, so the count is dated rather than kept: on 2026-12-10 the command printed 14
 (4 high, 10 moderate, none critical), in the six packages below. Every one is in the WebdriverIO

@@ -12,6 +12,24 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Muse Code as an agent
+
+- Settings, Agent tools offers a Muse Code profile where `muse` is installed. Its Threads ask Tervin, and one refused shell command was seen
+  to hold, on Muse Code 1.5.5. Muse can still edit files in the workspace without asking, and your saved Muse rules settle what they allow (#98).
+- **Read Muse's models** is on the Meta row under Model providers. Nothing reads them before you press it.
+- **Project files for Muse** lists each of a project's own files that Muse can load, with its SHA-256. Muse loads the project's skills,
+  rules, hooks and MCP servers only after you agree to exactly those files, and while one is changed, added or removed your answer does not count.
+  Hooks and MCP servers run with your rights, and Tervin does not ask you before they act. Seen with a real Muse 1.5.5 for `AGENTS.md`; hooks and MCP servers were not tried (#98).
+- A resumed Muse session that opens in another folder than its Thread's is ended before a prompt is sent.
+- A Board Task can run on it. A Role that may not edit is not held to that, because Muse edits files in the checkout without asking.
+- It is not offered in a container or on another machine.
+
+### Another hook that changes a command
+
+- When another of your Claude Code hooks rewrites a command, the Thread, the Ledger and a Run's trace name both: what Tervin's hook
+  was shown and what the other hook put in its place, which Tervin did not assess. Where that is not known, they say so (#824).
+- Such a command is recorded as observed, also where you had approved the first one. Tervin reads this after the fact and cannot stop it.
+
 ### An internet window that stays signed in
 
 - **Open a web page and stay signed in**, in the command palette, opens a site in a window of your own that remembers you the next time. No agent can

@@ -640,6 +640,9 @@ async fn a_commands_start_names_the_directory_it_runs_in_and_not_the_one_before(
     let _ = launched.session.shutdown_and_wait().await;
 }
 
+/// The cheapest model Codex offers, because a live run is on the owner's allowance.
+const LIVE_MODEL: &str = "gpt-6-luna";
+
 #[tokio::test]
 async fn the_real_app_server_accepts_tervins_handshake_and_thread() {
     // No prompt, so no model is asked anything: this proves the wire, not a turn.
@@ -694,6 +697,7 @@ async fn a_real_thread_resumes_where_it_ran_and_forks_anywhere_else() {
         .with_prompt("Reply with the single word: one");
     config.binary = Some(codex.clone());
     config.permission_mode = Some("read-only".into());
+    config.model = Some(LIVE_MODEL.into());
     let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
         .await
         .expect("launch timed out")
@@ -771,6 +775,7 @@ async fn a_real_codex_shortens_its_conversation_and_says_so() {
     let mut config = LaunchConfig::new(ThreadId::new(), project.path().display().to_string())
         .with_prompt("Reply with the single word: one");
     config.permission_mode = Some("read-only".into());
+    config.model = Some(LIVE_MODEL.into());
     let mut launched = CodexRuntime::new().launch(config).await.unwrap();
     // A turn and a summary, and still finite.
     for shortened in [false, true] {
@@ -1206,6 +1211,7 @@ async fn a_real_codex_request_is_declined_and_the_file_is_absent() {
         );
     config.binary = Some(codex);
     config.permission_mode = Some("read-only".into());
+    config.model = Some(LIVE_MODEL.into());
     let mut launched = tokio::time::timeout(TIMEOUT, runtime.launch(config))
         .await
         .expect("launch timed out")

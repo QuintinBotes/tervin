@@ -174,6 +174,11 @@
 //!   (`workspace_dir::policy`); an approval needs its digest, which only that read gives, and
 //!   the main window and Touch ID. Rules it puts in force speak only inside `root`.
 //!
+//! - [`muse_workspace_trust`] and [`muse_workspace_trust_answer`]: `root` is where a Muse Thread
+//!   works or would, unconfined as [`thread_start`]'s `cwd` is. Only the names
+//!   `muse::project_files` holds are read, in it and up to its repository's root, no link is
+//!   followed out of that, and what goes back is names, sizes and digests, never contents.
+//!
 //! *Reaches no filesystem*, so there is nothing to confine and a check would be
 //! theatre:
 //!
@@ -5529,6 +5534,35 @@ pub async fn rules_project_answer(
     .await
 }
 
+/// What Muse Code may load from the project when it is started in `root`, and how the person's
+/// answer about it stands. Read now, and nothing is run or recorded.
+#[tauri::command]
+pub async fn muse_workspace_trust(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+) -> Result<crate::muse_trust::MuseTrust> {
+    let state = state.inner().clone();
+    blocking(move || crate::muse_trust::look(&state, Path::new(&root))).await
+}
+
+/// Agree to exactly the files the sheet showed, or take the answer back (`digest: null`). It
+/// decides the next start or resume in `root`; a session that is running keeps what it has.
+#[tauri::command]
+pub async fn muse_workspace_trust_answer(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    digest: Option<String>,
+    revision: i64,
+) -> Result<crate::muse_trust::MuseTrust> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || {
+        crate::muse_trust::answer(&state, Path::new(&root), digest.as_deref(), revision)
+    })
+    .await
+}
+
 /// The body of [`rules_evaluate`], with the four things it reads passed in.
 ///
 /// Separated for the reason [`inspect_line`] is: the claim worth testing is what a command
@@ -7040,6 +7074,24 @@ async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
     agent_runtime::registry::discover_snapshot(adapters).await
 }
 
+/// The found profiles worth offering: none the person has, and Muse Code only where discovery
+/// read its own version line, since another program can be named `muse` (spec 003 T013).
+fn offered(
+    candidates: Vec<ImportCandidate>,
+    existing: &[String],
+    discovered: &[agent_runtime::Discovery],
+) -> Vec<ImportCandidate> {
+    let muse = agent_runtime::muse::RUNTIME_ID;
+    let is_muse = discovered
+        .iter()
+        .any(|d| d.runtime_id == muse && d.available);
+    candidates
+        .into_iter()
+        .filter(|c| !existing.contains(&c.profile.id))
+        .filter(|c| c.profile.runtime_id != muse || is_muse)
+        .collect()
+}
+
 /// What is installed. Slow and failure-prone by nature, which is why it stands alone.
 #[tauri::command]
 pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsDiscovery> {
@@ -7057,14 +7109,8 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
         .iter()
         .map(|p| p.id.clone())
         .collect();
-
-    let import_candidates = blocking(move || {
-        Ok(agent_runtime::profile::import_candidates()
-            .into_iter()
-            .filter(|c| !existing.contains(&c.profile.id))
-            .collect::<Vec<_>>())
-    })
-    .await?;
+    let candidates = blocking(|| Ok(agent_runtime::profile::import_candidates())).await?;
+    let import_candidates = offered(candidates, &existing, &discovered);
 
     Ok(AgentsDiscovery {
         discovered,
@@ -7438,6 +7484,7 @@ fn built_in_named(runtime_id: &str) -> Option<String> {
 /// Codex are not ACP specs: a profile pointing them at another install is how two installs are
 /// driven, and is left alone.
 pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Result<()> {
+    refuse_muses_trust_flag(profile)?;
     // As it is: `ProfileConfig` read it trimmed and never blank here, the value every launch spawns.
     let binary = profile.binary.as_str();
     let Some(built_in) = agent_runtime::known_acp_agents()
@@ -7461,6 +7508,26 @@ pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Re
             tervin_core::paths::abbreviate(&ProfileConfig::path()),
             built_in.display_name,
             built_in.binary,
+        ),
+    ))
+}
+
+/// Refuse a profile that starts Muse, by any adapter, already trusting the workspace: only the
+/// sheet over the project's own files gives that. Muse's own adapter refuses it as well, with
+/// everything else a Muse spawn may not carry.
+fn refuse_muses_trust_flag(profile: &AgentProfile) -> Result<()> {
+    if !agent_runtime::muse::runs(&profile.runtime_id, &profile.binary)
+        || !agent_runtime::muse::names_trust(&profile.args)
+    {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "muse_trust",
+        format!(
+            "Profile `{}` passes `--trust-workspace` to Muse. Tervin passes it only after you agree \
+             to the project's files, under Project files for Muse, so nothing was started. Take it \
+             out of the profile's arguments.",
+            profile.name
         ),
     ))
 }
@@ -10010,6 +10077,11 @@ pub(crate) async fn register_launched_thread(
                 app.tell("thread://event", &event);
                 crate::scf_runner::observe(&app_state, &thread_id, &event);
 
+                // Before the Block, whose Run reads it.
+                if let Some(row) = crate::ledger::rewrite_row(&thread_id, &event) {
+                    app_state.recorder.queue(move |rows| rows.audit(row));
+                }
+
                 // A command an agent ran is the same kind of thing as one you ran, so it
                 // becomes a Block — searchable and bookmarkable with the rest of your
                 // history rather than only a row on this timeline.
@@ -10909,10 +10981,17 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     if state.profile(Some(&launch.profile_id)).is_none() {
         return Err(gone());
     }
+    // A list nobody has read since Tervin started refuses nothing: Muse's is read on a press, and
+    // the Thread ran on this model.
+    let listed = state
+        .agents
+        .read()
+        .get(&thread.agent.runtime_id)
+        .is_none_or(|runtime| !runtime.launch_options().models.is_empty());
     let resolved = resolve_launch_by_hand(
         state,
         Some(&launch.profile_id),
-        launch.model.as_deref(),
+        launch.model.as_deref().filter(|_| listed),
         launch.effort.as_deref(),
     )
     .map_err(|e| if e.code == "no_profile" { gone() } else { e })?;
@@ -10997,6 +11076,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
         ));
     }
 
+    refuse_muses_trust_flag(&profile)?;
     let mut config = LaunchConfig::new(id.clone(), placement.cwd().display().to_string());
     config.project = launch.project.clone();
     config.model = launch.model.clone();
@@ -15083,6 +15163,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         crate::state::WORKSPACE_CONSENT_BYTES_PREFIX,
         "workspace_dir_consent",
     ),
+    (crate::muse_trust::PREFIX, "muse_workspace_trust_answer"),
     (crate::extensions::CONSENT_PREFIX, "extension_install"),
     (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
     (crate::extensions::ORIGIN_PREFIX, "extension_install"),
@@ -21259,6 +21340,41 @@ mod tests {
         assert!(agent_programs_for_restore(&[], &file).is_empty());
         std::fs::remove_file(&file).unwrap();
         assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
+    }
+
+    /// Another program can be named `muse`, so its name on PATH is not enough (spec 003 T013).
+    #[test]
+    fn a_muse_profile_is_offered_only_where_discovery_read_muse_codes_own_version() {
+        let candidate = |id: &str| ImportCandidate {
+            profile: AgentProfile {
+                id: id.into(),
+                runtime_id: id.into(),
+                ..AgentProfile::default_claude()
+            },
+            source: String::new(),
+        };
+        let row = |available| agent_runtime::Discovery {
+            runtime_id: "muse".into(),
+            display_name: "Muse Code".into(),
+            available,
+            presence: agent_runtime::runtime::Presence::Observed,
+            checked_at: String::new(),
+            version: None,
+            path: None,
+            notes: Vec::new(),
+            capabilities: agent_runtime::muse::capabilities(),
+            endpoint: None,
+        };
+        let ids = |existing: &[String], available| -> Vec<String> {
+            let found = vec![candidate("codex"), candidate("muse")];
+            offered(found, existing, &[row(available)])
+                .into_iter()
+                .map(|c| c.profile.id)
+                .collect()
+        };
+        assert_eq!(ids(&[], true), ["codex", "muse"]);
+        assert_eq!(ids(&[], false), ["codex"]);
+        assert_eq!(ids(&["muse".into()], true), ["codex"]);
     }
 
     #[test]

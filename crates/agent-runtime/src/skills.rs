@@ -877,7 +877,7 @@ fn slashed(path: &Path) -> String {
 
 /// What [`read_file`] answers: the bytes read, their SHA-256, and the bytes themselves when
 /// they were kept.
-type FileRead = (u64, Vec<u8>, Option<Vec<u8>>);
+pub(crate) type FileRead = (u64, Vec<u8>, Option<Vec<u8>>);
 
 /// Read one file, never more than one byte past its bound, hashing as it goes.
 ///
@@ -885,7 +885,7 @@ type FileRead = (u64, Vec<u8>, Option<Vec<u8>>);
 /// `O_NOFOLLOW`, so a link put in place of a file after the walk saw it is refused. The type is
 /// read from the handle, so it is the type of what was opened. Only `SKILL.md` is kept. What
 /// is read is taken from `budget`, the listing's [`MAX_BYTES_PER_LISTING`].
-fn read_file(
+pub(crate) fn read_file(
     path: &Path,
     limit: u64,
     follow: bool,
@@ -986,12 +986,12 @@ fn frontmatter(text: &str) -> Result<(&str, Head), String> {
     Ok((block, head))
 }
 
-fn field(hasher: &mut Sha256, bytes: &[u8]) {
+pub(crate) fn field(hasher: &mut Sha256, bytes: &[u8]) {
     hasher.update((bytes.len() as u64).to_le_bytes());
     hasher.update(bytes);
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

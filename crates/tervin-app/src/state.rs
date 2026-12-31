@@ -2032,6 +2032,7 @@ impl AppState {
             board: Arc::clone(&state.work),
             recorder: Arc::clone(&state.recorder),
         });
+        let for_trust = Arc::downgrade(&state);
         *state.agents.write() = RuntimeRegistry::with_forms(
             Some(arbiter.clone()),
             Some(tasks),
@@ -2039,6 +2040,10 @@ impl AppState {
             Some(Arc::new(crate::mcp_door::Doors(Arc::clone(
                 &state.mcp_sign_ins,
             )))),
+            Some(Arc::new(move |folder, resume| match for_trust.upgrade() {
+                Some(state) => crate::muse_trust::agreed(&state, folder, resume),
+                None => Err("Tervin is closing.".into()),
+            })),
         );
         // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
         // construction, so their arguments mean after a restart what they meant before it.
@@ -2467,6 +2472,21 @@ impl AppState {
             None => self.cut_from(&here),
         };
         self.ground_in(registered, held_to, cwd)
+    }
+
+    /// The place `here`, canonical, is in the project whose checkout it stands in, for a checkout
+    /// Tervin cut: a Thread's that is running or being placed, else one it recorded cutting.
+    pub(crate) fn project_place(&self, here: &Path) -> Option<PathBuf> {
+        let of = |held: &HashMap<ThreadId, ThreadWorktree>| {
+            let worktree = held.values().find(|w| here.starts_with(&w.path))?;
+            Some(worktree.repo.join(here.strip_prefix(&worktree.path).ok()?))
+        };
+        let registered = {
+            // One guard over both, as `place_of` reads them.
+            let registered = self.worktrees.read();
+            of(&registered).or_else(|| of(&self.placing.read()))
+        };
+        registered.or_else(|| self.cut_from(here))
     }
 
     /// The place `here`, canonical, was in the project whose checkout it is in, by the row Tervin
