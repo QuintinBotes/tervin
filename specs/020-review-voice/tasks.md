@@ -36,7 +36,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 ## Phase 1: Setup
 
 - [x] T001 **Restored for 1.30.0, 2026-12-22.** Test scaffolding, revised for 1.27.0. `crates/tervin-app/tests/review_voice_store.rs` resolves the real bundle from `TERVIN_REVIEW_VOICE_BUNDLE`, else the newest `review-voice.mjs` of 1.27.0 or later under `~/.claude*/plugins/cache/review-voice/review-voice/`, and returns early printing the places it looked when none resolves (or no `node` or `git`). It builds its store with review-voice's own `review --base` in a temporary repository, `REVIEW_VOICE_FAKE_AGENTS` serving four agent answers that are **hand-written to review-voice 1.27.0's schemas, not captured from a model** (said in the file's header and here), and review-voice's own `feedback`. The Node replayer the old T001 named was not built: nothing in this wave needed a fixture of a run that reads GitHub. The store setup is the part worth taking back when US6 returns: it makes a real store with no quota spent.
-- [ ] T002 [BLOCKED: owner] Capture fixtures from a real run, live, behind `TERVIN_LIVE_REVIEW_VOICE=1`: `review --pr <n> --repository <o/r> --mode auto --expect-head <sha> --out <dir> --json`, then on that run `explain --run <id> --json`, `post-check`, `post --pr <n> --head <sha> --run <id> --event COMMENT` without `--confirm` (the preview), `policy show`, `status` and `queue --json`; plus one `review` with `--expect-head` set to a stale commit (exit 3). Each spends the owner's Claude quota or reads GitHub with the owner's credential, which this wave may not do. Question Q4.
+- [x] T002 **Not needed, decided 2026-12-31 by the coordinator.** The captures were for `review --pr` and for `post`. Tervin starts neither: it reviews commits on this machine (T007), which T011 now does with a real Claude, and it does not post (T018).
 
 ---
 
@@ -79,9 +79,9 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 6: User Story 4 - Posting only through Tervin's sheet (Priority: P1)
 
-- [ ] T018 [DEFERRED: not built in this wave] Failing tests for `review_voice_post`. Not proposed for review: Tervin holds no pull request number until spec 015 US1, `post`'s preview reads GitHub so its fixture is the owner's capture (T002), and 1.27.0's `post` may also dismiss a stale request for changes on any verdict but an approval (`publish/post.ts:565-570`), a second GitHub write the sheet would have to name. Unblocks with: 015 US1, T002, and a review round.
-- [ ] T019 [DEFERRED: with T018] `review_voice_post`.
-- [ ] T020 [DEFERRED: with T018] [UI: after 048 phase 5, open] `PostSheet.tsx`.
+- [x] T018 **Not built, decided 2026-12-31 by the coordinator; the owner may ask for it.** Posting to GitHub from Tervin. `post` wants a recorded review of a pull request, which Tervin never makes, so building it means handing review-voice a GitHub sign-in; and `/review-voice:draft-review` already shows the review and posts it after one confirmation.
+- [x] T019 Not built, with T018.
+- [x] T020 Not built, with T018.
 
 ---
 
@@ -118,7 +118,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 11: Owner questions
 
-- [ ] T032 [BLOCKED: owner] (Q4, also T002) Which pull request the fixture is captured from, and may the capture spend the owner's Claude quota?
+- [x] T032 (Q4) Answered by T002: there is no capture.
 - [x] T033 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] (Q1) Where the voice's policy rows sit under 048. Default, written and taken out with T024: Settings, Advanced, a Review Voice group.
 - [x] T034 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] (Q2) Which bundle runs. Default: the path in Settings until spec 004 lists a host's plugins; never the checkout.
 - [x] T035 (Q3) Will review-voice gain `review --base`? Answered by review-voice 1.27.0: yes, without `--staged`.

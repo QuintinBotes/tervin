@@ -38,7 +38,7 @@ which only the owner can do. The checks stay BLOCKED until someone is at the unl
 - [x] T006 [US1] Edge case, a full-screen application on the active space: the window appears over it, or says it could not; it never appears on another space silently. Built: `visible_on_all_workspaces(true)` and `always_on_top(true)` in `quick::build`; nothing says "could not", because nothing can tell. **Seen by the owner on 2026-12-31, after a fix**: the plain window did not open over a full-screen browser; it is a panel now (`quick_panel.rs`) and it does.
 - [ ] T007 [US1] AS1 on a second monitor: with the pointer on the second screen, the window drops on that screen. Built: `quick::place` reads `cursor_position` and `monitor_from_point`, falling back to the primary monitor; the geometry is T001's `a_second_screen_to_the_left_places_it_there_rather_than_on_the_first`. Not seen on two real screens. BLOCKED: observe in the real app (#150), wave 0 leftovers
 - [ ] T008 [US1] The keyboard returns to the application that was in front when the quick terminal is put away with nothing else of Tervin's on screen. Built: `quick::put_away` hides the application on macOS when `main` is not visible; its own comment says which application macOS then puts in front is unobserved. BLOCKED: observe in the real app (#150), wave 0 leftovers
-- [ ] T009 [US1] The story's independent test, `the_quick_chord_shows_a_terminal_at_the_top_of_the_screen_and_hides_it_again` in `tests/e2e`, is not written: WebDriver cannot press a global chord, and a test-only trigger would be a new IPC command (spec, "Not done"). BLOCKED: a test-only command changes the IPC command surface and needs a written plan and an adversarial review under CLAUDE.md; the owner decides whether it is worth one (#150)
+- [x] T009 [US1] **Not built, decided 2026-12-31 by the coordinator.** An end-to-end test of the chord needs a command that opens the window without the key, and that is a new door into the application for a test alone. The owner pressed the real chord instead (T002, T003, T004, T006), and the geometry and the panel have tests of their own.
 
 ---
 
@@ -81,7 +81,7 @@ which only the owner can do. The checks stay BLOCKED until someone is at the unl
 - SC-002 is T012.
 - [x] T029 SC-003: `every_granted_permission_has_a_caller` passes over both capability files. It iterates `CAPABILITY_FILES`, which lists `default.json` and `quick.json`, and `every_capability_file_is_in_the_audit_and_bound_to_its_one_window` fails on a file under `capabilities/` the table does not list.
 - SC-004 is T004.
-- [ ] T030 A row for the quick terminal in the macOS capability table (`macos.rs`), stating what has and has not been seen. There is none; it would be `Partial` until T002 is observed, and adding it moves the count in `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference`. BLOCKED: observe in the real app (#150), wave 0 leftovers
+- [x] T030 A row for the quick terminal in the macOS capability table (`macos.rs`), `Partial`, saying what the owner saw on 2026-12-31 and what nobody has.
 
 ---
 

@@ -233,13 +233,13 @@ mod macos_capabilities {
         let rows = rows(&status);
         assert_eq!(
             rows.len(),
-            SWITCHES_IN_THE_MOCKUP + 5,
+            SWITCHES_IN_THE_MOCKUP + 6,
             "the section is {} rows against the mockup's {SWITCHES_IN_THE_MOCKUP}. The \
-             five extras are the Shortcuts/URL-scheme split, the AppleScript row the \
+             six extras are the Shortcuts/URL-scheme split, the AppleScript row the \
              mockup never drew (slice 32.2 — a scriptable surface the table did not \
              state would be a hidden capability), \"Close, hide and quit\", which \
              states what the red button does now that it puts Tervin away instead of \
-             ending it, spec 036's switch for a program's notifications and #976's for a password question; a further extra needs its own sentence in the module header and \
+             ending it, spec 036's switch for a program's notifications, #976's for a password question and spec 035's quick terminal; a further extra needs its own sentence in the module header and \
              in ARCHITECTURE.md before it lands, and a missing one is a designed switch \
              this build stopped answering: {:?}",
             rows.len(),
@@ -258,6 +258,7 @@ mod macos_capabilities {
             "applescript",
             "notify_program",
             "notify_password",
+            "quick_terminal",
         ] {
             assert!(
                 rows.iter().any(|r| r.id == id),
