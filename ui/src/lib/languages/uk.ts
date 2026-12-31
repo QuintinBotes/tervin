@@ -1389,6 +1389,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin не міг це зупинити, і відповідь цього не скасовує.",
   "approval.action.label": "рядок, що буде виконаний",
   "approval.action.claim": "так, як буде виконано: змінна показується як є, а не її значення",
+  "approval.typedOn.label": "рядок, який буде набрано на {host}",
+  "approval.typedOn.claim": "так, як його буде набрано: змінна показується як вона сама, ніколи її значення",
+  "approval.typedOn.onceOnly":
+    "Рядок для {host} набирається лише за вашою відповіддю тут: один раз, точно як показано, або взагалі ні. Нічого постійного з нього не створюється.",
   "approval.action.writtenOut": "Виписано повністю, з назвою кожного невидимого символу:",
   "approval.external.who": "зовнішній інструмент",
   "inbox.attach.sheetOnly":
@@ -2906,7 +2910,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Тека там",
   "hostRead.start": "Кожен скрипт починається з",
   "hostRead.agree":
-    "Ще нічого не надіслано. Натискаючи «Погоджуюся», ви дозволяєте кожному натисканню тут надсилати один із них на {host}, доки Tervin не закриється.",
+    "Ще нічого не надіслано. Натискаючи «Погоджуюся», ви дозволяєте, щоб кожне натискання тут і кожен рядок, який ви або інструмент просите Tervin набрати в цій оболонці, надсилали один із них на {host}, доки Tervin не закриється. Про кожен рядок вас усе одно запитують.",
   "hostRead.press": "Погодитися й прочитати",
   "hostRead.back": "Показати цей Mac",
   "hostRead.files": "Файли",
@@ -6652,6 +6656,8 @@ export const LINES: LanguageFile["LINES"] = {
     "У панелі у фокусі не запущено оболонку, тож послідовність надсилати нікуди.",
   "workflows.eachStepIsPutTo":
     "Кожен крок подають до Tervin Rules, набирають у запрошенні панелі у фокусі й надсилають. Запуск зупиняється на першому кроці, що не вдався.",
+  "workflows.lineOnHost":
+    "Цей рядок показують вам на погодження, а потім набирають в оболонці на {host}. Tervin не побачить, чи він виконався.",
   "workflows.nothingWillBeSubmittedWhile": "Нічого не буде надіслано, поки триває інша послідовність.",
   "workflows.thisPaneCannotReportWhat":
     "Ця панель не може повідомити, що зробив крок, тож нічого в неї не надішлють.",
@@ -6664,6 +6670,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "чекає своєї черги",
   "workflows.everyStepThatRanLeft":
     "Кожен виконаний крок залишив у цій панелі Block з виводом і кодом виходу.",
+  "workflows.noBlockFromHost":
+    "Ніщо на {host} не повідомляє Tervin, що зробив рядок, тому немає ні Block, ні коду виходу.",
   "workflows.cancellingStopsTheNextStep":
     "Скасування зупиняє надсилання наступного кроку. Крок, що вже виконується в панелі, не завершують.",
   "workflows.backToWorkflows": "Назад до workflow",
@@ -7485,6 +7493,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "на кроці {what} з {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Відмовлено, перш ніж щось надіслано",
   "runrecord.failedExit": "Невдача{where}, код {exitCode} · {took}",
+  "runrecord.typedOnHost": "Набрано на {host}, виконання не спостережено",
+  "runrecord.maybeTypedOnHost": "Надіслано на {host}, невідомо, чи набрано",
   "runrecord.stoppedWaiting": "Очікування припинено{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Відмовлено{where}: кілька командних рядків",
   "runrecord.paneStoppedReporting": "Панель перестала повідомляти{where} · {took}",
@@ -7528,6 +7538,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# крок після нього не надіслано.} few {# кроки після нього не надіслано.} many {# кроків після нього не надіслано.} other {# кроку після нього не надіслано.}}",
   "steprunner.stepsRanAndEachOne":
     "{name}: виконано {n, plural, one {# крок} few {# кроки} many {# кроків} other {# кроку}}, і кожен вдався.",
+  "steprunner.typedOnHost":
+    "{name}: набрано в оболонці на {host}. Tervin не бачить, чи воно виконалося; це показує панель.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: передано до tmux на {host}, який не сказав, чи набрав це. Подивіться на панель, перш ніж запускати знову.",
+  "steprunner.typed": "набрано, виконання не спостережено",
+  "steprunner.maybeTyped": "надіслано, невідомо, чи набрано",
+  "steprunner.oneStepOnHost":
+    "Оболонка на {host} приймає від Tervin по одному рядку за раз, бо ніщо там не повідомляє Tervin, коли крок завершується. Виконайте ці кроки в оболонці самостійно.",
   "steprunner.wasNotStarted": "{name} не запущено. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} зупинено, перш ніж почався {where}: {reason} Для нього нічого не надіслано.{rest}",

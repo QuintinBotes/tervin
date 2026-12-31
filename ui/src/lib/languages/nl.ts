@@ -1390,6 +1390,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.action.label": "de regel die uitgevoerd wordt",
   "approval.action.claim":
     "zoals hij uitgevoerd wordt: een variabele staat er als zichzelf, nooit met haar waarde",
+  "approval.typedOn.label": "de regel die op {host} getypt wordt",
+  "approval.typedOn.claim":
+    "zoals hij getypt wordt: een variabele staat er als zichzelf, nooit met haar waarde",
+  "approval.typedOn.onceOnly":
+    "Een regel voor {host} wordt alleen op jouw antwoord hier getypt: één keer, precies zoals getoond, of helemaal niet. Er wordt niets blijvends van gemaakt.",
   "approval.action.writtenOut": "Voluit, met elk onzichtbaar teken benoemd:",
   "approval.external.who": "externe tool",
   "inbox.attach.sheetOnly":
@@ -2905,7 +2910,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Map daar",
   "hostRead.start": "Elk script begint met",
   "hostRead.agree":
-    "Er is nog niets verstuurd. Door op Akkoord te drukken laat je elke druk hier een van deze naar {host} sturen, tot Tervin sluit.",
+    "Er is nog niets verstuurd. Door op Akkoord te drukken laat je elke druk hier, en elke regel die jij of een tool Tervin in deze shell vraagt te typen, een van deze naar {host} sturen, tot Tervin sluit. Over elke regel word je nog steeds gevraagd.",
   "hostRead.press": "Akkoord en lezen",
   "hostRead.back": "Deze Mac tonen",
   "hostRead.files": "Bestanden",
@@ -6664,6 +6669,8 @@ export const LINES: LanguageFile["LINES"] = {
     "In het paneel in focus draait geen shell, dus er is niets om een reeks aan te geven.",
   "workflows.eachStepIsPutTo":
     "Elke stap wordt aan Tervin Rules voorgelegd, bij de prompt van het paneel in focus getypt en verstuurd. De run stopt bij de eerste stap die niet slaagt.",
+  "workflows.lineOnHost":
+    "Deze regel wordt aan je voorgelegd en dan in de shell op {host} getypt. Tervin ziet niet of hij is uitgevoerd.",
   "workflows.nothingWillBeSubmittedWhile": "Er wordt niets ingediend zolang er nog een andere reeks loopt.",
   "workflows.thisPaneCannotReportWhat":
     "Dit paneel kan niet melden wat een stap deed, dus er wordt niets aan gegeven.",
@@ -6676,6 +6683,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "wacht op zijn beurt",
   "workflows.everyStepThatRanLeft":
     "Elke stap die liep liet een Block achter in dit paneel, met uitvoer en exitcode.",
+  "workflows.noBlockFromHost":
+    "Niets op {host} vertelt Tervin wat een regel deed, dus is er geen Block en geen exitcode.",
   "workflows.cancellingStopsTheNextStep":
     "Annuleren voorkomt dat de volgende stap wordt ingediend. Een stap die al in het paneel loopt wordt niet beëindigd.",
   "workflows.backToWorkflows": "Terug naar workflows",
@@ -7507,6 +7516,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "bij stap {what} van {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Geweigerd voordat er iets was ingediend",
   "runrecord.failedExit": "Mislukt{where}, exit {exitCode} · {took}",
+  "runrecord.typedOnHost": "Getypt op {host}, uitvoeren niet gezien",
+  "runrecord.maybeTypedOnHost": "Naar {host} gestuurd, niet bekend of het getypt is",
   "runrecord.stoppedWaiting": "Gestopt met wachten{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Geweigerd{where}: meer dan één opdrachtregel",
   "runrecord.paneStoppedReporting": "Paneel meldde niets meer{where} · {took}",
@@ -7547,6 +7558,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {De # stap erna is} other {De # stappen erna zijn}} niet ingediend.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# stap is uitgevoerd en is geslaagd} other {# stappen zijn uitgevoerd en alle zijn geslaagd}}.",
+  "steprunner.typedOnHost":
+    "{name}: getypt in de shell op {host}. Tervin ziet niet of het is uitgevoerd; het paneel laat het zien.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: aan tmux op {host} gegeven, dat niet zei of het dit getypt heeft. Kijk naar het paneel voordat je het opnieuw uitvoert.",
+  "steprunner.typed": "getypt, uitvoeren niet gezien",
+  "steprunner.maybeTyped": "gestuurd, niet bekend of het getypt is",
+  "steprunner.oneStepOnHost":
+    "De shell op {host} neemt van Tervin één regel tegelijk aan, omdat niets daar Tervin vertelt wanneer een stap eindigt. Voer deze stappen zelf in de shell uit.",
   "steprunner.wasNotStarted": "{name} is niet gestart. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} stopte voor {where}: {reason} Er is niets voor ingediend.{rest}",

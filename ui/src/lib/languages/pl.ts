@@ -1401,6 +1401,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.action.label": "wiersz, który zostanie uruchomiony",
   "approval.action.claim":
     "tak, jak zostanie uruchomiony: zmienna pokazuje się jako ona sama, nigdy jej wartość",
+  "approval.typedOn.label": "wiersz do wpisania na {host}",
+  "approval.typedOn.claim":
+    "tak, jak zostanie wpisany: zmienna jest pokazana jako ona sama, nigdy jej wartość",
+  "approval.typedOn.onceOnly":
+    "Wiersz dla {host} zostanie wpisany tylko po twojej odpowiedzi tutaj: raz, dokładnie tak, jak pokazano, albo wcale. Nie powstaje z niego nic stałego.",
   "approval.action.writtenOut": "Wypisane, z nazwanym każdym niewidocznym znakiem:",
   "approval.external.who": "zewnętrzne narzędzie",
   "inbox.attach.sheetOnly":
@@ -2923,7 +2928,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Folder tam",
   "hostRead.start": "Każdy skrypt zaczyna się od",
   "hostRead.agree":
-    "Jeszcze nic nie wysłano. Naciskając Zgoda, pozwalasz, aby każde naciśnięcie tutaj wysyłało jeden z nich na {host}, dopóki Tervin się nie zamknie.",
+    "Jeszcze nic nie wysłano. Naciskając Zgoda, pozwalasz, aby każde naciśnięcie tutaj oraz każdy wiersz, o którego wpisanie w tym shellu poprosisz Tervina ty lub narzędzie, wysyłały jeden z nich na {host}, dopóki Tervin się nie zamknie. O każdy wiersz nadal pada pytanie do ciebie.",
   "hostRead.press": "Zgoda i odczyt",
   "hostRead.back": "Pokaż ten Mac",
   "hostRead.files": "Pliki",
@@ -6691,6 +6696,8 @@ export const LINES: LanguageFile["LINES"] = {
     "W panelu z fokusem nie działa shell, więc nie ma do czego wysłać sekwencji.",
   "workflows.eachStepIsPutTo":
     "Każdy krok jest przedstawiany Tervin Rules, wpisywany przy znaku zachęty panelu z fokusem i wysyłany. Run zatrzymuje się na pierwszym kroku, który się nie powiedzie.",
+  "workflows.lineOnHost":
+    "Ten wiersz jest ci przedstawiany, a potem wpisywany w shellu na {host}. Tervin nie zobaczy, czy się wykonał.",
   "workflows.nothingWillBeSubmittedWhile": "Nic nie zostanie wysłane, póki inna sekwencja jeszcze trwa.",
   "workflows.thisPaneCannotReportWhat":
     "Ten panel nie może zgłosić, co zrobił krok, więc nic nie zostanie do niego wysłane.",
@@ -6703,6 +6710,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "czeka na swoją kolej",
   "workflows.everyStepThatRanLeft":
     "Każdy krok, który się wykonał, zostawił w tym panelu Block z wyjściem i kodem wyjścia.",
+  "workflows.noBlockFromHost":
+    "Nic na {host} nie mówi Tervinowi, co zrobił wiersz, więc nie ma Blocka ani kodu wyjścia.",
   "workflows.cancellingStopsTheNextStep":
     "Anulowanie zatrzymuje wysłanie następnego kroku. Krok już działający w panelu nie jest zabijany.",
   "workflows.backToWorkflows": "Wróć do workflow",
@@ -7520,6 +7529,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "na kroku {what} z {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Odmówiono, zanim cokolwiek wysłano",
   "runrecord.failedExit": "Nie powiodło się{where}, kod wyjścia {exitCode} · {took}",
+  "runrecord.typedOnHost": "Wpisano na {host}, nie zaobserwowano wykonania",
+  "runrecord.maybeTypedOnHost": "Wysłano na {host}, nie wiadomo, czy wpisano",
   "runrecord.stoppedWaiting": "Przestano czekać{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Odmówiono{where}: kilka wierszy poleceń",
   "runrecord.paneStoppedReporting": "Panel przestał raportować{where} · {took}",
@@ -7564,6 +7575,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# krok po nim nie został wysłany} few {# kroki po nim nie zostały wysłane} many {# kroków po nim nie zostało wysłanych} other {# kroku po nim nie zostało wysłane}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: wykonano {n, plural, one {# krok} few {# kroki} many {# kroków} other {# kroku}} i każdy się powiódł.",
+  "steprunner.typedOnHost":
+    "{name}: wpisano w shellu na {host}. Tervin nie widzi, czy się wykonało; pokazuje to panel.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: przekazano do tmux na {host}, który nie powiedział, czy to wpisał. Spójrz na panel, zanim uruchomisz to ponownie.",
+  "steprunner.typed": "wpisano, nie zaobserwowano wykonania",
+  "steprunner.maybeTyped": "wysłano, nie wiadomo, czy wpisano",
+  "steprunner.oneStepOnHost":
+    "Shell na {host} przyjmuje od Tervina po jednym wierszu naraz, bo nic tam nie mówi Tervinowi, kiedy krok się kończy. Uruchom te kroki w shellu ręcznie.",
   "steprunner.wasNotStarted": "{name}: nie uruchomiono. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name}: zatrzymano przed tym krokiem ({where}): {reason} Nic dla niego nie wysłano.{rest}",

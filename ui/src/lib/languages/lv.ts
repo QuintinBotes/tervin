@@ -1379,6 +1379,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin to nebūtu varējis apturēt, un atbildēšana to neatsauc.",
   "approval.action.label": "rinda, kas tiks izpildīta",
   "approval.action.claim": "kā tā tiks izpildīta: mainīgais parādās kā pats, nevis tā vērtība",
+  "approval.typedOn.label": "rinda, ko ierakstīt resursdatorā {host}",
+  "approval.typedOn.claim": "tā, kā tā tiks ierakstīta: mainīgais redzams kā tāds, nekad tā vērtība",
+  "approval.typedOn.onceOnly":
+    "Rinda resursdatoram {host} tiek ierakstīta tikai pēc jūsu atbildes šeit: vienreiz, tieši kā parādīts, vai nemaz. No tās netiek izveidots nekas paliekošs.",
   "approval.action.writtenOut": "Izrakstīts, nosaucot katru neredzamo rakstzīmi:",
   "approval.external.who": "ārējs rīks",
   "inbox.attach.sheetOnly":
@@ -2865,7 +2869,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Mape tur",
   "hostRead.start": "Katrs skripts sākas ar",
   "hostRead.agree":
-    "Vēl nekas netika nosūtīts. Nospiežot „Piekrist”, jūs ļaujat katram nospiedienam šeit nosūtīt vienu no šiem uz {host}, līdz Tervin tiek aizvērts.",
+    "Vēl nekas netika nosūtīts. Nospiežot „Piekrist”, jūs ļaujat katram nospiedienam šeit un katrai rindai, ko jūs vai rīks lūdzat Tervin ierakstīt šajā čaulā, nosūtīt vienu no šiem uz {host}, līdz Tervin tiek aizvērts. Par katru rindu jums joprojām jautā.",
   "hostRead.press": "Piekrist un lasīt",
   "hostRead.back": "Rādīt šo Mac",
   "hostRead.files": "Faili",
@@ -6585,6 +6589,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.theFocusedPaneHasNo": "Fokusētajā rūtī nedarbojas čaula, tāpēc nav kam nosūtīt secību.",
   "workflows.eachStepIsPutTo":
     "Katru soli pārbauda Tervin Rules, ieraksta fokusētās rūts uzvednē un nosūta. Izpilde apstājas pie pirmā soļa, kas neizdodas.",
+  "workflows.lineOnHost":
+    "Šī rinda tiek nodota jums un pēc tam ierakstīta čaulā resursdatorā {host}. Tervin neredzēs, vai tā tika izpildīta.",
   "workflows.nothingWillBeSubmittedWhile": "Nekas netiks nosūtīts, kamēr vēl notiek cita secība.",
   "workflows.thisPaneCannotReportWhat":
     "Šī rūts nevar ziņot, ko solis izdarīja, tāpēc tai nekas netiks nosūtīts.",
@@ -6597,6 +6603,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "gaida kārtu",
   "workflows.everyStepThatRanLeft":
     "Katrs izpildītais solis atstāja šajā rūtī Block ar tā izvadi un izejas kodu.",
+  "workflows.noBlockFromHost":
+    "Nekas resursdatorā {host} nepasaka Tervin, ko rinda izdarīja, tāpēc nav ne Block, ne izejas koda.",
   "workflows.cancellingStopsTheNextStep":
     "Atcelšana aptur nākamā soļa nosūtīšanu. Rūtī jau notiekošs solis netiek izbeigts.",
   "workflows.backToWorkflows": "Atpakaļ uz darbplūsmām",
@@ -7405,6 +7413,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "solī {what} no {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Atteikts, pirms kaut kas tika nosūtīts",
   "runrecord.failedExit": "Neizdevās{where}, izeja {exitCode} · {took}",
+  "runrecord.typedOnHost": "Ierakstīts resursdatorā {host}, izpilde nav redzēta",
+  "runrecord.maybeTypedOnHost": "Nosūtīts uz {host}, nav zināms, vai ierakstīts",
   "runrecord.stoppedWaiting": "Pārstāja gaidīt{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Atteikts{where}: vairākas komandrindas",
   "runrecord.paneStoppedReporting": "Rūts pārstāja ziņot{where} · {took}",
@@ -7445,6 +7455,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, zero {# soļu pēc tā nenosūtīja} one {# soli pēc tā nenosūtīja} other {# soļus pēc tā nenosūtīja}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, zero {# soļu izpildīti} one {# solis izpildīts} other {# soļi izpildīti}}, un katrs izdevās.",
+  "steprunner.typedOnHost":
+    "{name}: ierakstīts čaulā resursdatorā {host}. Tervin neredz, vai tas tika izpildīts; to rāda rūts.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: nodots tmux resursdatorā {host}, kas nepateica, vai to ierakstīja. Apskatiet rūti, pirms palaižat to vēlreiz.",
+  "steprunner.typed": "ierakstīts, izpilde nav redzēta",
+  "steprunner.maybeTyped": "nosūtīts, nav zināms, vai ierakstīts",
+  "steprunner.oneStepOnHost":
+    "Čaula resursdatorā {host} no Tervin pieņem pa vienai rindai, jo nekas tur nepasaka Tervin, kad solis beidzas. Izpildiet šos soļus čaulā paši.",
   "steprunner.wasNotStarted": "{name} netika sākts. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} apstājās pirms {where}: {reason} Tam nekas netika nosūtīts.{rest}",

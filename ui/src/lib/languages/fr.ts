@@ -1401,6 +1401,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.action.label": "la ligne qui sera exécutée",
   "approval.action.claim":
     "telle qu’elle sera exécutée : une variable s’affiche comme elle-même, jamais sa valeur",
+  "approval.typedOn.label": "la ligne à taper sur {host}",
+  "approval.typedOn.claim": "telle qu’elle sera tapée : une variable apparaît telle quelle, jamais sa valeur",
+  "approval.typedOn.onceOnly":
+    "Une ligne pour {host} n’est tapée que sur votre réponse ici : une fois, exactement comme affichée, ou pas du tout. Rien de permanent n’en est créé.",
   "approval.action.writtenOut": "Écrite en clair, chaque caractère invisible nommé :",
   "approval.external.who": "outil externe",
   "inbox.attach.sheetOnly":
@@ -2946,7 +2950,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Dossier là-bas",
   "hostRead.start": "Chaque script commence par",
   "hostRead.agree":
-    "Rien n’a encore été envoyé. En appuyant sur Accepter, vous laissez chaque appui ici envoyer l’un d’eux à {host}, jusqu’à la fermeture de Tervin.",
+    "Rien n’a encore été envoyé. En appuyant sur Accepter, vous laissez chaque appui ici, et chaque ligne que vous ou un outil demandez à Tervin de taper dans ce shell, envoyer l’un d’eux à {host}, jusqu’à la fermeture de Tervin. La question vous est toujours posée pour chaque ligne.",
   "hostRead.press": "Accepter et lire",
   "hostRead.back": "Afficher ce Mac",
   "hostRead.files": "Fichiers",
@@ -6742,6 +6746,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Aucun shell n’est en cours dans le volet qui a le focus, il n’y a donc rien à quoi envoyer une séquence.",
   "workflows.eachStepIsPutTo":
     "Chaque étape est soumise à Tervin Rules, tapée à l’invite du volet qui a le focus, et envoyée. Le run s’arrête à la première étape qui ne réussit pas.",
+  "workflows.lineOnHost":
+    "Cette ligne vous est soumise, puis tapée dans le shell sur {host}. Tervin ne verra pas si elle a été exécutée.",
   "workflows.nothingWillBeSubmittedWhile":
     "Rien ne sera envoyé tant qu’une autre séquence est encore en cours.",
   "workflows.thisPaneCannotReportWhat":
@@ -6755,6 +6761,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "attend son tour",
   "workflows.everyStepThatRanLeft":
     "Chaque étape exécutée a laissé un Block dans ce volet, avec sa sortie et son code de sortie.",
+  "workflows.noBlockFromHost":
+    "Rien sur {host} ne dit à Tervin ce qu’une ligne a fait, il n’y a donc ni Block ni code de sortie.",
   "workflows.cancellingStopsTheNextStep":
     "Annuler empêche l’envoi de l’étape suivante. Une étape déjà en cours dans le volet n’est pas tuée.",
   "workflows.backToWorkflows": "Retour aux workflows",
@@ -7598,6 +7606,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "à l’étape {what} sur {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Refusé avant que quoi que ce soit ait été envoyé",
   "runrecord.failedExit": "Échec{where}, code de sortie {exitCode} · {took}",
+  "runrecord.typedOnHost": "Tapée sur {host}, exécution non vue",
+  "runrecord.maybeTypedOnHost": "Envoyée à {host}, saisie non confirmée",
   "runrecord.stoppedWaiting": "Attente abandonnée{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Refusé{where} : plusieurs lignes de commande",
   "runrecord.paneStoppedReporting": "Le volet a cessé de rapporter{where} · {took}",
@@ -7638,6 +7648,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# étape qui la suit n’a pas été envoyée} other {Les # étapes qui la suivent n’ont pas été envoyées}}.",
   "steprunner.stepsRanAndEachOne":
     "{name} : {n, plural, one {# étape exécutée} other {# étapes exécutées}}, et chacune a réussi.",
+  "steprunner.typedOnHost":
+    "{name} : tapé dans le shell sur {host}. Tervin ne voit pas si cela a été exécuté ; le volet le montre.",
+  "steprunner.maybeTypedOnHost":
+    "{name} : remis à tmux sur {host}, qui n’a pas dit s’il l’a tapé. Regardez le volet avant de l’exécuter à nouveau.",
+  "steprunner.typed": "tapée, exécution non vue",
+  "steprunner.maybeTyped": "envoyée, saisie non confirmée",
+  "steprunner.oneStepOnHost":
+    "Le shell sur {host} ne prend de Tervin qu’une ligne à la fois, car rien là-bas ne dit à Tervin quand une étape se termine. Exécutez vous-même ces étapes dans le shell.",
   "steprunner.wasNotStarted": "{name} n’a pas été démarré. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} s’est arrêté avant {where} : {reason} Rien n’a été envoyé pour elle.{rest}",

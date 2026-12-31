@@ -1398,6 +1398,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin non avrebbe potuto fermarla, e rispondere non la annulla.",
   "approval.action.label": "la riga che verrà eseguita",
   "approval.action.claim": "come verrà eseguita: una variabile compare come sé stessa, mai il suo valore",
+  "approval.typedOn.label": "la riga da digitare su {host}",
+  "approval.typedOn.claim": "come verrà digitata: una variabile si mostra come sé stessa, mai il suo valore",
+  "approval.typedOn.onceOnly":
+    "Una riga per {host} viene digitata solo con la tua risposta qui: una volta, esattamente come mostrata, o per niente. Da essa non si crea nulla di permanente.",
   "approval.action.writtenOut": "Scritta per esteso, con ogni carattere invisibile nominato:",
   "approval.external.who": "strumento esterno",
   "inbox.attach.sheetOnly":
@@ -2935,7 +2939,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Cartella lì",
   "hostRead.start": "Ogni script inizia con",
   "hostRead.agree":
-    "Non è ancora stato inviato nulla. Premendo Accetto permetti che ogni pressione qui invii uno di questi a {host}, finché Tervin non si chiude.",
+    "Non è ancora stato inviato nulla. Premendo Accetto permetti che ogni pressione qui, e ogni riga che Tervin deve digitare in questa shell su richiesta tua o di uno strumento, invii uno di questi a {host}, finché Tervin non si chiude. Ti viene comunque chiesto per ogni riga.",
   "hostRead.press": "Accetto e leggi",
   "hostRead.back": "Mostra questo Mac",
   "hostRead.files": "File",
@@ -6726,6 +6730,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Il riquadro con il focus non ha una shell in esecuzione, quindi non c'è nulla a cui inviare una sequenza.",
   "workflows.eachStepIsPutTo":
     "Ogni passo viene sottoposto a Tervin Rules, digitato al prompt del riquadro con il focus e inviato. L'esecuzione si ferma al primo passo che non riesce.",
+  "workflows.lineOnHost":
+    "Questa riga ti viene sottoposta, poi digitata nella shell su {host}. Tervin non vedrà se è stata eseguita.",
   "workflows.nothingWillBeSubmittedWhile": "Nulla viene inviato mentre un'altra sequenza è ancora in corso.",
   "workflows.thisPaneCannotReportWhat":
     "Questo riquadro non può dichiarare cosa abbia fatto un passo, quindi non gli viene inviato nulla.",
@@ -6738,6 +6744,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "in attesa del suo turno",
   "workflows.everyStepThatRanLeft":
     "Ogni passo eseguito ha lasciato un Block in questo riquadro, con il suo output e il codice di uscita.",
+  "workflows.noBlockFromHost":
+    "Nulla su {host} dice a Tervin che cosa ha fatto una riga, quindi non ci sono né Block né codice di uscita.",
   "workflows.cancellingStopsTheNextStep":
     "Annullare impedisce che venga inviato il passo successivo. Un passo già in esecuzione nel riquadro non viene interrotto.",
   "workflows.backToWorkflows": "Torna ai workflow",
@@ -7573,6 +7581,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "al passo {what} di {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Rifiutato prima che venisse inviato qualcosa",
   "runrecord.failedExit": "Non riuscito{where}, codice di uscita {exitCode} · {took}",
+  "runrecord.typedOnHost": "Digitata su {host}, esecuzione non vista",
+  "runrecord.maybeTypedOnHost": "Inviata a {host}, non si sa se sia stata digitata",
   "runrecord.stoppedWaiting": "Attesa interrotta{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Rifiutato{where}: più righe di comando",
   "runrecord.paneStoppedReporting": "Il riquadro ha smesso di dichiarare il suo stato{where} · {took}",
@@ -7613,6 +7623,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Il # passo successivo non è stato inviato} other {I # passi successivi non sono stati inviati}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# passo eseguito, ed è riuscito} other {# passi eseguiti, e ognuno è riuscito}}.",
+  "steprunner.typedOnHost":
+    "{name}: digitato nella shell su {host}. Tervin non vede se è stato eseguito; lo mostra il riquadro.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: passato a tmux su {host}, che non ha detto se lo ha digitato. Guarda il riquadro prima di eseguirlo di nuovo.",
+  "steprunner.typed": "digitato, esecuzione non vista",
+  "steprunner.maybeTyped": "inviato, non si sa se sia stato digitato",
+  "steprunner.oneStepOnHost":
+    "La shell su {host} accetta da Tervin una riga alla volta, perché lì nulla dice a Tervin quando finisce un passo. Esegui tu questi passi nella shell.",
   "steprunner.wasNotStarted": "{name} non è stato avviato. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} si è fermato prima del {where}: {reason} Per esso non è stato inviato nulla.{rest}",

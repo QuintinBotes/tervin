@@ -1409,6 +1409,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Το Tervin δεν θα μπορούσε να το σταματήσει, και η απάντηση δεν το αναιρεί.",
   "approval.action.label": "η γραμμή που θα εκτελεστεί",
   "approval.action.claim": "όπως θα εκτελεστεί: μια μεταβλητή εμφανίζεται ως έχει, ποτέ η τιμή της",
+  "approval.typedOn.label": "η γραμμή προς πληκτρολόγηση στο {host}",
+  "approval.typedOn.claim": "όπως θα πληκτρολογηθεί: μια μεταβλητή εμφανίζεται ως έχει, ποτέ η τιμή της",
+  "approval.typedOn.onceOnly":
+    "Μια γραμμή για το {host} πληκτρολογείται μόνο με την απάντησή σας εδώ: μία φορά, ακριβώς όπως εμφανίζεται, ή καθόλου. Από αυτήν δεν δημιουργείται τίποτα μόνιμο.",
   "approval.action.writtenOut": "Ολογράφως, με κάθε αόρατο χαρακτήρα κατονομασμένο:",
   "approval.external.who": "εξωτερικό εργαλείο",
   "inbox.attach.sheetOnly":
@@ -2959,7 +2963,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Φάκελος εκεί",
   "hostRead.start": "Κάθε script ξεκινά με",
   "hostRead.agree":
-    "Δεν στάλθηκε τίποτα ακόμη. Πατώντας Συμφωνώ επιτρέπετε σε κάθε πάτημα εδώ να στέλνει ένα από αυτά στο {host}, μέχρι να κλείσει το Tervin.",
+    "Δεν στάλθηκε τίποτα ακόμη. Πατώντας Συμφωνώ επιτρέπετε σε κάθε πάτημα εδώ, και σε κάθε γραμμή που εσείς ή ένα εργαλείο ζητάτε από το Tervin να πληκτρολογήσει σε αυτό το shell, να στέλνει ένα από αυτά στο {host}, μέχρι να κλείσει το Tervin. Θα εξακολουθείτε να ερωτάστε για κάθε γραμμή.",
   "hostRead.press": "Συμφωνία και ανάγνωση",
   "hostRead.back": "Εμφάνιση αυτού του Mac",
   "hostRead.files": "Αρχεία",
@@ -6794,6 +6798,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Στο εστιασμένο πλαίσιο δεν εκτελείται shell, οπότε δεν υπάρχει πού να υποβληθεί μια ακολουθία.",
   "workflows.eachStepIsPutTo":
     "Κάθε βήμα περνά από τα Tervin Rules, πληκτρολογείται στην προτροπή του εστιασμένου πλαισίου και στέλνεται. Το run σταματά στο πρώτο βήμα που δεν πετυχαίνει.",
+  "workflows.lineOnHost":
+    "Αυτή η γραμμή τίθεται υπόψη σας και μετά πληκτρολογείται στο shell στο {host}. Το Tervin δεν θα δει αν εκτελέστηκε.",
   "workflows.nothingWillBeSubmittedWhile": "Δεν θα υποβληθεί τίποτα όσο συνεχίζεται άλλη ακολουθία.",
   "workflows.thisPaneCannotReportWhat":
     "Αυτό το πλαίσιο δεν μπορεί να αναφέρει τι έκανε ένα βήμα, οπότε δεν θα υποβληθεί τίποτα σε αυτό.",
@@ -6806,6 +6812,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "περιμένει τη σειρά του",
   "workflows.everyStepThatRanLeft":
     "Κάθε βήμα που εκτελέστηκε άφησε ένα Block σε αυτό το πλαίσιο, με την έξοδό του και τον κωδικό εξόδου.",
+  "workflows.noBlockFromHost":
+    "Τίποτα στο {host} δεν λέει στο Tervin τι έκανε μια γραμμή, επομένως δεν υπάρχει Block ούτε κωδικός εξόδου.",
   "workflows.cancellingStopsTheNextStep":
     "Η Ακύρωση σταματά την υποβολή του επόμενου βήματος. Ένα βήμα που εκτελείται ήδη στο πλαίσιο δεν τερματίζεται.",
   "workflows.backToWorkflows": "Πίσω στα workflow",
@@ -7648,6 +7656,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "στο βήμα {what} από {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Απορρίφθηκε πριν υποβληθεί τίποτα",
   "runrecord.failedExit": "Απέτυχε{where}, έξοδος {exitCode} · {took}",
+  "runrecord.typedOnHost": "Πληκτρολογήθηκε στο {host}, δεν φάνηκε να εκτελείται",
+  "runrecord.maybeTypedOnHost": "Στάλθηκε στο {host}, δεν είναι γνωστό αν πληκτρολογήθηκε",
   "runrecord.stoppedWaiting": "Σταμάτησε η αναμονή{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Άρνηση{where}: πολλές γραμμές εντολών",
   "runrecord.paneStoppedReporting": "Το πλαίσιο σταμάτησε να αναφέρει{where} · {took}",
@@ -7688,6 +7698,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Το # βήμα μετά από αυτό δεν υποβλήθηκε} other {Τα # βήματα μετά από αυτό δεν υποβλήθηκαν}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {εκτελέστηκε # βήμα} other {εκτελέστηκαν # βήματα}}, και κάθε ένα πέτυχε.",
+  "steprunner.typedOnHost":
+    "{name}: πληκτρολογήθηκε στο shell στο {host}. Το Tervin δεν βλέπει αν εκτελέστηκε. Το πλαίσιο το δείχνει.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: παραδόθηκε στο tmux στο {host}, το οποίο δεν είπε αν το πληκτρολόγησε. Κοιτάξτε το πλαίσιο πριν το εκτελέσετε ξανά.",
+  "steprunner.typed": "πληκτρολογήθηκε, δεν φάνηκε να εκτελείται",
+  "steprunner.maybeTyped": "στάλθηκε, δεν είναι γνωστό αν πληκτρολογήθηκε",
+  "steprunner.oneStepOnHost":
+    "Το shell στο {host} δέχεται από το Tervin μία γραμμή τη φορά, επειδή τίποτα εκεί δεν λέει στο Tervin πότε τελειώνει ένα βήμα. Εκτελέστε αυτά τα βήματα στο shell μόνοι σας.",
   "steprunner.wasNotStarted": "Το {name} δεν ξεκίνησε. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "Το {name} σταμάτησε πριν από {where}: {reason} Δεν υποβλήθηκε τίποτα για αυτό.{rest}",

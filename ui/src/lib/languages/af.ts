@@ -1392,6 +1392,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin kon dit nie gestop het nie, en 'n antwoord ontdoen dit nie.",
   "approval.action.label": "die reël wat sal loop",
   "approval.action.claim": "soos dit sal loop: 'n veranderlike wys as homself, nooit sy waarde nie",
+  "approval.typedOn.label": "die reël om op {host} te tik",
+  "approval.typedOn.claim": "soos dit getik sal word: 'n veranderlike wys as homself, nooit sy waarde nie",
+  "approval.typedOn.onceOnly":
+    "'n Reël vir {host} word slegs op jou antwoord hier getik: een keer, presies soos gewys, of glad nie. Niks blywends word daarvan gemaak nie.",
   "approval.action.writtenOut": "Uitgeskryf, met elke onsigbare karakter benoem:",
   "approval.external.who": "eksterne nutsding",
   "inbox.attach.sheetOnly":
@@ -2912,7 +2916,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Gids daar",
   "hostRead.start": "Elke skrip begin met",
   "hostRead.agree":
-    "Niks is nog gestuur nie. Deur Stem in te druk, laat jy elke druk hier toe om een hiervan aan {host} te stuur, totdat Tervin toemaak.",
+    "Niks is nog gestuur nie. Deur Stem in te druk, laat jy elke druk hier, en elke reël wat jy of 'n nutsding Tervin vra om in hierdie shell te tik, toe om een hiervan aan {host} te stuur, totdat Tervin toemaak. Jy word steeds oor elke reël gevra.",
   "hostRead.press": "Stem in en lees",
   "hostRead.back": "Wys hierdie Mac",
   "hostRead.files": "Lêers",
@@ -6673,6 +6677,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Die gefokusde paneel het geen shell wat loop nie, dus is daar niks om 'n reeks aan in te dien nie.",
   "workflows.eachStepIsPutTo":
     "Elke stap word aan Tervin Rules voorgelê, by die gefokusde paneel se prompt getik, en gestuur. Die run stop by die eerste stap wat nie slaag nie.",
+  "workflows.lineOnHost":
+    "Hierdie reël word aan jou voorgelê en dan in die shell op {host} getik. Tervin sal nie sien of dit geloop het nie.",
   "workflows.nothingWillBeSubmittedWhile":
     "Niks sal ingedien word terwyl 'n ander reeks nog aan die gang is nie.",
   "workflows.thisPaneCannotReportWhat":
@@ -6686,6 +6692,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "wag sy beurt",
   "workflows.everyStepThatRanLeft":
     "Elke stap wat geloop het, het 'n Block in hierdie paneel gelaat, met sy uitvoer en afsluitkode.",
+  "workflows.noBlockFromHost":
+    "Niks op {host} vertel vir Tervin wat 'n reël gedoen het nie, so daar is geen Block en geen afsluitkode nie.",
   "workflows.cancellingStopsTheNextStep":
     "Kanselleer keer dat die volgende stap ingedien word. 'n Stap wat reeds in die paneel loop, word nie doodgemaak nie.",
   "workflows.backToWorkflows": "Terug na workflows",
@@ -7510,6 +7518,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "by stap {what} van {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Geweier voordat enigiets ingedien is",
   "runrecord.failedExit": "Misluk{where}, afsluitkode {exitCode} · {took}",
+  "runrecord.typedOnHost": "Op {host} getik, nie gesien loop nie",
+  "runrecord.maybeTypedOnHost": "Aan {host} gestuur, nie bekend of dit getik is nie",
   "runrecord.stoppedWaiting": "Opgehou wag{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Geweier{where}: verskeie opdragreëls",
   "runrecord.paneStoppedReporting": "Paneel het opgehou rapporteer{where} · {took}",
@@ -7550,6 +7560,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Die # stap daarna is} other {Die # stappe daarna is}} nie ingedien nie.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# stap} other {# stappe}} het geloop, en elkeen het geslaag.",
+  "steprunner.typedOnHost":
+    "{name}: in die shell op {host} getik. Tervin sien nie of dit geloop het nie; die paneel wys dit.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: aan tmux op {host} oorhandig, wat nie gesê het of dit dit getik het nie. Kyk na die paneel voordat jy dit weer laat loop.",
+  "steprunner.typed": "getik, nie gesien loop nie",
+  "steprunner.maybeTyped": "gestuur, nie bekend of dit getik is nie",
+  "steprunner.oneStepOnHost":
+    "Die shell op {host} neem een reël op 'n slag van Tervin, want niks daar vertel vir Tervin wanneer 'n stap klaar is nie. Voer hierdie stappe self in die shell uit.",
   "steprunner.wasNotStarted": "{name} is nie begin nie. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} het voor {where} gestop: {reason} Niks is daarvoor ingedien nie.{rest}",
