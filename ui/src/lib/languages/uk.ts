@@ -1555,6 +1555,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Можна вибрати кілька, тоді надіслати разом.",
   "agents.question.send": "Надіслати відповідь",
   "agents.question.sent": "Вибрано: {answer}. {agent} ще не підтвердив.",
+  "agents.question.held":
+    "Вибрано: {answer}. Нічого не буде надіслано, доки інші запитання не матимуть відповіді.",
   "agents.question.together": "На запитання, поставлені разом, відповідають разом, коли кожне має відповідь.",
   "agents.question.timedOut": "час вийшов, без відповіді",
   "agents.approval.elsewhere":
@@ -3468,6 +3470,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Навички Muse у цьому проєкті: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse не показує жодної навички в цьому проєкті.",
   "settings.hostPlugins.museSaid": "Muse повідомляє: {said}",
+  "settings.hostPlugins.codexSkills": "Навички Codex у цьому проєкті: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex не показує жодної навички в цьому проєкті.",
+  "settings.hostPlugins.codexSkillsNote": "Список навичок Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} цього не перелічує.",
+  "settings.hostPlugins.notAsked": "{host} не запитували, тож невідомо, чи є в ньому цей плагін.",
+  "settings.hostPlugins.notRead":
+    "{host} не надав списку плагінів, який Tervin зміг би прочитати, тож невідомо, чи є в ньому цей плагін.",
   "settings.hostPlugins.held": "Muse тримає це, доки ви не схвалите.",
   "settings.hostPlugins.activate": "Активувати на Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6950,6 +6959,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "відмовлено",
   "runs.ran": "виконано",
   "runs.exit": "код {exit}",
+  "runs.circuitBreakerSession": "Сеанс circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Цей сеанс був відкритий під час цього Run і досі був відкритий, коли читали його журнал. Це записи, які надав circuit-breaker; запис не обов'язково походить із цього Run.",
+  "runs.circuitBreakerLogIsEmpty": "У журналі сеансу немає записів.",
+  "runs.recordedByCircuitBreaker": "записано circuit-breaker",
   "runs.byScriptsWardenMjs": "скриптом scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Траса вибраного запуску",
   "runs.run2": "Run {id}",
@@ -9416,6 +9430,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Нічого не відкрито.",
   "specs.stillOpen": "{did} Досі відкрито: {open}.",
   "specs.decidedHereAt": "Тут вирішено о {at}: {answer}",
+  "specs.askedByTheAgent": "запитав агент під час роботи",
   "specs.recordedByOrbitAs": "записано orbit як {foreignId}",
   "specs.on": "на {taskKey}",
   "specs.unblocks": "розблоковує {unblocks}",

@@ -1558,6 +1558,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Izberete lahko več kot enega in jih nato pošljete skupaj.",
   "agents.question.send": "Pošlji odgovor",
   "agents.question.sent": "Izbrano: {answer}. {agent} tega še ni potrdil.",
+  "agents.question.held": "Izbrano: {answer}. Nič ni poslano, dokler tudi druga vprašanja nimajo odgovora.",
   "agents.question.together": "Na skupaj postavljena vprašanja se odgovori skupaj, ko ima vsako odgovor.",
   "agents.question.timedOut": "čas potekel, brez odgovora",
   "agents.approval.elsewhere":
@@ -3457,6 +3458,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Veščine Muse v tem projektu: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse v tem projektu ne navaja nobenih veščin.",
   "settings.hostPlugins.museSaid": "Muse pravi: {said}",
+  "settings.hostPlugins.codexSkills": "Veščine Codexa v tem projektu: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex v tem projektu ne navaja nobenih veščin.",
+  "settings.hostPlugins.codexSkillsNote": "Seznam veščin Codexa: {said}.",
+  "settings.hostPlugins.notListed": "{host} ga ne navaja.",
+  "settings.hostPlugins.notAsked": "{host} ni bil vprašan, zato ni znano, ali ima ta vtičnik.",
+  "settings.hostPlugins.notRead":
+    "{host} ni dal seznama vtičnikov, ki bi ga Tervin lahko prebral, zato ni znano, ali ima ta vtičnik.",
   "settings.hostPlugins.held": "Muse to zadrži, dokler tega ne odobrite.",
   "settings.hostPlugins.activate": "Aktiviraj v Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6941,6 +6949,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "zavrnjeno",
   "runs.ran": "pognano",
   "runs.exit": "izhod {exit}",
+  "runs.circuitBreakerSession": "Seja circuit-breakerja",
+  "runs.circuitBreakerSessionWasOpen":
+    "Ta seja je bila odprta med tem Runom in je bila še vedno odprta, ko je bil prebran njen dnevnik. To so vnosi, ki jih je dal circuit-breaker; posamezen vnos ni nujno iz tega Runa.",
+  "runs.circuitBreakerLogIsEmpty": "Dnevnik seje nima vnosov.",
+  "runs.recordedByCircuitBreaker": "zabeležil circuit-breaker",
   "runs.byScriptsWardenMjs": "po scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Sled izbranega zagona",
   "runs.run2": "Run {id}",
@@ -9407,6 +9420,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Nič ni odprtega.",
   "specs.stillOpen": "{did} Še odprtih: {open}.",
   "specs.decidedHereAt": "Tu odločeno ob {at}: {answer}",
+  "specs.askedByTheAgent": "vprašal agent med delom",
   "specs.recordedByOrbitAs": "orbit ga je zabeležil kot {foreignId}",
   "specs.on": "na {taskKey}",
   "specs.unblocks": "odblokira {unblocks}",

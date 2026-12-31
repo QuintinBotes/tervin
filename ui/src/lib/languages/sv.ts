@@ -1529,6 +1529,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Mer än en kan väljas och sedan skickas tillsammans.",
   "agents.question.send": "Skicka svar",
   "agents.question.sent": "Valt: {answer}. {agent} har inte bekräftat det än.",
+  "agents.question.held": "Valt: {answer}. Ingenting skickas förrän de andra frågorna har ett svar.",
   "agents.question.together":
     "Frågor som ställs tillsammans besvaras tillsammans, när var och en har ett svar.",
   "agents.question.timedOut": "tiden gick ut, obesvarad",
@@ -3421,6 +3422,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Muses skills i det här projektet: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse listar inga skills i det här projektet.",
   "settings.hostPlugins.museSaid": "Muse säger: {said}",
+  "settings.hostPlugins.codexSkills": "Codex skills i det här projektet: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex listar inga skills i det här projektet.",
+  "settings.hostPlugins.codexSkillsNote": "Codex lista över skills: {said}.",
+  "settings.hostPlugins.notListed": "{host} listar det inte.",
+  "settings.hostPlugins.notAsked":
+    "{host} tillfrågades inte, så det är inte känt om den har det här pluginet.",
+  "settings.hostPlugins.notRead":
+    "{host} gav ingen pluginlista som Tervin kunde läsa, så det är inte känt om den har det här pluginet.",
   "settings.hostPlugins.held": "Muse håller det här tills du godkänner det.",
   "settings.hostPlugins.activate": "Aktivera på Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6864,6 +6873,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "nekad",
   "runs.ran": "kördes",
   "runs.exit": "avslutskod {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker-session",
+  "runs.circuitBreakerSessionWasOpen":
+    "Den här sessionen var öppen under den här Runen, och fortfarande öppen när dess logg lästes. Det här är posterna som circuit-breaker gav; en post behöver inte komma från den här Runen.",
+  "runs.circuitBreakerLogIsEmpty": "Sessionens logg har inga poster.",
+  "runs.recordedByCircuitBreaker": "registrerad av circuit-breaker",
   "runs.byScriptsWardenMjs": "av scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Spåret för den valda Runen",
   "runs.run2": "Run {id}",
@@ -9327,6 +9341,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Ingenting är öppet.",
   "specs.stillOpen": "{did} {open} fortfarande öppna.",
   "specs.decidedHereAt": "Beslutat här {at}: {answer}",
+  "specs.askedByTheAgent": "ställd av agenten medan den arbetade",
   "specs.recordedByOrbitAs": "registrerat av orbit som {foreignId}",
   "specs.on": "på {taskKey}",
   "specs.unblocks": "avblockerar {unblocks}",

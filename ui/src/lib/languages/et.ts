@@ -1533,6 +1533,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Saab valida mitu ja saata need koos.",
   "agents.question.send": "Saada vastus",
   "agents.question.sent": "Valitud: {answer}. {agent} pole seda veel kinnitanud.",
+  "agents.question.held": "Valitud: {answer}. Midagi ei saadeta, enne kui ka teistel küsimustel on vastus.",
   "agents.question.together": "Koos küsitud küsimustele vastatakse koos, kui igaühel on vastus.",
   "agents.question.timedOut": "aegus vastamata",
   "agents.approval.elsewhere":
@@ -3424,6 +3425,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Muse'i oskused selles projektis: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse ei loetle selles projektis oskusi.",
   "settings.hostPlugins.museSaid": "Muse ütleb: {said}",
+  "settings.hostPlugins.codexSkills": "Codexi oskused selles projektis: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex ei loetle selles projektis oskusi.",
+  "settings.hostPlugins.codexSkillsNote": "Codexi oskuste loend: {said}.",
+  "settings.hostPlugins.notListed": "{host} ei loetle seda.",
+  "settings.hostPlugins.notAsked": "Programmilt {host} ei küsitud, seega pole teada, kas tal see plugin on.",
+  "settings.hostPlugins.notRead":
+    "{host} ei andnud pluginate loendit, mida Tervin oleks saanud lugeda, seega pole teada, kas tal see plugin on.",
   "settings.hostPlugins.held": "Muse hoiab seda, kuni selle heaks kiidate.",
   "settings.hostPlugins.activate": "Aktiveeri Muse'is",
   "settings.hostPlugins.museMarketplaces":
@@ -4013,7 +4021,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Iga agent, mille Tervin ära tunneb, olenemata sellest, kas tal on sügav adapter.",
   "settings.breaker.none": "Pole, mida kasutada",
   "settings.breaker.link":
-    "Tervin küsib `cb`-lt ainult seal, kus kaitselüliti seanss on avatud, ja siis jääb selle keeldumine kehtima, olenemata sellest, mida teie reeglid lubavad. Plugin ei pane `cb`-d ühtegi PATH-i: linkige circuit-breaker'i enda bin/cb sealsesse kataloogi, muidu keeldutakse igast avatud seansi all olevast toimingust.",
+    "Tervin küsib `cb`-lt ainult seal, kus circuit-breaker'i seanss on avatud, ja siis jääb selle keeldumine kehtima, olenemata sellest, mida teie reeglid lubavad. Plugin ei pane `cb`-d ühtegi PATH-i: linkige circuit-breaker'i enda bin/cb sealsesse kataloogi, muidu keeldutakse igast avatud seansi all olevast toimingust.",
   "settings.breaker.evals":
     "Selle enda hindamised hindasid plugina haru halvemaks kolmel juhul viiest ja mitte ühelgi paremaks (keskmine erinevus -0.147), pole sellest ajast uuesti hinnatud.",
   "settings.foundAgents.hint":
@@ -6765,7 +6773,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewGit.reach": "Ulatus",
   "reviewGit.confirm": "Kinnita",
   "reviewGit.cancel": "Tühista",
-  "reviewGit.circuitBreaker": "Kaitselüliti",
+  "reviewGit.circuitBreaker": "Circuit-breaker",
   "reviewGit.hypotheses": "Hüpoteesid",
   "reviewGit.experiments": "Katsed",
   "reviewGit.gates": "Gate'id",
@@ -6869,6 +6877,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "keelduti",
   "runs.ran": "käivitus",
   "runs.exit": "väljumiskood {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker'i seanss",
+  "runs.circuitBreakerSessionWasOpen":
+    "See seanss oli selle Run'i ajal avatud ja oli endiselt avatud, kui selle logi loeti. Need on kirjed, mille circuit-breaker andis; üksik kirje ei pruugi pärineda sellest Run'ist.",
+  "runs.circuitBreakerLogIsEmpty": "Seansi logis pole kirjeid.",
+  "runs.recordedByCircuitBreaker": "circuit-breaker salvestas",
   "runs.byScriptsWardenMjs": "scripts/warden.mjs sõnul: {refusedBecause}",
   "runs.selectedRunTrace": "Valitud run'i jälg",
   "runs.run2": "Run {id}",
@@ -7726,9 +7739,9 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.historyUnderMoreInThe": "Ajalugu külgribal jaotise „Veel“ all",
   "agents.holdsThemUnderDecisions": "hoiab neid jaotises „Otsused“.",
   "agents.agents": "Agendid",
-  "phases.circuitBreaker": "{state}, kaitselüliti",
-  "phases.sinceCircuitBreaker": "{state} alates {day}{at}, kaitselüliti",
-  "phases.circuitBreakerSessionOpenCb": "kaitselüliti seanss on avatud; `cb`-lt ei saadud küsida",
+  "phases.circuitBreaker": "{state}, circuit-breaker",
+  "phases.sinceCircuitBreaker": "{state} alates {day}{at}, circuit-breaker",
+  "phases.circuitBreakerSessionOpenCb": "circuit-breaker'i seanss on avatud; `cb`-lt ei saadud küsida",
   "board.board": "Board",
   "board.newTask": "Uus Task",
   "board.theBoardCouldNotBe": "Board'i ei õnnestunud lugeda",
@@ -8007,7 +8020,7 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.theSessionInWhichHas":
     "Seanss asukohas {root}, milles pole midagi commit'imata, mida üle vaadata.",
   "breaker.backToTheCheckoutOn": "Tagasi ekraanil oleva checkout'i juurde",
-  "breaker.circuitBreaker": "kaitselüliti, {state}: {words}.",
+  "breaker.circuitBreaker": "circuit-breaker, {state}: {words}.",
   "breaker.observedInBlock": "täheldatud Block'is {seen}",
   "breaker.recordedByCircuitBreakerAs": "circuit-breaker salvestas selle inimese omana",
   "breaker.reportedByTheAgent": "agendi teatatud",
@@ -9320,6 +9333,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Midagi pole lahtist.",
   "specs.stillOpen": "{did} Endiselt lahti: {open}.",
   "specs.decidedHereAt": "Siin otsustatud kell {at}: {answer}",
+  "specs.askedByTheAgent": "agent küsis töötamise ajal",
   "specs.recordedByOrbitAs": "orbit salvestas nimega {foreignId}",
   "specs.on": "Task'il {taskKey}",
   "specs.unblocks": "vabastab {unblocks}",

@@ -1562,6 +1562,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Se puede elegir más de una, y después se envían juntas.",
   "agents.question.send": "Enviar respuesta",
   "agents.question.sent": "Elegido: {answer}. {agent} aún no lo ha confirmado.",
+  "agents.question.held":
+    "Elegido: {answer}. No se envía nada hasta que las demás preguntas tengan respuesta.",
   "agents.question.together":
     "Las preguntas hechas juntas se responden juntas, cuando cada una tiene respuesta.",
   "agents.question.timedOut": "agotado el tiempo, sin respuesta",
@@ -3483,6 +3485,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Skills de Muse en este proyecto: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse no lista ninguna skill en este proyecto.",
   "settings.hostPlugins.museSaid": "Muse dice: {said}",
+  "settings.hostPlugins.codexSkills": "Skills de Codex en este proyecto: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex no lista ninguna skill en este proyecto.",
+  "settings.hostPlugins.codexSkillsNote": "Lista de skills de Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} no lo lista.",
+  "settings.hostPlugins.notAsked": "No se preguntó a {host}, así que no se sabe si lo tiene.",
+  "settings.hostPlugins.notRead":
+    "{host} no dio ninguna lista de plugins que Tervin pudiera leer, así que no se sabe si lo tiene.",
   "settings.hostPlugins.held": "Muse lo retiene hasta que lo apruebes.",
   "settings.hostPlugins.activate": "Activar en Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6984,6 +6993,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "rechazado",
   "runs.ran": "ejecutado",
   "runs.exit": "salida {exit}",
+  "runs.circuitBreakerSession": "Sesión de circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Esta sesión estaba abierta durante este Run, y seguía abierta cuando se leyó su registro. Estas son las entradas que dio circuit-breaker; una entrada no tiene por qué venir de este Run.",
+  "runs.circuitBreakerLogIsEmpty": "El registro de la sesión no tiene entradas.",
+  "runs.recordedByCircuitBreaker": "registrado por circuit-breaker",
   "runs.byScriptsWardenMjs": "por scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Traza del Run seleccionado",
   "runs.run2": "Run {id}",
@@ -9483,6 +9497,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} No queda nada abierto.",
   "specs.stillOpen": "{did} {open} sin resolver.",
   "specs.decidedHereAt": "Decidido aquí a las {at}: {answer}",
+  "specs.askedByTheAgent": "preguntado por el agente mientras trabajaba",
   "specs.recordedByOrbitAs": "registrado por orbit como {foreignId}",
   "specs.on": "en {taskKey}",
   "specs.unblocks": "desbloquea {unblocks}",

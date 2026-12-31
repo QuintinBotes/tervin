@@ -1539,6 +1539,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Lze vybrat více možností a poslat je společně.",
   "agents.question.send": "Poslat odpověď",
   "agents.question.sent": "Vybráno: {answer}. {agent} to zatím nepotvrdil.",
+  "agents.question.held": "Vybráno: {answer}. Nic se neodešle, dokud nebudou mít odpověď i ostatní otázky.",
   "agents.question.together": "Na otázky položené společně se odpovídá společně, až má každá odpověď.",
   "agents.question.timedOut": "čas vypršel, bez odpovědi",
   "agents.approval.elsewhere":
@@ -3421,6 +3422,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Dovednosti Muse v tomto projektu: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse v tomto projektu neuvádí žádné dovednosti.",
   "settings.hostPlugins.museSaid": "Muse říká: {said}",
+  "settings.hostPlugins.codexSkills": "Dovednosti Codex v tomto projektu: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex v tomto projektu neuvádí žádné dovednosti.",
+  "settings.hostPlugins.codexSkillsNote": "Seznam dovedností Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} to neuvádí.",
+  "settings.hostPlugins.notAsked": "{host} nedostal dotaz, takže není známo, zda tento plugin má.",
+  "settings.hostPlugins.notRead":
+    "{host} neposkytl seznam pluginů, který by Tervin dokázal přečíst, takže není známo, zda tento plugin má.",
   "settings.hostPlugins.held": "Muse to drží, dokud to neschválíte.",
   "settings.hostPlugins.activate": "Aktivovat na Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6878,6 +6886,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "odmítnuto",
   "runs.ran": "proběhlo",
   "runs.exit": "návratový kód: {exit}",
+  "runs.circuitBreakerSession": "Relace circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Tato relace byla otevřená během tohoto běhu a byla otevřená i ve chvíli, kdy se četl její protokol. Toto jsou položky, které circuit-breaker poskytl; položka nemusí pocházet z tohoto běhu.",
+  "runs.circuitBreakerLogIsEmpty": "Protokol relace nemá žádné položky.",
+  "runs.recordedByCircuitBreaker": "zaznamenal circuit-breaker",
   "runs.byScriptsWardenMjs": "skriptem scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Trasa vybraného běhu",
   "runs.run2": "Běh {id}",
@@ -9324,6 +9337,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Nic není otevřené.",
   "specs.stillOpen": "{did} Stále otevřené: {open}.",
   "specs.decidedHereAt": "Rozhodnuto tady v {at}: {answer}",
+  "specs.askedByTheAgent": "zeptal se agent během práce",
   "specs.recordedByOrbitAs": "zaznamenáno orbit jako {foreignId}",
   "specs.on": "na {taskKey}",
   "specs.unblocks": "odblokuje {unblocks}",

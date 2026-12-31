@@ -1553,6 +1553,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Voit valita useamman ja lähettää ne yhdessä.",
   "agents.question.send": "Lähetä vastaus",
   "agents.question.sent": "Valittu: {answer}. {agent} ei ole vielä vahvistanut sitä.",
+  "agents.question.held":
+    "Valittu: {answer}. Mitään ei lähetetä ennen kuin muillakin kysymyksillä on vastaus.",
   "agents.question.together": "Yhdessä kysyttyihin vastataan yhdessä, kun jokaisella on vastaus.",
   "agents.question.timedOut": "aikakatkaistu, vastaamatta",
   "agents.approval.elsewhere":
@@ -3469,6 +3471,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Musen skillit tässä projektissa: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse ei listaa tässä projektissa yhtään skilliä.",
   "settings.hostPlugins.museSaid": "Muse sanoo: {said}",
+  "settings.hostPlugins.codexSkills": "Codexin skillit tässä projektissa: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex ei listaa tässä projektissa yhtään skilliä.",
+  "settings.hostPlugins.codexSkillsNote": "Codexin skilliluettelo: {said}.",
+  "settings.hostPlugins.notListed": "{host} ei listaa sitä.",
+  "settings.hostPlugins.notAsked":
+    "Isäntäohjelmalta {host} ei kysytty, joten ei tiedetä, onko sillä tätä liitännäistä.",
+  "settings.hostPlugins.notRead":
+    "{host} ei antanut liitännäisluetteloa, jonka Tervin olisi voinut lukea, joten ei tiedetä, onko sillä tätä liitännäistä.",
   "settings.hostPlugins.held": "Muse pidättää tämän, kunnes hyväksyt sen.",
   "settings.hostPlugins.activate": "Aktivoi Musessa",
   "settings.hostPlugins.museMarketplaces":
@@ -6966,6 +6976,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "torjuttu",
   "runs.ran": "ajettu",
   "runs.exit": "poistumiskoodi {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker-istunto",
+  "runs.circuitBreakerSessionWasOpen":
+    "Tämä istunto oli auki tämän Runin aikana ja yhä auki, kun sen loki luettiin. Nämä ovat circuit-breakerin antamat merkinnät; yksittäinen merkintä ei välttämättä ole peräisin tästä Runista.",
+  "runs.circuitBreakerLogIsEmpty": "Istunnon lokissa ei ole merkintöjä.",
+  "runs.recordedByCircuitBreaker": "circuit-breakerin kirjaama",
   "runs.byScriptsWardenMjs": "torjuja scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Valitun runin jälki",
   "runs.run2": "Run {id}",
@@ -9454,6 +9469,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Mitään ei ole avoinna.",
   "specs.stillOpen": "{did} {open} yhä avoinna.",
   "specs.decidedHereAt": "Päätetty täällä klo {at}: {answer}",
+  "specs.askedByTheAgent": "agentti kysyi työskennellessään",
   "specs.recordedByOrbitAs": "orbit kirjasi tunnuksella {foreignId}",
   "specs.on": "kohteessa {taskKey}",
   "specs.unblocks": "poistaa eston: {unblocks}",
