@@ -71,6 +71,11 @@ one-word turns. All of it is `lsof -p <pid>` of the process in the pane:
   to retry or fork. It does not write to it.
 - The shared background server was not running; how a pane looks while it runs is not seen.
 
+**Seen on 2027-01-01**, the same version, with the shared server running, with and without `--no-daemon`: the program in the
+pane holds **two** locks, from its start screen on, so the rule of one lock never offered anything. After a message exactly
+one has its rollout file open, and that is the conversation (`thread_source: user`); the other never gets a file. So the open
+rollout file is what is read now. After `/new` alone the old session is still the one known; after a message there, none.
+
 **Built on it, 2026-12-30.** `codex_panes.rs` looks each 15 s, the interval idle agents are looked at, and tells the windows; a
 window saves a change 1.2 s later. Not at the save itself: that would hold a save up for a daemon that does not answer, and
 a later save could then be written before an earlier one. No IPC command, no schema and no shell hook changed: one event more,

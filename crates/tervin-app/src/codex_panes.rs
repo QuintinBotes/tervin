@@ -1,10 +1,11 @@
 //! Which Codex session a pane has open, so that it can be offered again after a restart (#1006).
 //!
-//! Codex does not say its session on the terminal, as Claude Code does. The process that has a
-//! session open holds `thread-writer-locks/<uuid>.lock` in its Codex home, seen with 0.180.0 on
-//! 2026-12-30 (`specs/pane-agents-1006/plan.md`), and that name is all that is read. After `/new`
-//! it holds the old one and the new one, and nothing tells which is on screen, so then the
-//! session is not known.
+//! Codex does not say its session on the terminal, as Claude Code does. From the first message on, the
+//! process holds `sessions/<y>/<m>/<d>/rollout-<time>-<uuid>.jsonl` in its Codex home open, seen with
+//! 0.180.0 on 2027-01-01 (`specs/pane-agents-1006/plan.md`), and that name is all that is read. Its
+//! `thread-writer-locks` do not tell: it can hold one more for an empty session nobody sees. After
+//! `/new` and a message it holds the old file and the new one, and nothing tells which is on screen,
+//! so then the session is not known.
 //!
 //! The process is gone after a crash, so it is looked at while it runs and each window saves the
 //! answer with its layout, where the session Claude Code named already is.
@@ -36,23 +37,25 @@ pub fn open_session(child: &ChildProcess, home: &Path) -> Option<String> {
     if process::doing(&leader).program.as_deref() != Some("codex") {
         return None;
     }
-    let locks: HashSet<PathBuf> = process::open_files(&leader)?
+    let rollouts: HashSet<PathBuf> = process::open_files(&leader)?
         .into_iter()
         .filter(|path| {
-            path.extension().is_some_and(|end| end == "lock")
-                && (path.parent()).is_some_and(|dir| dir.ends_with("thread-writer-locks"))
+            path.extension().is_some_and(|end| end == "jsonl")
+                && (path.file_name())
+                    .is_some_and(|name| name.as_encoded_bytes().starts_with(b"rollout-"))
         })
         .collect();
-    let mut locks = locks.into_iter();
-    let (Some(lock), None) = (locks.next(), locks.next()) else {
+    let mut rollouts = rollouts.into_iter();
+    let (Some(rollout), None) = (rollouts.next(), rollouts.next()) else {
         return None;
     };
-    if lock.parent() != Some(&home.join("thread-writer-locks")) {
+    if !rollout.starts_with(home.join("sessions")) {
         return None;
     }
-    let id = lock.file_stem()?.to_str()?;
-    // The length too: `try_parse` also takes a uuid in braces or without its hyphens.
-    (id.len() == 36 && uuid::Uuid::try_parse(id).is_ok()).then(|| id.to_string())
+    // `rollout-2027-01-01T00-27-43-<uuid>`. Its last 36 bytes, so one without hyphens is none.
+    let stem = rollout.file_stem()?.to_str()?;
+    let id = stem.get(stem.len().checked_sub(36)?..)?;
+    (stem.len() > 36 && uuid::Uuid::try_parse(id).is_ok()).then(|| id.to_string())
 }
 
 /// The Codex home of a shell started from here, as the kernel names it: with no link in it.
