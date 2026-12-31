@@ -2518,7 +2518,7 @@ mod tests {
     fn a_claude_code_thread_proposes_without_a_form_nobody_would_see() {
         let knowing = Knowing::new();
         knowing.store.kv_set(ENABLED_KEY, "on").unwrap();
-        let mut propose = |unattended: bool| {
+        let propose = |unattended: bool| {
             let mut caller = Caller::new(knowing.data.path().into(), knowing.key());
             caller.unattended = unattended;
             let request = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{

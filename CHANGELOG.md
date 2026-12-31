@@ -12,6 +12,17 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### What a real Claude Code and a real Codex showed
+
+- Codex in a pane is offered again after a restart. It never was with Codex 0.180.0, which holds one more session open than the
+  one you see (#1006). After `/new` and a message two are open, and Tervin offers neither.
+- A note that Claude Code proposes from a Thread waits for you in Diagnostics. Claude Code used to decline Tervin's form by itself,
+  so no such note was ever recorded.
+- One refusal by Tervin is one Refused row. The second one named it as a hook of yours.
+- In a narrow Thread pane the reply box no longer covers the command you are asked about.
+- A `codex exec` turn whose process ended without a word no longer reads as working.
+- The Agents page says why a runtime lists no model.
+
 ### Tervin can run a line in a shell kept on a host, and asks each time
 
 - With a shell that stays on a host in focus, Run works on a workflow or notebook of one step. An agent or script can ask
