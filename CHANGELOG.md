@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### What each agent host has, said for each host
+
+- Settings, Agent tools always has a row for Orbit. A host that does not have it says so, and a host that was not asked or gave no
+  list says that instead, never that Orbit is missing (#828).
+- It also names the skills Codex finds in the open project, as Codex lists them, beside Muse's. Codex is started for that answer and
+  ended; no agent runs (#99).
+
 ### Warden's answers in Tervin
 
 - **Ask Warden** on a Spec's Traceability adds what the project's Warden store holds for each named test: passing, failed with its first

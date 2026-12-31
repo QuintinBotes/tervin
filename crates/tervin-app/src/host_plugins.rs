@@ -7,18 +7,22 @@
 //!
 //! Nothing here writes. The verbs spawned are those lists, Claude's and Muse's `marketplace
 //! list --json`, and for Muse `plugins inspect <id> --json`, the one place it says which hooks
-//! and MCP servers wait for the person's review, and `skills list`. Never `--available`, which
-//! reads marketplaces over the network. Skills are the names a host gives, or the directory
+//! and MCP servers wait for the person's review, and `skills list`. Codex prints its skills from no
+//! verb, so for the open project its `app-server` is started, asked `skills/list` and ended; no
+//! Codex thread is opened (spec 001 T030). Never `--available`, which reads marketplaces over the
+//! network. Skills are the names a host gives, or the directory
 //! names under the `skills/` of the install path it reports, read with `read_dir` and never
 //! opened, as `agent_runtime::instructions` reads names and never contents.
 //!
 //! What a host sends while it answers is the host's own: Codex asks chatgpt.com which of its
 //! plugins the account has (SECURITY.md).
 
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use serde_json::json;
 use tervin_core::binaries::{self, Located, RunFailure};
 
 /// How long one list command may take.
@@ -148,11 +152,11 @@ pub struct Marketplace {
     folder: Option<PathBuf>,
 }
 
-/// Muse's skills for the open project.
+/// A host's own skills for the open project: Muse's or Codex's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MuseSkills {
+pub struct HostSkills {
     pub names: Vec<String>,
-    /// Muse's own diagnostics, or why there is no answer.
+    /// The host's own diagnostics, or why there is no answer.
     pub said: Vec<String>,
 }
 
@@ -170,13 +174,15 @@ pub struct HostPlugins {
     /// where Muse did not say.
     pub muse_marketplaces: Option<Vec<Marketplace>>,
     /// `None` where no project was asked about or Muse gave no plugin list.
-    pub muse_skills: Option<MuseSkills>,
+    pub muse_skills: Option<HostSkills>,
+    /// `None` where no project was asked about or Codex gave no plugin list.
+    pub codex_skills: Option<HostSkills>,
     /// When the hosts were read, RFC 3339.
     pub read_at: String,
 }
 
-/// Read every host, each through `locate`, each list bounded by `limit`, and Muse's skills for
-/// `project` where one is named.
+/// Read every host, each through `locate`, each list bounded by `limit`, and Muse's and Codex's
+/// skills for `project` where one is named.
 ///
 /// The hosts, and each host's two lists, are read side by side, so hosts that hang cost one
 /// bound and not one each.
@@ -221,6 +227,10 @@ pub fn read_with(
         row.cells
             .sort_by(|a, b| (a.host, &a.marketplace).cmp(&(b.host, &b.marketplace)));
     }
+    let codex_skills = read
+        .iter_mut()
+        .find(|r| r.report.host == Host::Codex)
+        .and_then(|r| r.skills.take());
     let muse = read.iter_mut().find(|r| r.report.host == Host::Muse);
     let (muse_marketplaces, muse_skills) = muse
         .map(|r| (std::mem::take(&mut r.marketplaces), r.skills.take()))
@@ -228,6 +238,7 @@ pub fn read_with(
     HostPlugins {
         muse_marketplaces,
         muse_skills,
+        codex_skills,
         hosts: read.into_iter().map(|r| r.report).collect(),
         rows,
         read_at: tervin_core::now().to_rfc3339(),
@@ -243,7 +254,7 @@ pub fn read() -> HostPlugins {
     read_for(None)
 }
 
-/// [`read`], with Muse's skills for the open project.
+/// [`read`], with Muse's and Codex's skills for the open project.
 pub fn read_for(project: Option<&Path>) -> HostPlugins {
     read_with(
         &|host| binaries::locate_without_probe(host.binary()),
@@ -256,7 +267,7 @@ struct HostRead {
     report: HostReport,
     cells: Vec<(String, PluginCell)>,
     marketplaces: Option<Vec<Marketplace>>,
-    skills: Option<MuseSkills>,
+    skills: Option<HostSkills>,
 }
 
 impl HostRead {
@@ -283,9 +294,15 @@ fn read_host(host: Host, located: Located, limit: Duration, project: Option<&Pat
         let marketplaces = host
             .marketplace_args()
             .map(|args| scope.spawn(|| list(&binary, args, limit)));
-        let skills = project
-            .filter(|_| host == Host::Muse)
-            .map(|project| scope.spawn(|| muse_skills(&binary, project, limit)));
+        let skills = project.and_then(|project| {
+            let ask = match host {
+                Host::Claude => return None,
+                Host::Codex => codex_skills,
+                Host::Muse => muse_skills,
+            };
+            let binary = &binary;
+            Some(scope.spawn(move || ask(binary, project, limit)))
+        });
         let plugins = list(&binary, host.list_args(), limit);
         (
             plugins,
@@ -340,6 +357,136 @@ fn read_host(host: Host, located: Located, limit: Duration, project: Option<&Pat
         skills,
         ..answered(answer)
     }
+}
+
+/// The skills Codex finds in `project`, over `codex app-server`.
+///
+/// Its input stays open until it has answered: 0.180.0 drops a request still open when the input
+/// ends, so [`list`]'s run-to-the-end does not fit it.
+fn codex_skills(binary: &Path, project: &Path, limit: Duration) -> HostSkills {
+    let none = |said: String| HostSkills {
+        names: Vec::new(),
+        said: vec![said],
+    };
+    let timed_out = || {
+        none(format!(
+            "`codex app-server` did not answer in {} s",
+            limit.as_secs()
+        ))
+    };
+    let unread = || none("`codex app-server` gave no skill list Tervin can read".to_string());
+
+    let deadline = Instant::now() + limit;
+    let mut command = std::process::Command::new(binary);
+    command
+        .args(CODEX_APP_SERVER)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut child = match binaries::spawn_whole(&mut command, limit) {
+        Some(Ok(child)) => child,
+        Some(Err(e)) => return none(format!("`codex app-server` could not be started: {e}")),
+        None => return timed_out(),
+    };
+    let answer = child.stdin.take().zip(child.stdout.take()).map(|pipes| {
+        let (stdin, stdout) = pipes;
+        ask_codex(stdin, stdout, project, deadline)
+    });
+    binaries::end_whole(&mut child);
+    match answer {
+        Some(Ok(message)) => match message["error"]["message"].as_str() {
+            Some(why) => none(format!("`codex app-server` failed: {why}")),
+            None => codex_skill_list(&message["result"], project).unwrap_or_else(unread),
+        },
+        Some(Err(std::sync::mpsc::RecvTimeoutError::Timeout)) => timed_out(),
+        _ => unread(),
+    }
+}
+
+/// Without the remote catalogue, for the reason [`Host::list_args`] gives.
+const CODEX_APP_SERVER: [&str; 3] = ["--disable", "remote_plugin", "app-server"];
+
+/// The handshake and one `skills/list`, answering with Codex's whole message.
+fn ask_codex(
+    mut stdin: std::process::ChildStdin,
+    stdout: std::process::ChildStdout,
+    project: &Path,
+    deadline: Instant,
+) -> Result<serde_json::Value, std::sync::mpsc::RecvTimeoutError> {
+    let (send, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout.take(LIST_OUTPUT_LIMIT)).lines() {
+            if !line.is_ok_and(|line| send.send(line).is_ok()) {
+                break;
+            }
+        }
+    });
+    // A write that fails is a Codex that ended, which the wait below then sees.
+    let mut say = |message: serde_json::Value| {
+        let _ = writeln!(stdin, "{message}");
+    };
+    let answered = |id: u64| loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let line = lines.recv_timeout(left)?;
+        // Codex also announces things nobody asked for, and may ask with ids of its own.
+        let message = serde_json::from_str::<serde_json::Value>(&line).unwrap_or_default();
+        if message["id"] == json!(id) && message.get("method").is_none() {
+            return Ok(message);
+        }
+    };
+    say(json!({
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "initialize",
+        "params": { "clientInfo": {
+            "name": "tervin",
+            "title": "Tervin",
+            "version": env!("CARGO_PKG_VERSION"),
+        }, "capabilities": {} },
+    }));
+    let ready = answered(0)?;
+    if ready.get("error").is_some() {
+        return Ok(ready);
+    }
+    say(json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }));
+    say(json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "skills/list",
+        "params": { "cwds": [project.to_string_lossy()] },
+    }));
+    answered(1)
+}
+
+/// `skills/list`: `{ data: [{ skills: [{ name, scope, enabled }], errors: [{ path, message }] }] }`,
+/// as 0.180.0 answers. Codex adds the person's and its own skills to a project's; `repo` is its
+/// word for the project's.
+fn codex_skill_list(result: &serde_json::Value, project: &Path) -> Option<HostSkills> {
+    let mut read = HostSkills {
+        names: Vec::new(),
+        said: Vec::new(),
+    };
+    for entry in result["data"].as_array()? {
+        let skills = entry["skills"].as_array()?.iter();
+        for skill in skills
+            .filter(|s| s["scope"].as_str() == Some("repo"))
+            .take(SKILLS_LIMIT)
+        {
+            let name = skill["name"].as_str()?.to_string();
+            if skill["enabled"].as_bool()? {
+                read.names.push(name);
+            } else {
+                read.said.push(format!("{name} is turned off"));
+            }
+        }
+        for error in entry["errors"].as_array().into_iter().flatten() {
+            let path = Path::new(error["path"].as_str().unwrap_or_default());
+            let path = path.strip_prefix(project).unwrap_or(path).display();
+            let message = error["message"].as_str().unwrap_or_default();
+            read.said.push(format!("{path}: {message}"));
+        }
+    }
+    Some(read)
 }
 
 /// Run one list command and parse its JSON, or say why there is no list.
@@ -650,7 +797,7 @@ fn held(doc: &serde_json::Value) -> Vec<HeldCapability> {
 
 /// `muse skills list --workspace <project> --json`: the project's skills by name, and Muse's
 /// own sentence where it skipped them. Never `--trust-workspace`: trusting is the person's.
-fn muse_skills(binary: &Path, project: &Path, limit: Duration) -> MuseSkills {
+fn muse_skills(binary: &Path, project: &Path, limit: Duration) -> HostSkills {
     let project = project.to_string_lossy();
     let args = [
         "skills",
@@ -662,7 +809,7 @@ fn muse_skills(binary: &Path, project: &Path, limit: Duration) -> MuseSkills {
         "--json",
     ];
     match list(binary, &args, limit) {
-        Ok(doc) if !doc["skills"].is_array() => MuseSkills {
+        Ok(doc) if !doc["skills"].is_array() => HostSkills {
             names: Vec::new(),
             said: vec!["`muse skills list` printed a list Tervin cannot read".to_string()],
         },
@@ -676,12 +823,12 @@ fn muse_skills(binary: &Path, project: &Path, limit: Duration) -> MuseSkills {
                     .take(SKILLS_LIMIT)
                     .collect()
             };
-            MuseSkills {
+            HostSkills {
                 names: texts("skills", "name"),
                 said: texts("diagnostics", "message"),
             }
         }
-        Err(answer) => MuseSkills {
+        Err(answer) => HostSkills {
             names: Vec::new(),
             said: vec![match answer {
                 HostAnswer::Failed { reason } => format!("`muse skills list` failed: {reason}"),

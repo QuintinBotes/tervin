@@ -26,3 +26,9 @@ The owner's own Muse listed no plugins, so the Muse files come from a scratch HO
 throwaway plugins installed from a local git marketplace: `probe`, disabled, and `probe-two`,
 with one hook approved and one MCP server not. Whole answers, with the scratch home replaced by
 /Users/dev and the marketplace's file:// address by https://example.org/team/plugins.git.
+
+Captured 2026-12-31, codex-cli 0.180.0: `skills/list` over `codex --disable remote_plugin
+app-server`, for a scratch project with two skill folders under `.agents/skills`, one without
+frontmatter, one under `.claude/skills`, and a scratch HOME with no sign-in. One of Codex's own
+six skills is kept, the paths are replaced with /Users/dev, and the `speckit-tasks` entry, turned
+off, is made up from the captured entry's shape.

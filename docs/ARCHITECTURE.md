@@ -2529,8 +2529,9 @@ Tervin's own environment by name and presence. No field on the wire can hold a k
 came from (spec 004). A row exists because a host listed the plugin and each cell names the host it
 came from; Tervin infers nothing from a cache or a marketplace folder. Each list is bounded by
 `HOST_LIST_TIMEOUT` and the hosts are read side by side. Codex is asked without its remote catalogue,
-which did not answer in two minutes, and the rows say what that leaves out. A skill is a name Muse
-gives, or a directory name under the `skills/` of the install path Claude reports, and nothing under
+which did not answer in two minutes, and the rows say what that leaves out. Orbit has a row always,
+and it says of a host without a line whether it leaves Orbit out or gave no list. A skill is a name
+Muse gives, one Codex's `app-server` gives for the open project (`skills/list`, and no thread), or a directory name under the `skills/` of the install path Claude reports, and nothing under
 it is opened. Muse's list does not say which hooks wait for the person's review, so a plugin that
 declares any is asked about once more with `plugins inspect`, for Settings only; where that gives no
 answer nothing is offered for approval. Nothing here writes: installing on a host, and approving on Muse, is

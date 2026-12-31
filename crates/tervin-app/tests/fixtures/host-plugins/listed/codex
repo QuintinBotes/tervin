@@ -4,5 +4,14 @@
 here=$(dirname "$0")
 case "$*" in
   "plugin list --disable remote_plugin --json") exec cat "$here/codex-plugin-list.json" ;;
+  "--disable remote_plugin app-server")
+    # One answer per request, as Codex gives them, with the announcement it makes unasked.
+    while read -r asked; do
+      case "$asked" in
+        *'"initialize"'*) echo '{"id":0,"result":{}}' ;;
+        *'"initialized"'*) echo '{"method":"remoteControl/status/changed","params":{}}' ;;
+        *'"skills/list"'*) cat "$here/codex-skills-list.json" ;;
+      esac
+    done ;;
   *) echo "fixture codex: unexpected arguments: $*" >&2; exit 64 ;;
 esac

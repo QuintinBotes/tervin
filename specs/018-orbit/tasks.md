@@ -80,7 +80,7 @@ automation path to `run`, `resume`, `verify` or `init`.
 
 ## Phase 6: User Story 4 - Orbit on three hosts (Priority: P3)
 
-- [ ] T030 [US4] [BLOCKED: spec 004] Settings draws Orbit's presence per host from each host's `plugin list --json` (004 US3), an absence sentence where a host omits it. 004 has a spec only. The other half is in the Orbit repository and outside this one: `plugin/hooks/hooks.json` still has two `"command": "node"` handlers with `"args"` at `5bd5dff`; the Muse reviewer the spec waited for is already on Orbit's `main` (`src/adapters/muse.ts`).
+- [x] T030 [US4] **Built 2026-12-31 (`host-rows-018`)**: Settings, Agent tools always draws an `orbit` row, and each host without a line in it says that it does not list Orbit, that it was not asked, or that it gave no list; `orbits_row_says_of_each_host_that_it_lists_it_does_not_or_gave_no_answer` in `settings.hostplugins.dom.test.tsx`. Was: Settings draws Orbit's presence per host from each host's `plugin list --json` (004 US3), an absence sentence where a host omits it. The other half is in the Orbit repository and outside this one: `plugin/hooks/hooks.json` still has two `"command": "node"` handlers with `"args"` at `5bd5dff`; the Muse reviewer the spec waited for is already on Orbit's `main` (`src/adapters/muse.ts`).
 
 ---
 

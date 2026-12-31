@@ -273,6 +273,106 @@ fn an_untrusted_workspace_is_muses_own_sentence_and_not_an_empty_list() {
 }
 
 #[test]
+fn codexs_project_skills_are_the_ones_it_calls_the_projects_and_the_rest_is_said() {
+    let skills = read_for_settings(&[fixtures("listed")])
+        .codex_skills
+        .expect("Codex was asked");
+    assert_eq!(skills.names, ["speckit-plan"]);
+    assert_eq!(
+        skills.said,
+        [
+            "speckit-tasks is turned off",
+            "/Users/dev/project/.agents/skills/broken/SKILL.md: missing YAML frontmatter delimited by ---",
+        ]
+    );
+    assert_eq!(
+        read(&[fixtures("listed")]).codex_skills,
+        None,
+        "only Settings asks"
+    );
+}
+
+#[test]
+fn a_codex_that_gives_no_skill_list_is_never_read_as_one_without_skills() {
+    let said = |app_server: &str| {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        write_script(
+            dir.path(),
+            "codex",
+            &format!(
+                r#"case "$*" in "plugin list"*) echo '{{"installed":[]}}' ;; *) {app_server} ;; esac"#
+            ),
+        );
+        let started = Instant::now();
+        let read = host_plugins::read_with(
+            &on_path(&[dir.path().to_path_buf()]),
+            Duration::from_secs(2),
+            Some(dir.path()),
+        );
+        assert!(started.elapsed() < Duration::from_secs(5), "{app_server}");
+        assert_eq!(answer(&read, Host::Codex), &HostAnswer::NoPlugins);
+        let skills = read.codex_skills.expect("Codex was asked");
+        assert!(skills.names.is_empty(), "{app_server}");
+        skills.said
+    };
+    let unread = ["`codex app-server` gave no skill list Tervin can read"];
+    let refused = r#"echo '{"id":0,"error":{"message":"not this one"}}'; sleep 30"#;
+    let shapeless = r#"echo '{"id":0,"result":{}}'; echo '{"id":1,"result":{}}'; sleep 30"#;
+    assert_eq!(
+        said("exec sleep 30"),
+        ["`codex app-server` did not answer in 2 s"]
+    );
+    assert_eq!(said(refused), ["`codex app-server` failed: not this one"]);
+    assert_eq!(said("exit 2"), unread);
+    assert_eq!(said(shapeless), unread);
+}
+
+/// Spec 001 T030: Claude has no verb that lists skills, so its rows are the folders Tervin finds
+/// where it is documented to look; Codex's are its own answer.
+#[test]
+fn the_spec_kit_skills_are_listed_for_the_host_whose_directory_holds_them() {
+    let project = tempfile::tempdir().expect("a temporary directory");
+    let skill = |dir: &str, name: &str| {
+        let folder = project.path().join(dir).join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = format!("---\nname: {name}\ndescription: d\n---\n");
+        std::fs::write(folder.join("SKILL.md"), text).unwrap();
+    };
+    skill(".claude/skills", "speckit-github-taskstoissues");
+    skill(".claude/skills", "speckit-plan");
+    skill(".agents/skills", "speckit-plan");
+    let home = tempfile::tempdir().expect("a temporary directory");
+    let found = agent_runtime::skills::discover(project.path(), home.path());
+    let for_host = |id: &str| -> Vec<&str> {
+        let read = found.skills.iter().filter(|s| s.read_by.contains(&id));
+        let mut names: Vec<&str> = read.map(|s| s.name.as_str()).collect();
+        names.sort_unstable();
+        names
+    };
+    assert_eq!(
+        for_host("claude-code"),
+        ["speckit-github-taskstoissues", "speckit-plan"]
+    );
+    assert_eq!(for_host("codex"), ["speckit-plan"]);
+
+    if std::env::var("TERVIN_LIVE_HOSTS").as_deref() != Ok("1") {
+        eprintln!("skipped: set TERVIN_LIVE_HOSTS=1 to ask the installed Codex too");
+        return;
+    }
+    let read = host_plugins::read_with(
+        &|h: Host| binaries::locate(h.binary()),
+        host_plugins::HOST_LIST_TIMEOUT,
+        Some(project.path()),
+    );
+    if answer(&read, Host::Codex) == &HostAnswer::NotInstalled {
+        return;
+    }
+    let skills = read.codex_skills.expect("Codex gave its lists");
+    assert_eq!(skills.names, ["speckit-plan"]);
+    assert!(skills.said.is_empty(), "{:?}", skills.said);
+}
+
+#[test]
 fn muse_is_never_started_with_its_update_check_on() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     write_script(

@@ -29,6 +29,7 @@ function read(codexHas: boolean): api.HostPlugins {
     rows: [{ name: "orbit", cells }],
     muse_marketplaces: [],
     muse_skills: null,
+    codex_skills: null,
     read_at: "2026-12-17T09:41:07Z",
   };
 }

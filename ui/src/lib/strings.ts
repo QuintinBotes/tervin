@@ -3838,6 +3838,12 @@ export const STRINGS = {
   "settings.hostPlugins.museSkills": "Muse's skills in this project: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse lists no skills in this project.",
   "settings.hostPlugins.museSaid": "Muse says: {said}",
+  "settings.hostPlugins.codexSkills": "Codex's skills in this project: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex lists no skills in this project.",
+  "settings.hostPlugins.codexSaid": "Codex says: {said}",
+  "settings.hostPlugins.notListed": "{host} does not list it.",
+  "settings.hostPlugins.notAsked": "{host} was not asked, so whether it has this is not known.",
+  "settings.hostPlugins.notRead": "{host} was asked and gave no list, so whether it has this is not known.",
   "settings.hostPlugins.held": "Muse holds this until you approve it.",
   "settings.hostPlugins.activate": "Activate on Muse",
   "settings.hostPlugins.museMarketplaces":

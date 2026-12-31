@@ -4610,6 +4610,8 @@ export interface HostPlugins {
   muse_marketplaces: Array<{ name: string; url: string | null }> | null;
   /** Muse's skills for the open project, and its own words where it skipped them. */
   muse_skills: { names: string[]; said: string[] } | null;
+  /** The same, as Codex's app-server lists them. */
+  codex_skills: { names: string[]; said: string[] } | null;
   /** RFC 3339. */
   read_at: string;
 }
