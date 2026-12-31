@@ -72,7 +72,7 @@ pub(super) fn submit(deps: &CtlDeps, pane_id: &str, text: &str, tool: &str, note
         text,
         rules_engine::ActionKind::Command,
         None,
-        Some(format!("{}{note}", place.where_it_runs())),
+        Some(format!("{}{note}", place.where_it_runs(pane_id))),
         tervin_core::Answering::HumanOnce,
     );
     match (decision, held) {

@@ -58,6 +58,7 @@ import {
   describeStepRun,
   livePorts,
   startStepRun,
+  stepStateWord,
   takesOneLine,
   type StepRun,
   type StepRunHandle,
@@ -785,6 +786,8 @@ function RunView({
                           // by `describeStepRun`, so this row does not get a second
                           // vocabulary for the same four phases.
                           t("workflows.inFlight")
+                        : run.outcome?.kind === "typed"
+                          ? stepStateWord(run, i)
                         : // Not "skipped": nothing decided against these. The run stopped
                           // before reaching them, and they are still in the file.
                           over
@@ -803,7 +806,9 @@ function RunView({
 
       <Footer>
         <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
-          {over
+          {run.outcome?.kind === "typed"
+            ? t("workflows.noBlockFromHost", { host: run.outcome.host })
+            : over
             ? t("workflows.everyStepThatRanLeft")
             : t("workflows.cancellingStopsTheNextStep")}
         </span>

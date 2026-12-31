@@ -1311,17 +1311,19 @@ tried only against an `sshd` on this machine.
 FR-009 and FR-010). Two things ask for one: a tool's `submit`, and Run on a workflow or notebook of one step. In
 the rules engine an action whose machine is not this Mac is never allowed without a person, by no grant, allow
 rule or low rating, and a yes is for that one time
-(`nothing_but_a_person_says_yes_to_a_line_for_another_machine_and_only_once`). Its folder is compared as text and
+(`nothing_but_a_person_says_yes_to_a_line_for_another_machine_and_only_once`). A verb that acts on this window, as
+reading a screen you attached, is decided as it was. Its folder is compared as text and
 this disk is never asked about it (`a_folder_on_another_machine_is_never_looked_up_on_this_disk`), and this Mac's
 aliases are not applied. Before it asks, Tervin reads every `.tervin/policy.yaml` from that shell's folder
 upwards, there, once you have agreed to the sheet for reading on that host. Those files can refuse a line or ask
-about it and can allow none; one that cannot be read refuses the line. None of their words is stored or given to a
-tool (`the_rules_there_refuse_and_ask_and_never_allow_and_none_of_their_text_is_kept`). After your yes all of it is
-found out again, and where the folder, the rules, the shell in front or its cursor differ, nothing is typed
+about it and can allow none; one that cannot be read refuses the line. None of their words, and not the folder, is
+stored or given to a tool (`the_rules_there_refuse_and_ask_and_never_allow_and_none_of_their_text_is_kept`). After your yes all of it is
+found out again, and where the folder, the rules, the shell in front or its cursor differ, or anything was typed there from this window,
+nothing is typed. tmux there checks the folder, the shell and the cursor once more as it types
 (`an_approved_line_is_not_typed_where_anything_changed_while_it_waited`). What this is not: a gate on what you type
 there or on an agent there. The answers come from that machine, so one that lies about its folder, its rules or
 what is in front is believed. Tervin does not see that shell's aliases and functions, a line begun above the one it
-clears, or whether what it typed ran, and no text says that it ran.
+clears, that the shell waits for an answer (`read`) and not a command, or whether what it typed ran, and no text says that it ran.
 
 **A Task of a folder on a host is this Mac's data, and its agent is not gated** (spec 057). The title, the
 criteria and the instruction are stored here, and the instruction goes to that host when you press Launch. The Task is

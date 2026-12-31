@@ -141,6 +141,12 @@ impl Window {
     }
 }
 
+fn in_front(host: &Host, program: &str) {
+    wait_for(program, || {
+        host.tmux(&["list-panes", "-a", "-F", "#{pane_current_command}"]) == program
+    });
+}
+
 fn rules(host: &Host, folder: &str, text: &str) {
     let dir = host.root.join(folder).join(".tervin");
     std::fs::create_dir_all(&dir).unwrap();
@@ -176,7 +182,13 @@ fn a_tools_line_is_put_to_the_person_each_time_and_typed_in_the_folder_it_named(
         assert_eq!(request.available_scopes, [ApprovalScope::Once]);
         assert!(request.once_only);
         let said = request.risk.reasons.concat();
-        for part in [ALIAS, folder.as_str(), "were not read", "will not see"] {
+        for part in [
+            ALIAS,
+            &window.pane,
+            folder.as_str(),
+            "were not read",
+            "will not see",
+        ] {
             assert!(said.contains(part), "{part}: {said}");
         }
         assert!(
@@ -197,6 +209,12 @@ fn a_tools_line_is_put_to_the_person_each_time_and_typed_in_the_folder_it_named(
                 == n
         });
     }
+    // The folder is text read there: shown on the approval and kept nowhere.
+    assert!(
+        !window.audited().contains("srv/web"),
+        "{}",
+        window.audited()
+    );
     assert!(
         !window.text().contains("half: command"),
         "{}",
@@ -225,12 +243,17 @@ fn the_rules_there_refuse_and_ask_and_never_allow_and_none_of_their_text_is_kept
     let _lock = one_at_a_time();
     let host = host_or_return!(Tmux::Real);
     let window = Window::open(&host);
-    // Nothing is sent for a line before the person agreed to what is read there.
+    // Nothing is sent for a line before the person agreed to what is read there, not even the
+    // question to tmux that would say what is in front.
     let reached = host.reached().len();
+    window.keys("cat\r");
+    in_front(&host, "cat");
     let refused = window.submit("ls");
     let why = refused["error"].as_str().unwrap();
     assert!(why.contains("Read files on"), "{why}");
     assert_eq!(host.reached().len(), reached);
+    window.keys("\u{3}");
+    in_front(&host, "bash");
 
     let sheet = read::sheet(&window.state.store, &window.session, &host.ssh()).unwrap();
     read::agree(&window.state.store, sheet, &host.ssh()).unwrap();
@@ -281,6 +304,13 @@ fn the_rules_there_refuse_and_ask_and_never_allow_and_none_of_their_text_is_kept
         "{refused}"
     );
     assert!(!refused.to_string().contains("private"), "{refused}");
+    // Whole and not up to its first NUL, where it would read as a file with no rules.
+    rules(&host, "srv", "rules: []\0root\0/srv");
+    let refused = window.submit("ls");
+    assert!(
+        refused["error"].as_str().unwrap().contains("cannot read"),
+        "{refused}"
+    );
     let link = host.root.join("srv/.tervin/policy.yaml");
     std::fs::remove_file(&link).unwrap();
     std::os::unix::fs::symlink("/nowhere/at/all", &link).unwrap();
@@ -349,18 +379,72 @@ fn an_approved_line_is_not_typed_where_anything_changed_while_it_waited() {
     // A program in front, which would be handed the line.
     let request = window.asked("echo ran-$((40+2))");
     window.keys("cat\r");
-    wait_for("cat", || {
-        host.tmux(&["list-panes", "-a", "-F", "#{pane_current_command}"]) == "cat"
-    });
+    in_front(&host, "cat");
     not_typed(&request, "a program");
     window.keys("\u{3}");
+    in_front(&host, "bash");
 
-    // A denial, and external control switched off.
+    // Something typed, with the cursor back where it was.
+    let request = window.asked("echo ran-$((40+2))");
+    window.keys("x\u{1b}[D");
+    wait_for("the x", || screen().ends_with("at> x"));
+    not_typed(&request, "a character before the cursor");
+    window.keys("\u{5}\u{15}");
+
+    // A denial.
     let request = window.asked("echo ran-$((40+2))");
     let deny = ApprovalOutcome::Deny { reason: None };
     commands::resolve_request(&window.state, request.id.as_str(), deny, "user");
     assert_eq!(window.ended(&request)["state"], "denied");
+
+    // External control switched off while the approved line waits its turn to be written.
+    let request = window.asked("echo ran-$((40+2))");
+    let reached = host.reached().len();
+    let order = window.state.pane_order();
+    window.approve(&request);
+    wait_for("the second look", || host.reached().len() > reached);
+    std::thread::sleep(Duration::from_secs(1));
+    let deps = ctl::CtlDeps::for_state(&window.state, Arc::new(|_| {}), Arc::new(|_, _| {}));
+    assert!(!ctl::apply(&window.state, deps, false).unwrap().listening);
+    drop(order);
+    let written = window.state.tmux_cc.written(&window.pane);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(window.state.tmux_cc.written(&window.pane), written);
     assert!(!window.text().contains("ran-42"), "{}", window.text());
+}
+
+/// Between the last question and the typing, tmux itself holds the line to the folder.
+#[test]
+fn tmux_types_nothing_where_the_folder_changed_and_the_cursor_did_not() {
+    let _lock = one_at_a_time();
+    let host = host_or_return!(Tmux::Real);
+    let window = Window::agreed(&host);
+    let cc = &window.state.tmux_cc;
+    let front = || {
+        let mut front = cc.front(&window.pane).unwrap().unwrap();
+        cc.stands_in(&window.pane, &mut front).unwrap();
+        front
+    };
+    let typed = |front: &_| {
+        let told = cc.write_if(&window.pane, front, b"echo ran-$((40+2))\r");
+        told.unwrap()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+    };
+    window.keys("clear\r");
+    wait_for("a clear screen", || {
+        host.tmux(&["capture-pane", "-p"]) == "at>"
+    });
+    let before = front();
+    host.tmux(&["send-keys", "cd /; clear", "Enter"]);
+    wait_for("the folder", || {
+        host.tmux(&["list-panes", "-a", "-F", "#{pane_current_path}"]) == "/"
+            && host.tmux(&["capture-pane", "-p"]) == "at>"
+    });
+    assert!(!typed(&before));
+    assert!(typed(&front()));
+    window.shows("ran-42");
 }
 
 #[test]

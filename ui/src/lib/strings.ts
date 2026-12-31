@@ -1552,6 +1552,11 @@ export const STRINGS = {
   "approval.observed": "Tervin could not have stopped this, and answering does not undo it.",
   "approval.action.label": "the line that will run",
   "approval.action.claim": "as it will run: a variable shows as itself, never its value",
+  // A line for a shell on another machine (spec 057): typed there, and not seen to run.
+  "approval.typedOn.label": "the line to type on {host}",
+  "approval.typedOn.claim": "as it will be typed: a variable shows as itself, never its value",
+  "approval.typedOn.onceOnly":
+    "A line for {host} is typed only on your answer here: once, exactly as shown, or not at all. Nothing standing is made from it.",
   "approval.action.writtenOut": "Written out, every invisible character named:",
   // A command a tool outside sent over the control socket (#555). Its name is its own claim.
   "approval.external.who": "external tool",
@@ -7168,6 +7173,7 @@ export const STRINGS = {
   "workflows.waitingItsTurn": "waiting its turn",
   "workflows.everyStepThatRanLeft":
     "Every step that ran left a Block in this pane, with its output and exit code.",
+  "workflows.noBlockFromHost": "Nothing on {host} tells Tervin what a line did, so there is no Block and no exit code.",
   "workflows.cancellingStopsTheNextStep":
     "Cancelling stops the next step being submitted. A step already running in the pane is not killed.",
   "workflows.backToWorkflows": "Back to workflows",
@@ -8138,6 +8144,7 @@ export const STRINGS = {
   "steprunner.maybeTypedOnHost":
     "{name}: handed to tmux on {host}, which did not say whether it typed it. Look at the pane before you run it again.",
   "steprunner.typed": "typed, not seen to run",
+  "steprunner.maybeTyped": "sent, not known to be typed",
   "steprunner.oneStepOnHost":
     "The shell on {host} takes one line at a time from Tervin, because nothing there tells Tervin when a step ends. Run these steps in the shell yourself.",
   "steprunner.wasNotStarted": "{name} was not started. {reason}",

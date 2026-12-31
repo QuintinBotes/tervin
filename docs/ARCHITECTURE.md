@@ -3411,10 +3411,13 @@ programs off, hence `--submodule=short`. A path from there is relative to that f
 submit (`tervin-app/src/ctl/kept.rs`) and for one step the person ran. `place` finds out where the shell is: tmux
 says what is in front, the shell's process and its folder, and the seventh script says whether that process has the terminal
 and what the `.tervin/policy.yaml` files from that folder upwards hold. `send` calls `place` again after the yes and types
-only where the two are equal, through the write tmux itself makes conditional on the cursor. A second look is
+only where the two are equal, through the write tmux itself makes conditional on the cursor, the shell's process and its
+folder. A cursor can be put back, so `TmuxCc::written` counts what this window wrote to the pane, and a client that
+attached and left shows in the time tmux keeps of it. A second look is
 cheaper than keeping the first one true, and it is why an approval costs a second connection.
 FR-010 is in the engine and not here: `ActionContext::elsewhere` is a machine that is not `local`, the empty
-name of an unknown one included, and it takes away every way to a yes but a person's, once. So a caller that
+name of an unknown one included, and it takes away every way to a yes but a person's, once. A control verb is left out unless it is a Return: it acts on this window, and
+`read-screen` has no way to put a question to the person. So a caller that
 forgets to ask is still asked about. `ActionContext::there` carries the deny and ask rules read there; they are met again at the approval, and are told
 as "Rule 2 of the `.tervin/policy.yaml` in that folder", because an audit row and a tool's answer are both places
 where that machine's text may not go. One step and not a sequence: the next step would wait on a Block, and no

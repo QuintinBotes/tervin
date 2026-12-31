@@ -678,7 +678,7 @@ export function describeStepRun(run: StepRun): string {
  */
 export function stepStateWord(run: StepRun, index: number): string {
   const record = run.done.find((d) => d.index === index);
-  if (run.outcome?.kind === "typed") return t("steprunner.typed");
+  if (run.outcome?.kind === "typed") return t(run.outcome.heard ? "steprunner.typed" : "steprunner.maybeTyped");
   if (record) {
     const status = api.blockStatusWord(record.status);
     return record.exitCode === null ? status : t("steprunner.exit", { status, exitCode: record.exitCode });

@@ -35,6 +35,7 @@
 //! `covers_everything_that_runs`, which asks that same match and then asks it again of
 //! every segment.
 
+use crate::classify::ControlEffect;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -560,6 +561,14 @@ pub struct ActionContext {
     /// read: nothing in that folder may allow. Not stored, as nothing read there is.
     #[serde(skip)]
     pub there: Vec<PolicyRule>,
+}
+
+/// What a verb over the control socket does, where `subject` is one.
+fn control_effect(subject: Option<&crate::classify::Subject<'_>>) -> Option<ControlEffect> {
+    match subject {
+        Some(crate::classify::Subject::Control { effect, .. }) => Some(*effect),
+        _ => None,
+    }
 }
 
 /// What an action is held to after the rules, which can only make the answer stricter (#100).
@@ -1303,7 +1312,7 @@ impl RulesEngine {
         self.decide(
             action,
             kind,
-            false,
+            None,
             ctx,
             answering,
             rate,
@@ -1327,7 +1336,7 @@ impl RulesEngine {
         self.decide(
             action,
             ActionKind::Command,
-            false,
+            None,
             ctx,
             answering,
             rate,
@@ -1347,7 +1356,7 @@ impl RulesEngine {
         subject: &crate::classify::Subject<'_>,
         ctx: &ActionContext,
     ) -> Preview {
-        let control = matches!(subject, crate::classify::Subject::Control { .. });
+        let control = control_effect(Some(subject));
         self.decide(
             action,
             kind,
@@ -1383,7 +1392,7 @@ impl RulesEngine {
             Some(subject) => crate::classify::classify_subject(subject, &ctx.ground),
             None => crate::classify::classify_without(action, &ctx.cwd, off),
         };
-        let control = matches!(subject, Some(crate::classify::Subject::Control { .. }));
+        let control = control_effect(subject);
         self.decide(
             action,
             kind,
@@ -1406,12 +1415,17 @@ impl RulesEngine {
         &self,
         action: &str,
         kind: ActionKind,
-        control: bool,
+        control: Option<ControlEffect>,
         ctx: &ActionContext,
         answering: tervin_core::Answering,
         rate: impl Fn(&[&'static str]) -> tervin_core::RiskAssessment,
         before_held: Option<impl FnOnce(&mut ApprovalRequest)>,
     ) -> Preview {
+        // A verb over the control socket acts on this window, whatever machine its pane is on. The
+        // one that releases a line there is a Return (spec 057 FR-010).
+        let elsewhere =
+            ctx.elsewhere() && control.is_none_or(|effect| effect == ControlEffect::Runs);
+        let control = control.is_some();
         // Outside `classify`, which also rates the lines a person types and knows no project.
         // Looked for once and only when a rating is needed, since it reads the disk.
         let leaves = std::cell::OnceCell::new();
@@ -1468,7 +1482,6 @@ impl RulesEngine {
         let at_limit = ctx.terms.limit.as_ref();
         let record = is_breaker_record(ctx);
         // No rule names a machine, so none that allows was written for that one (spec 057 FR-010).
-        let elsewhere = ctx.elsewhere();
         let human_once = human_once || changes || at_limit.is_some() || record || elsewhere;
 
         // 2. A rule that always asks overrides both grants and classification.
@@ -1609,8 +1622,9 @@ impl RulesEngine {
         if place.is_some() {
             available_scopes.push(ApprovalScope::Workspace);
         }
-        // A grant for a file that could not be told would answer nothing.
-        if human_once || file == Some(None) {
+        // A grant for a file that could not be told would answer nothing,
+        // nor one for a host that could not be named.
+        if human_once || file == Some(None) || ctx.host.is_empty() {
             available_scopes.truncate(1);
         }
 
@@ -1939,6 +1953,10 @@ impl RulesEngine {
     /// grant with this text, actor, file and scope exists, so an evaluation with nothing to
     /// inherit costs no filesystem call.
     fn grant_candidates(&self, action: &str, ctx: &ActionContext, named: &File) -> Vec<Grant> {
+        // Nowhere Tervin can name, so no approval given somewhere covers it (#932).
+        if ctx.host.is_empty() {
+            return Vec::new();
+        }
         self.grants
             .read()
             .iter()
@@ -2912,12 +2930,13 @@ mod tests {
             thread_id: ThreadId::from_external("t1"),
         };
         // Both held before either is answered, or the first grant would answer the second.
-        [ApprovalScope::Workspace, task]
-            .map(|scope| {
-                let request = require(e.evaluate("rm -rf build", ActionKind::Command, &here));
-                (request.id, scope)
-            })
-            .map(|(id, scope)| e.resolve(&id, ApprovalOutcome::Approve { scope }));
+        let held = [ApprovalScope::Workspace, task].map(|scope| {
+            let request = require(e.evaluate("rm -rf build", ActionKind::Command, &here));
+            (request.id, scope)
+        });
+        for (id, scope) in held {
+            e.resolve(&id, ApprovalOutcome::Approve { scope });
+        }
         e.add_rule(PolicyRule::new(
             "make",
             Pattern::Program {
@@ -2948,6 +2967,44 @@ mod tests {
         }
         let said = require(e.evaluate("ls", ActionKind::Command, &there)).reason;
         assert!(said.contains("on build-1"), "{said}");
+    }
+
+    /// A tool reading the attached screen of a pane whose shell went to another machine reads this
+    /// window; a Return there releases a line.
+    #[test]
+    fn a_verb_on_this_window_is_decided_as_before_for_a_pane_on_another_machine() {
+        let e = engine();
+        let there = ActionContext {
+            host: "build-1".into(),
+            ..ActionContext::external("a-tool", "/srv/app")
+        };
+        let answer = |action: &str, effect| {
+            let subject = crate::classify::Subject::Control {
+                kind: action,
+                effect,
+            };
+            let answering = tervin_core::Answering::Policy;
+            let kind = ActionKind::ToolCall;
+            e.evaluate_waiting(action, kind, Some(&subject), &there, answering, |_| {})
+        };
+        for (action, effect) in [
+            ("read-screen", ControlEffect::Reads),
+            ("message-agent", ControlEffect::Shows),
+            ("send-key ctrl-c", ControlEffect::Stops),
+        ] {
+            assert!(
+                matches!(answer(action, effect), Decision::Allow { .. }),
+                "{action}"
+            );
+        }
+        e.add_rule(PolicyRule::new(
+            "enter",
+            Pattern::Exact {
+                command: "send-key enter".into(),
+            },
+            Effect::Allow,
+        ));
+        assert!(require(answer("send-key enter", ControlEffect::Runs)).once_only);
     }
 
     #[test]

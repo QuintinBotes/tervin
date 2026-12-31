@@ -16,9 +16,9 @@ use block_engine::Store;
 use jiff::SignedDuration;
 use rules_engine::policy::Effect;
 use rules_engine::{ActionContext, ActionKind, ApprovalOutcome, Decision, Ground, PolicyRule};
-use tervin_core::RequestId;
+use tervin_core::{RequestId, Timestamp};
 
-use super::read::{rules_there, RulesThere};
+use super::read::{may_read, rules_there, RulesThere};
 use super::shell::{kept, Busy};
 use super::*;
 use crate::state::{AppState, HeldAnswer};
@@ -46,6 +46,8 @@ pub struct Place {
     /// The process of the shell itself, which has its terminal.
     shell: u32,
     front: Front,
+    /// [`TmuxCc::written`], from before anything else was asked.
+    written: Option<u64>,
     /// The repository there the folder is in.
     root: Option<String>,
     rules: Vec<PolicyRule>,
@@ -98,7 +100,10 @@ pub fn place(store: &Store, cc: &TmuxCc, pane: &str, ssh: &Ssh) -> Result<Place>
             format!("Tervin is still finding out where another line for {alias} would run."),
         )
     })?;
-    let front = cc
+    // Before tmux there is asked anything for this line.
+    may_read(store, &session, ssh).map_err(|e| not_agreed(&alias, e))?;
+    let written = cc.written(pane);
+    let mut front = cc
         .front(pane)
         .unwrap_or(Err(NotAlone::Unknown))
         .map_err(|why| {
@@ -119,31 +124,18 @@ pub fn place(store: &Store, cc: &TmuxCc, pane: &str, ssh: &Ssh) -> Result<Place>
             ),
         ));
     }
-    let (shell, folder) = cc.stands_in(pane).ok_or_else(|| {
+    let (shell, folder) = cc.stands_in(pane, &mut front).ok_or_else(|| {
         CommandError::new(
             "host_line",
             format!(
-                "tmux on {alias} did not say which folder that shell is in, so Tervin cannot name \
-                 where the line would run."
+                "Tervin cannot name the folder that shell on {alias} is in: tmux there did not \
+                 say, or its name holds a line break or one of # , {{ }} '."
             ),
         )
     })?;
     let limit = ssh.wait.unwrap_or(PLACED_WITHIN);
-    let found = rules_there(store, &session, &folder, shell, ssh, limit).map_err(|e| {
-        match e.code == "read_not_agreed" {
-            // Said to a tool too, so it names who can do it.
-            true => CommandError::new(
-                "read_not_agreed",
-                format!(
-                    "Before a line is typed at a host, Tervin reads the rules of that folder there, \
-                     and nobody has agreed to that for {alias} since Tervin started. The person \
-                     does it once, with \"Read files on {alias}\" in the Files column beside that \
-                     shell."
-                ),
-            ),
-            false => e,
-        }
-    })?;
+    let found = rules_there(store, &session, &folder, shell, ssh, limit)
+        .map_err(|e| not_agreed(&alias, e))?;
     let rules = rules_of(&alias, &folder, &found)?;
     Ok(Place {
         alias,
@@ -151,9 +143,25 @@ pub fn place(store: &Store, cc: &TmuxCc, pane: &str, ssh: &Ssh) -> Result<Place>
         session,
         shell,
         front,
+        written,
         root: found.root,
         rules,
     })
+}
+
+/// A tool is told `e` too, so where the yes is missing it names who can give it, and how.
+fn not_agreed(alias: &str, e: CommandError) -> CommandError {
+    if e.code != "read_not_agreed" {
+        return e;
+    }
+    CommandError::new(
+        "read_not_agreed",
+        format!(
+            "Before a line is typed at a host, Tervin reads the rules of that folder there, and \
+             nobody has agreed to that for {alias} since Tervin started. The person does it once, \
+             with \"Read files on {alias}\" in the Files column beside that shell."
+        ),
+    )
 }
 
 /// The deny and ask rules of the files found there, in Tervin's own words: neither the audit nor a
@@ -205,7 +213,8 @@ impl Place {
     pub fn context(&self, ctx: ActionContext) -> ActionContext {
         ActionContext {
             cwd: self.folder.clone(),
-            host: self.alias.clone(),
+            // An alias may be `local`, which is this Mac's name to the rules.
+            host: block_engine::remote_name(&self.alias),
             ground: Ground {
                 cwd: self.folder.clone(),
                 project_root: self.root.clone(),
@@ -216,15 +225,18 @@ impl Place {
         }
     }
 
-    /// What the approval says will happen, and what Tervin does not know about it.
-    pub fn where_it_runs(&self) -> String {
+    /// What the approval says will happen, and what Tervin does not know about it. Shown and not
+    /// kept: the folder is text read there.
+    pub fn where_it_runs(&self, pane: &str) -> String {
         let alias = &self.alias;
         format!(
-            "On approval Tervin types it at the shell on {alias}, in {} there, after clearing its \
-             line with Ctrl-E and Ctrl-U, and presses Return. This Mac's aliases are not put in, \
-             and the aliases and functions of that shell were not read. A rule there that allows \
-             something is not used. Tervin cannot see a line begun above the one it clears, so \
-             look at the pane first. It will not see whether this ran or what came of it.",
+            "{}on approval Tervin types it into pane {pane}, at the shell on {alias}, in {} there, \
+             after clearing its line with Ctrl-E and Ctrl-U, and presses Return. This Mac's aliases \
+             are not put in, and the aliases and functions of that shell were not read. A rule there \
+             that allows something is not used. Tervin cannot see a line begun above the one it \
+             clears, nor that the shell waits for an answer and not a command, so look at the pane \
+             first. It will not see whether this ran or what came of it.",
+            crate::ctl::SHOWN_NOT_KEPT,
             self.folder
         )
     }
@@ -249,22 +261,29 @@ pub fn send(
             then.alias
         ));
     }
-    if let Some(why) = off() {
-        return Err(why);
-    }
+    let just_then = || {
+        format!(
+            "Somebody typed at that shell on {} just then, or it moved.",
+            then.alias
+        )
+    };
     let bytes = [b"\x05\x15", line.as_bytes(), b"\r"].concat();
     let told = {
         let order = state.pane_order();
+        // Under the lock every write to a pane takes, so neither is older than the line.
+        if let Some(why) = off() {
+            return Err(why);
+        }
+        if state.tmux_cc.written(pane) != then.written {
+            return Err(just_then());
+        }
         let pane = tervin_core::PaneId::from_external(pane);
         (state.tmux_write_if(&order, &pane, &now.front, &bytes))
             .map_err(|e| format!("The pane could not be written: {e}."))?
     };
     match told.recv_timeout(TOLD_WITHIN) {
         Ok(true) => Ok(Sent::Typed),
-        Ok(false) => Err(format!(
-            "Somebody typed at that shell on {} just then.",
-            then.alias
-        )),
+        Ok(false) => Err(just_then()),
         Err(_) => Ok(Sent::Unknown),
     }
 }
@@ -311,6 +330,8 @@ pub async fn release(
     };
     let lifetime = crate::ctl::ask::LIFETIME;
     let until = tokio::time::Instant::now() + lifetime;
+    let expires_at =
+        tervin_core::now() + SignedDuration::try_from(lifetime).unwrap_or(SignedDuration::MAX);
     let mut waiting = None;
     let decision = state.rules.evaluate_waiting(
         &line,
@@ -319,11 +340,8 @@ pub async fn release(
         &ctx,
         tervin_core::Answering::HumanOnce,
         |request| {
-            request.holds_until = Some(
-                tervin_core::now()
-                    + SignedDuration::try_from(lifetime).unwrap_or(SignedDuration::MAX),
-            );
-            request.risk.reasons.push(there.where_it_runs());
+            request.holds_until = Some(expires_at);
+            request.risk.reasons.push(there.where_it_runs(&pane));
             let recorded = record("held", &format!("Held for a person: {}", request.reason));
             let answer = state.holds.hold(request.id.clone(), Some(until));
             waiting = Some((request.id.clone(), answer, recorded));
@@ -354,17 +372,14 @@ pub async fn release(
         Err(_) if state.holds.stop_waiting(&id) => None,
         Err(_) => answer.try_recv().ok(),
     };
-    match answer {
-        Some(HeldAnswer::Approved) => {}
-        Some(HeldAnswer::Denied { reason } | HeldAnswer::Refused { reason, .. }) => {
-            return Ok(Released::Denied { reason })
-        }
-        Some(HeldAnswer::AskAgain) | None => {
+    let approved = matches!(answer, Some(HeldAnswer::Approved));
+    if let Some(end) = ended(answer, expires_at) {
+        if approved {
+            crate::ctl::ask::decided(&state.store, &line, "denied", EXPIRED);
+        } else if matches!(end, Released::NotTyped { .. }) {
             take_back(&state, &id, EXPIRED);
-            return Ok(Released::NotTyped {
-                reason: EXPIRED.to_string(),
-            });
         }
+        return Ok(end);
     }
     let host = there.alias.clone();
     let sent = {
@@ -381,6 +396,20 @@ pub async fn release(
             Released::NotTyped { reason: why }
         }
     })
+}
+
+/// How it ends without typing, or `None` for an approval that came in time. Read on the wall clock:
+/// the waiter's own stops while the Mac sleeps.
+fn ended(answer: Option<HeldAnswer>, expires_at: Timestamp) -> Option<Released> {
+    match answer {
+        Some(HeldAnswer::Approved) if tervin_core::now() <= expires_at => None,
+        Some(HeldAnswer::Denied { reason } | HeldAnswer::Refused { reason, .. }) => {
+            Some(Released::Denied { reason })
+        }
+        Some(HeldAnswer::Approved | HeldAnswer::AskAgain) | None => Some(Released::NotTyped {
+            reason: EXPIRED.to_string(),
+        }),
+    }
 }
 
 fn take_back(state: &Arc<AppState>, id: &RequestId, why: &str) {
@@ -431,5 +460,36 @@ mod tests {
         }
         assert!(refusal(&"x".repeat(LONGEST + 1)).is_some());
         assert_eq!(refusal("printf '%s' é"), None);
+    }
+
+    #[test]
+    fn an_approval_from_after_the_deadline_types_nothing() {
+        let now = tervin_core::now();
+        let minute = SignedDuration::from_mins(1);
+        assert_eq!(ended(Some(HeldAnswer::Approved), now + minute), None);
+        assert!(matches!(
+            ended(Some(HeldAnswer::Approved), now - minute),
+            Some(Released::NotTyped { .. })
+        ));
+    }
+
+    #[test]
+    fn a_host_whose_alias_is_this_macs_name_to_the_rules_is_still_another_machine() {
+        assert!(place_on("local").elsewhere());
+        assert_eq!(place_on("build").host, "build");
+    }
+
+    fn place_on(alias: &str) -> ActionContext {
+        let place = Place {
+            alias: alias.into(),
+            folder: "/srv/app".into(),
+            session: String::new(),
+            shell: 1,
+            front: Front::default(),
+            written: None,
+            root: None,
+            rules: Vec::new(),
+        };
+        place.context(ActionContext::user("/srv/app"))
     }
 }

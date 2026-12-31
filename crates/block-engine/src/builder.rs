@@ -511,7 +511,7 @@ pub type ExpandAliases = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 /// A remote machine named the way this one is recorded would be read as this one; its fully
 /// qualified spelling is the same name and cannot be (#659).
-fn remote_name(host: &str) -> String {
+pub fn remote_name(host: &str) -> String {
     if host == LOCAL_HOST {
         format!("{host}.")
     } else {

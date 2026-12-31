@@ -19,7 +19,7 @@ marked superseded. Each entry below says what a person who used one of them does
 - Tervin names the machine and the folder there and asks you every time. No rule and no earlier yes answers for you.
 - A `.tervin/policy.yaml` in that folder, or above it, can refuse a line or ask about it. What it allows is not used.
 - Agree to "Read files on" that host first, once each time Tervin starts, because those rules are read there.
-- If the folder, the rules or the line at the prompt changed before your yes, nothing is typed.
+- If the folder or the rules changed, or anything was typed there, before your yes, nothing is typed.
 - Tervin says that the line was typed, never that it ran: it sees neither the command nor its result there.
 - Not yet: two or more steps, triggers, and changing a file or staging there. What you or an agent types in that shell is
   not judged. No host other than this Mac over loopback has been tried.

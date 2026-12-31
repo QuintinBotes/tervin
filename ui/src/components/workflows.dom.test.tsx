@@ -408,6 +408,10 @@ describe("running a committed workflow", () => {
     await waitFor(() =>
       expect(getByTestId("workflow-run-status").textContent).toContain("does not see whether it ran"),
     );
+    // Not "not submitted", which would have it pressed again, and no Block is promised.
+    expect(getByTestId("workflow-run-step").textContent).toContain("typed, not seen to run");
+    expect(document.body.textContent).toContain("there is no Block and no exit code");
+    expect(document.body.textContent).not.toContain("not submitted");
     expect(line).toHaveBeenCalledWith(PANE, "date", expect.any(Function));
     expect(written).toEqual([]);
   });

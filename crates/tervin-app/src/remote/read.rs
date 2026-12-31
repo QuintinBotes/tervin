@@ -280,7 +280,7 @@ while :; do
     rules=$here/policy.yaml
     if [ -e "$rules" ] || [ -L "$rules" ]; then
       { [ -f "$rules" ] && [ -r "$rules" ]; } || end 'not readable'
-      printf 'rules\0%s\0' "$dir"
+      printf 'rules\0%s\0%s\0' "$dir" "$(wc -c < "$rules" | tr -d ' ')"
       cat "$rules" || end failed
       printf '\0'
     fi
@@ -313,8 +313,7 @@ pub fn sheet(store: &Store, session: &str, ssh: &Ssh) -> Result<ReadSheet> {
         format!(
             "Runs only these seven scripts on {alias}: six of them once for each press. The seventh \
              runs for a line that you or a tool ask Tervin to type in this shell, before you are \
-             asked about it and again once you approve. They read and write nothing, and nothing is \
-             installed."
+             asked about it and again once you approve. They only read, and nothing is installed."
         ),
         "Above each script Tervin writes up to five lines: mark, a random word; folder, as above, \
          or for the seventh the one that shell is in; path, from and words, which are what you \
@@ -487,6 +486,13 @@ pub(super) struct RulesThere {
 /// More than any rules file: Tervin reads 64 rules from one.
 const MOST_RULES: usize = 256 * 1024;
 
+/// Whether the person agreed to the sheet for `session` since Tervin started, as `rules_there`
+/// asks: for whoever has to know before it asks that host anything.
+pub(super) fn may_read(store: &Store, session: &str, ssh: &Ssh) -> Result<()> {
+    let agreement = AGREED.lock().get(session).map(|(name, _)| name.clone());
+    still_agreed(store, session, &agreement.unwrap_or_default(), ssh).map(drop)
+}
+
 /// Read the rules files for `folder` there, if process `shell` has its terminal. The person agreed
 /// to the sheet since Tervin started, or this refuses. No word of the host's is in a refusal, which
 /// a tool can be handed.
@@ -535,23 +541,35 @@ pub(super) fn rules_there(
         root: None,
         files: Vec::new(),
     };
-    let mut fields = body.split(|b| *b == 0).map(std::str::from_utf8);
-    let mut next = || fields.next().map(|field| field.map_err(|_| malformed()));
-    loop {
-        match next().transpose()? {
-            Some("root") => {
-                let dir = next().ok_or_else(malformed)??.to_string();
+    let mut rest: &[u8] = &body;
+    while !rest.is_empty() {
+        let kind = field(&mut rest, None).ok_or_else(malformed)?;
+        let dir = field(&mut rest, None).ok_or_else(malformed)?;
+        match kind.as_str() {
+            "root" => {
                 found.root.get_or_insert(dir);
             }
-            Some("rules") => {
-                let dir = next().ok_or_else(malformed)??.to_string();
-                let text = next().ok_or_else(malformed)??.to_string();
-                found.files.push((dir, text));
+            // By its length: a NUL inside the file is the file's, and not the end of it.
+            "rules" => {
+                let long = field(&mut rest, None).and_then(|n| n.parse().ok());
+                let text = field(&mut rest, Some(long.ok_or_else(malformed)?));
+                found.files.push((dir, text.ok_or_else(malformed)?));
             }
-            Some("") if next().is_none() => return Ok(found),
             _ => return Err(malformed()),
         }
     }
+    Ok(found)
+}
+
+/// The text up to the next NUL, or `long` bytes and the NUL after them.
+fn field(rest: &mut &[u8], long: Option<usize>) -> Option<String> {
+    let end = long.or_else(|| rest.iter().position(|b| *b == 0))?;
+    if rest.get(end) != Some(&0) {
+        return None;
+    }
+    let text = std::str::from_utf8(&rest[..end]).ok()?.to_string();
+    *rest = &rest[end + 1..];
+    Some(text)
 }
 
 /// What a host said to one script.

@@ -52,7 +52,8 @@ pub mod workflow;
 pub mod workspace_dir;
 
 pub use builder::{
-    sweep_spills, BlockBuilder, BlockEvent, ExpandAliases, MissingMark, PaneIntegration,
+    remote_name, sweep_spills, BlockBuilder, BlockEvent, ExpandAliases, MissingMark,
+    PaneIntegration,
 };
 pub use model::{
     Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedDiagnostic,

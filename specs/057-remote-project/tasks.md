@@ -59,7 +59,7 @@ Left out of slice 3, or not tried:
 - [x] T034 `remote/line.rs`: a tool's submit and one step the person ran, found out twice, typed once.
 - [x] T035 `tests/host_line.rs` over the loopback `sshd` and a real tmux (FR-009, FR-010).
 - [x] T036 SECURITY.md, ARCHITECTURE.md, CHANGELOG, AGENT-GUIDE, `nothing_leaves_this_machine.rs`.
-- [ ] T037 One review of the built diff, and what it found in this change settled.
+- [x] T037 One review of the built diff, and what it found in this change settled ([record](../host-lines-931/review-round1.md)).
 
 Left out of slice 4, or not tried:
 

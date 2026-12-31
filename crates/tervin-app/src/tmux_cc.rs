@@ -26,7 +26,7 @@ mod follow;
 mod unlogged;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError, RwLock};
 
 use serde::Serialize;
@@ -118,6 +118,8 @@ struct PaneBinding {
 struct Route {
     connection: String,
     tmux_pane: String,
+    /// How often anything was written to it from here.
+    written: AtomicU64,
 }
 
 /// What an opened pane is painted with besides its screen: tmux's whole history, a line
@@ -565,6 +567,7 @@ impl TmuxCc {
                     Route {
                         connection: connection_id.clone(),
                         tmux_pane: p.id.clone(),
+                        written: AtomicU64::new(0),
                     },
                 );
                 map.insert(
@@ -712,6 +715,7 @@ impl TmuxCc {
     /// caller's next stop is the PTY registry.
     pub fn write(&self, pane_id: &str, data: &[u8]) -> Option<Result<(), ControlError>> {
         let (conn, tmux_pane) = self.reach(pane_id)?;
+        self.count(pane_id);
         Some(unlogged::write(&conn, &tmux_pane, data))
     }
 
@@ -834,7 +838,22 @@ impl TmuxCc {
         data: &[u8],
     ) -> Option<Result<mpsc::Receiver<bool>, ControlError>> {
         let (conn, tmux_pane) = self.reach(pane)?;
+        self.count(pane);
         Some(cards::type_if(&conn.control, &tmux_pane, front, data))
+    }
+
+    fn count(&self, pane: &str) {
+        let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some(route) = routes.get(pane) {
+            route.written.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// How often anything was written to `pane` from this window: two equal answers have nothing
+    /// typed between them here, which a cursor back where it was does not say.
+    pub fn written(&self, pane: &str) -> Option<u64> {
+        let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
+        Some(routes.get(pane)?.written.load(Ordering::SeqCst))
     }
 
     fn reach(&self, pane: &str) -> Option<(Arc<Connection>, String)> {
@@ -884,9 +903,9 @@ impl TmuxCc {
     }
 
     /// The process of `pane`'s own shell and the folder it is in, as tmux reports both.
-    pub fn stands_in(&self, pane: &str) -> Option<(u32, String)> {
+    pub fn stands_in(&self, pane: &str, front: &mut cards::Front) -> Option<(u32, String)> {
         let (conn, tmux_pane) = self.reach(pane)?;
-        cards::stands_in(&conn.control, &tmux_pane)
+        cards::stands_in(&conn.control, &tmux_pane, front)
     }
 
     /// Paint each pane opened on this connection from now on with tmux's history and
