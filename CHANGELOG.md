@@ -25,6 +25,16 @@ marked superseded. Each entry below says what a person who used one of them does
   list and in the Task's next launch prompt. An answer Muse did not accept is not kept (#828).
 - A question whose agent is gone, also after a restart, says why it cannot be answered and offers no option.
 
+### What your other tools say, where you look for it
+
+- An approval for a publish or a commit says when publish-guard is installed and has no config, in publish-guard's own words, marked
+  Partial. When publish-guard says nothing, Tervin draws nothing: silence is not a clean scan (#828).
+- History, Runs draws circuit-breaker's log under a Run when the same debugging session was seen while its command ran
+  and was still open when the log was read.
+  Each entry reads "recorded by circuit-breaker". It needs a circuit-breaker whose sessions have an id (#828).
+- Unknot refuses `accept` and `approve` in the shell of any agent Tervin launched, for as long as the agent leaves
+  Tervin's marker in place. It needs an Unknot built with its pull request 658, which the 0.5.1 release does not have (#828).
+
 ### Warden's answers in Tervin
 
 - **Ask Warden** on a Spec's Traceability adds what the project's Warden store holds for each named test: passing, failed with its first
@@ -33,6 +43,7 @@ marked superseded. Each entry below says what a person who used one of them does
 - In the merge queue, a project that has `scripts/warden.mjs` and `.warden/requirements.yaml` gets a Warden check after its own. BLOCK, a run with
   no tests and a suite that failed stop the Task with the reason; another WARN goes on. It runs the Vitest and Cargo suites and not the end-to-end, agent and snapshot steps, and says so.
 - It needs a built Warden command-line tool with `coverage` and `gate`. Where there is none, Tervin says where it looked, and in the queue the Task stops.
+
 ### ACP 2, for an agent you choose it for
 
 - Settings, Agents has a row for each ACP agent with the protocol version it is asked for and what a session at that version showed. **Request ACP 2**

@@ -122,7 +122,7 @@ fn a_push_carrying_a_protected_term_is_denied_before_any_sheet_and_the_reason_ho
     assert!(publish_guard::scans(line));
     assert_eq!(
         guard.check("Bash", &bash(line), &cwd, BUDGET),
-        None,
+        Ok(None),
         "a clean history"
     );
 
@@ -139,7 +139,7 @@ fn a_push_carrying_a_protected_term_is_denied_before_any_sheet_and_the_reason_ho
     );
     let refused = guard
         .check("Bash", &bash(line), &cwd, BUDGET)
-        .expect("the push is refused");
+        .expect_err("the push is refused");
     let reason = refused.reason;
     assert!(
         !reason.to_lowercase().contains(&TERM.to_lowercase()),
@@ -171,7 +171,7 @@ fn a_pr_body_file_holding_the_term_is_denied() {
     assert!(publish_guard::scans(line));
     let reason = guard
         .check("Bash", &bash(line), &cwd, BUDGET)
-        .expect("refused")
+        .expect_err("refused")
         .reason;
     assert!(!reason.contains(TERM), "{reason}");
 }
@@ -189,7 +189,7 @@ fn a_commit_carrying_the_term_is_denied() {
     assert!(publish_guard::scans(line));
     let reason = guard
         .check("Bash", &bash(line), &cwd, BUDGET)
-        .expect("refused")
+        .expect_err("refused")
         .reason;
     assert!(!reason.contains(TERM), "{reason}");
 }
@@ -223,11 +223,30 @@ fn with_no_config_the_decision_is_unchanged_and_the_sheet_says_nothing_is_protec
         ],
     );
     let missing = dir.path().join("no-config.json").display().to_string();
-    guard.env[0].1 = missing;
-    assert_eq!(
-        guard.check("Bash", &bash("git push origin main"), &cwd, BUDGET),
-        None
-    );
+    guard.env[0].1 = missing.clone();
+    // T013: the plugin's own sentence is what the approval draws.
+    let said = guard
+        .check("Bash", &bash("git push origin main"), &cwd, BUDGET)
+        .expect("nothing is refused")
+        .expect("the plugin says that it has no config");
+    assert!(said.contains("has no config at"), "{said}");
+    assert!(said.contains(&missing), "{said}");
+    assert!(!said.contains(TERM), "{said}");
+}
+
+#[test]
+fn an_owner_the_plugin_does_not_protect_is_as_silent_as_a_clean_scan() {
+    let Some((guard, dir)) = protected() else {
+        return;
+    };
+    let cwd = repo(&dir);
+    let push = bash("git push origin main");
+    let clean = guard.check("Bash", &push, &cwd, BUDGET);
+    let elsewhere = "https://github.com/somebody-else/x.git";
+    git_in(&guard, &dir, &["remote", "set-url", "origin", elsewhere]);
+    let unprotected = guard.check("Bash", &push, &cwd, BUDGET);
+    // So Tervin may say neither "checked and clean" nor "not protected".
+    assert_eq!((clean, unprotected), (Ok(None), Ok(None)));
 }
 
 #[test]
@@ -249,7 +268,7 @@ fn a_scan_past_its_budget_denies_with_the_terminal_sentence() {
     };
     let slow = stand_in("slow", "cat >/dev/null; sleep 5\n");
     let (refused, took) = check(&slow, Duration::from_millis(1500));
-    let refused = refused.expect("refused");
+    let refused = refused.expect_err("refused");
     assert_eq!(refused.reason, PAST_BUDGET);
     assert_eq!(
         refused.authority, "tervin",
@@ -264,7 +283,7 @@ fn a_scan_past_its_budget_denies_with_the_terminal_sentence() {
     // is too little.
     for budget in [Duration::from_millis(900), Duration::from_secs(1)] {
         let (refused, took) = check(&slow, budget);
-        assert_eq!(refused.expect("refused").reason, PAST_BUDGET);
+        assert_eq!(refused.expect_err("refused").reason, PAST_BUDGET);
         assert!(took < Duration::from_millis(100), "{took:?}");
     }
     assert!(PAST_BUDGET.contains("Push from a terminal instead"));

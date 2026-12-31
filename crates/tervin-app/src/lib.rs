@@ -1688,6 +1688,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::circuit_breaker_found,
             commands::circuit_breaker_session,
             commands::circuit_breaker_phases,
+            commands::circuit_breaker_run_log,
             commands::circuit_breaker_verb,
             commands::unknot_status,
             commands::unknot_reach,

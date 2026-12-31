@@ -9,14 +9,15 @@
 //! The session is read through `cb` and never parsed here, so the version `cb` speaks is checked
 //! in one place, by `cb`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
-use block_engine::{BlockFilter, Store};
+use block_engine::{Block, BlockFilter, Store};
 use rules_engine::ActionKind;
 use serde::Serialize;
 use serde_json::Value;
@@ -177,8 +178,12 @@ impl Breaker {
 
     /// `cb status --json` as it printed it.
     fn status(&self, dir: &Path) -> Result<Value, String> {
+        self.status_within(dir, READ_BOUND)
+    }
+
+    fn status_within(&self, dir: &Path, limit: Duration) -> Result<Value, String> {
         let args = ["status".to_string(), "--json".to_string()];
-        match self.run(dir, &args, READ_BOUND, READ_OUTPUT) {
+        match self.run(dir, &args, limit, READ_OUTPUT) {
             Ok((0, said, _)) => serde_json::from_str(&said)
                 .map_err(|_| "`cb status` printed something that is not its JSON.".to_string()),
             Ok((code, _, complaint)) => Err(format!("`cb status` exited {code}: {complaint}")),
@@ -522,6 +527,143 @@ pub fn phases(
     }
     *READ.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
     out
+}
+
+/// Which open session `cb status --json` is about, where it says. An id is a UUID of 36 characters;
+/// the bound is on a file that came with a clone, whose text would otherwise be kept once per Run.
+fn session_id(status: &Value) -> Option<&str> {
+    let id = status["id"]
+        .as_str()
+        .filter(|_| status["state"] != "INACTIVE")?;
+    (!id.is_empty() && id.len() <= 64).then_some(id)
+}
+
+/// How long a command's reading of its session may take. A command can be over for a moment before
+/// its end is reported, so the shorter this is, the less a late answer can be about another session.
+const DURING_BOUND: Duration = Duration::from_secs(2);
+
+/// Readings under way at once, each a thread and a `cb`. A burst past this leaves some Runs with no
+/// claim, which is the safe side; four are answered in well under a second.
+const READINGS: usize = 4;
+
+/// Commands remembered at once. A pane that is closed reports no end for the command in it, so the
+/// oldest is dropped rather than kept for ever, and its Run then claims nothing.
+const REMEMBERED: usize = 256;
+
+/// One command: its Block, and the session it was seen in with when that was known. `None` is a
+/// reading that is not back yet, or that found no session with an id.
+type During = (String, Option<(String, Timestamp)>);
+static DURING: Mutex<VecDeque<During>> = Mutex::new(VecDeque::new());
+static UNDER_WAY: AtomicUsize = AtomicUsize::new(0);
+
+/// Read which session a command that just started is in, off the caller's thread. `cb` is asked
+/// each time: an answer kept from before the command would say nothing about it.
+pub fn command_started(block: &Block) {
+    let _ = command_started_with(block, Breaker::find);
+}
+
+/// [`command_started`], with where `cb` is found said by the caller, and the reading to wait for.
+pub fn command_started_with(
+    block: &Block,
+    find: impl Fn() -> Result<Breaker, String> + Send + 'static,
+) -> Option<std::thread::JoinHandle<()>> {
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            UNDER_WAY.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+    let dir = PathBuf::from(&block.cwd);
+    // Another machine's path is not this one's, and a relative one would be Tervin's own.
+    if block.host != "local" || !dir.is_absolute() {
+        return None;
+    }
+    let before = UNDER_WAY.fetch_add(1, Ordering::AcqRel);
+    // Given back when the reading ends, or at once where none is started.
+    let slot = Slot;
+    if before >= READINGS {
+        return None;
+    }
+    let key = block.id.to_string();
+    {
+        let mut during = DURING.lock().unwrap_or_else(|e| e.into_inner());
+        // A call another hook rewrote is announced twice.
+        if during.iter().any(|(id, _)| *id == key) {
+            return None;
+        }
+        if during.len() >= REMEMBERED {
+            during.pop_front();
+        }
+        during.push_back((key.clone(), None));
+    }
+    let read = move || {
+        let _slot = slot;
+        let id = session_file(&dir).and_then(|_| {
+            let status = find().ok()?.status_within(&dir, DURING_BOUND).ok()?;
+            session_id(&status).map(str::to_string)
+        });
+        // After `cb` answered: a reading back too late says nothing about the command.
+        let at = tervin_core::now();
+        let mut during = DURING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, seen)) = during.iter_mut().find(|(id, _)| *id == key) {
+            *seen = id.map(|id| (id, at));
+        }
+    };
+    let name = "circuit-breaker session".to_string();
+    std::thread::Builder::new().name(name).spawn(read).ok()
+}
+
+/// The session a command that ended was seen in while it ran, which is then forgotten. `None`
+/// where the reading came back after the end: the session read then may have opened since. The end
+/// is the earlier of the two Tervin holds, as a report can wait on output after the exit.
+pub fn session_during(block: &Block) -> Option<String> {
+    let mut during = DURING.lock().unwrap_or_else(|e| e.into_inner());
+    let at = during.iter().position(|(id, _)| id == block.id.as_str())?;
+    let (id, seen) = during.remove(at)?.1?;
+    let mut ended = block.ended_at?;
+    if let Some(ran) = block.duration_ms {
+        let ran = jiff::SignedDuration::from_millis(i64::try_from(ran).ok()?);
+        ended = ended.min(block.started_at.checked_add(ran)?);
+    }
+    (seen <= ended).then_some(id)
+}
+
+/// Keep which session `run` went on in, beside the Run and outside its seal.
+pub fn keep_session(store: &Store, run: Option<tervin_core::RunId>, session: Option<String>) {
+    if let (Some(run), Some(session)) = (run, session) {
+        if let Err(e) = store.keep_breaker_session(&run, &session) {
+            tracing::warn!("could not keep which circuit-breaker session {run} went on in: {e}");
+        }
+    }
+}
+
+/// The log of the session that was open during `run`, where it is the one open there now. `None`
+/// claims nothing: no session was seen while it went on, that one was ended, or `cb` names none.
+pub fn run_log(
+    store: &Store,
+    run: &tervin_core::RunId,
+    find: &dyn Fn() -> Result<Breaker, String>,
+) -> Result<Option<Vec<Value>>, String> {
+    let unread = |e: block_engine::StoreError| e.to_string();
+    let Some(session) = store.breaker_session_of(run).map_err(unread)? else {
+        return Ok(None);
+    };
+    let Some(sealed) = store.get_run(run).map_err(unread)? else {
+        return Ok(None);
+    };
+    let dir = Path::new(&sealed.run.cwd);
+    if session_file(dir).is_none() {
+        return Ok(None);
+    }
+    let mut status = find()?.status(dir)?;
+    if session_id(&status) != Some(session.as_str()) {
+        return Ok(None);
+    }
+    match status["log"].take() {
+        Value::Array(log) if log.iter().all(Value::is_object) => Ok(Some(log)),
+        // Not an empty log, which is an answer.
+        _ => Err("`cb status` printed a log Tervin cannot read.".to_string()),
+    }
 }
 
 /// What only a person may tell the session, and `cb` refuses to the agent in every spelling.

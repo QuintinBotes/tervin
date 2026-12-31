@@ -28,6 +28,7 @@ import {
   wideningSentence,
 } from "../lib/api";
 import { EditImpact } from "@/design/tervin/EditImpact";
+import { ScanNotice } from "@/design/tervin/ScanNotice";
 import { answerStillReaches, deferralTarget, holdEndsIn, sheetRequest, useWorkspace } from "../lib/store";
 import { unseenIn } from "../lib/steprunner";
 import { t } from "../lib/strings";
@@ -560,6 +561,8 @@ export function ApprovalSheet() {
               )}
             </Section>
           )}
+
+          <ScanNotice request={request} />
 
           <RaiseTokenLimit request={request} />
 

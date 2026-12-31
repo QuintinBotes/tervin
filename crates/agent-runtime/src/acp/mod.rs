@@ -3534,7 +3534,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
         .shared
         .normalizer
         .lock()
-        .command_started(&display, &block);
+        .command_started(&display, &block, &cwd_text);
     conn.shared.emit(events);
 
     let output = Arc::new(Mutex::new(TerminalOutput {
@@ -3657,6 +3657,8 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
             } else {
                 tokio::spawn(grouped);
             }
+            // Before the drain below, which waits on what the command left behind and not on it.
+            let duration = (tervin_core::now() - started).as_millis().max(0) as u64;
             let reaped = status.as_ref().map(|_| ()).map_err(|e| e.to_string());
             let info = match status {
                 Ok(status) => ExitInfo {
@@ -3696,7 +3698,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
                 let output = output.lock();
                 (output.text.clone(), output.truncated)
             };
-            let duration = (tervin_core::now() - started).as_millis().max(0) as u64;
             let events = shared.normalizer.lock().command_finished(
                 &display,
                 &block,

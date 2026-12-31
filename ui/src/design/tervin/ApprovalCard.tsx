@@ -33,6 +33,7 @@ import { NOT_CONFIRMED, reachSentence } from "@/components/ApprovalSheet";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
 import { CommandStages } from "./CommandStages";
 import { EnglishOriginals } from "./EnglishOriginals";
+import { ScanNotice } from "./ScanNotice";
 import { NamedReaches } from "./UnknotReach";
 import { Literal } from "@/design/tervin/Literal";
 
@@ -172,6 +173,7 @@ export function ApprovalCard({
           </div>
 
           <NamedReaches key={request.id} blast={request.blast} />
+          <ScanNotice request={request} />
           <EditImpact request={request} />
 
           {!held && (

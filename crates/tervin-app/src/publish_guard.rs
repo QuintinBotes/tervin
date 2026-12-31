@@ -81,17 +81,19 @@ impl Guard {
         }
     }
 
-    /// The refusal of `tool_name` called with `tool_input` in `cwd`, or `None` where the plugin
-    /// has none. Past `budget`, or with no answer it can read, Tervin refuses.
+    /// The refusal of `tool_name` called with `tool_input` in `cwd`, or the plugin's own notice
+    /// where it refused nothing and gave one: that it has no config, and so checked nothing. `None`
+    /// does not say the text is clean: the plugin is as silent about an owner it does not protect.
+    /// Past `budget`, or with no answer it can read, Tervin refuses.
     pub fn check(
         &self,
         tool_name: &str,
         tool_input: &serde_json::Value,
         cwd: &str,
         budget: Duration,
-    ) -> Option<Refusal> {
+    ) -> Result<Option<String>, Refusal> {
         let unfinished = |reason: &str| {
-            Some(Refusal {
+            Err(Refusal {
                 reason: reason.to_string(),
                 authority: "tervin".to_string(),
             })
@@ -132,12 +134,12 @@ impl Guard {
             Err(binaries::RunFailure::TimedOut) => unfinished(PAST_BUDGET),
             Err(_) => unfinished(UNREADABLE),
             Ok((status, stdout)) => match answer(status.success(), &stdout) {
-                Answer::Denied(reason) => Some(Refusal {
+                Answer::Denied(reason) => Err(Refusal {
                     reason,
                     authority: self.authority(),
                 }),
                 Answer::Unreadable => unfinished(UNREADABLE),
-                Answer::Nothing => None,
+                Answer::Passed(notice) => Ok(notice),
             },
         }
     }
@@ -147,7 +149,8 @@ impl Guard {
 enum Answer {
     Denied(String),
     Unreadable,
-    Nothing,
+    /// Nothing refused, with the plugin's `systemMessage` where it gave one.
+    Passed(Option<String>),
 }
 
 /// The plugin's answer: a deny with its reason; a notice or nothing, from a run that exited 0,
@@ -164,9 +167,10 @@ fn answer(succeeded: bool, stdout: &[u8]) -> Answer {
             };
         }
     }
-    let notice = parsed.is_some_and(|a| a.get("systemMessage").is_some());
-    if succeeded && (text.trim().is_empty() || notice) {
-        Answer::Nothing
+    let notice = parsed.as_ref().and_then(|a| a.get("systemMessage"));
+    if succeeded && (text.trim().is_empty() || notice.is_some()) {
+        let said = notice.and_then(|n| n.as_str()).map(str::trim);
+        Answer::Passed(said.filter(|n| !n.is_empty()).map(str::to_string))
     } else {
         Answer::Unreadable
     }
@@ -188,10 +192,10 @@ mod tests {
         let denied = Answer::Denied("private term #1: \u{2588}\u{2588}\u{2588}".to_string());
         assert_eq!(answer(true, deny), denied);
         assert_eq!(answer(false, deny), denied);
-        assert_eq!(answer(true, b""), Answer::Nothing);
+        assert_eq!(answer(true, b""), Answer::Passed(None));
         assert_eq!(
             answer(true, b"{\"systemMessage\":\"no config\"}\n"),
-            Answer::Nothing
+            Answer::Passed(Some("no config".to_string()))
         );
         for (ok, out) in [(false, &b""[..]), (true, b"allow"), (true, b"{}")] {
             assert_eq!(answer(ok, out), Answer::Unreadable, "{out:?}");
@@ -210,7 +214,7 @@ mod tests {
         let short = guard("/bin/sh").check("Bash", &input, "/tmp", Duration::from_millis(1400));
         let no_node = guard("").check("Bash", &input, "/tmp", BUDGET);
         for (refused, reason) in [(short, PAST_BUDGET), (no_node, NO_NODE)] {
-            let refused = refused.expect("refused");
+            let refused = refused.expect_err("refused");
             assert_eq!(refused.reason, reason);
             assert_eq!(refused.authority, "tervin");
         }

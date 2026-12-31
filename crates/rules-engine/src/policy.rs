@@ -828,6 +828,12 @@ pub struct ApprovalRequest {
     /// prefix the runtime suggests.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stages: Vec<CommandStage>,
+    /// What publish-guard said of this publish or commit without refusing it (spec 026 US1): that
+    /// it has no config and checked nothing. Its own sentence, for the person to read; it decides
+    /// nothing. Absent is not "checked": the plugin is silent about a clean scan and about an owner
+    /// it does not protect alike. The caller's to set, as `holds_until` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan_notice: Option<String>,
 }
 
 /// One stage of a command, in the runtime's own words.
@@ -1649,6 +1655,7 @@ impl RulesEngine {
             unconfirmed: false,
             call_id: None,
             stages: Vec::new(),
+            scan_notice: None,
         };
         // A preview holds nothing: no request waits on anyone for a line nobody ran (#101).
         if let Some(before_held) = before_held {

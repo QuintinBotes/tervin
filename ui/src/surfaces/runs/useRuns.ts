@@ -5,6 +5,7 @@ import { GATE_LABEL, gateWasEnforceable, ledgerVerify, outcomeLabel, runList, ru
 import { copyText } from "../../lib/cover";
 import { describeError, useWorkspace } from "../../lib/store";
 import { formatDuration } from "../../lib/time";
+import { useRunBreaker } from "./useRunBreaker";
 import { useRunCheckpoints } from "./useRunCheckpoints";
 import { t } from "../../lib/strings";
 
@@ -176,9 +177,10 @@ export function useRuns() {
   const replay = useWorkspace((s) => s.replayThread);
 
   const checkpoints = useRunCheckpoints(trace?.run.thread_id ?? null);
+  const breaker = useRunBreaker(trace?.run.id ?? null);
 
   return {
-    replay, checkpoints,
+    replay, checkpoints, breaker,
     line: t("runs.runsRecordWhatHappenedThread"),
     taskId, specHash, setTaskId, setSpecHash, reading, problem, selectedId,
     trace, traceReading, traceProblem, copying, copyResult, checking, verification,
