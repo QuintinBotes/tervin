@@ -541,7 +541,7 @@ pub(super) fn rules_there(
         root: None,
         files: Vec::new(),
     };
-    let mut rest: &[u8] = &body;
+    let mut rest: &[u8] = body;
     while !rest.is_empty() {
         let kind = field(&mut rest, None).ok_or_else(malformed)?;
         let dir = field(&mut rest, None).ok_or_else(malformed)?;

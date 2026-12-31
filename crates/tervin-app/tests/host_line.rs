@@ -464,9 +464,10 @@ fn a_shell_started_in_the_kept_one_is_not_typed_at() {
     });
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_step_the_person_runs_is_asked_about_and_typed_once_and_can_be_taken_back() {
+#[test]
+fn a_step_the_person_runs_is_asked_about_and_typed_once_and_can_be_taken_back() {
     let _lock = one_at_a_time();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
     let host = host_or_return!(Tmux::Real);
     let window = Window::agreed(&host);
     let run = |line: &str| {
@@ -478,8 +479,8 @@ async fn a_step_the_person_runs_is_asked_about_and_typed_once_and_can_be_taken_b
             host.ssh(),
             move |id| tell.send(id.to_string()).unwrap(),
         );
-        let over = tokio::spawn(asked);
-        let id = tokio::task::block_in_place(|| told.recv_timeout(Duration::from_secs(20)));
+        let over = runtime.spawn(asked);
+        let id = told.recv_timeout(Duration::from_secs(20));
         (window.pending(&id.unwrap()), over)
     };
     let (request, over) = run("echo stepped-$((40+2))");
@@ -491,7 +492,7 @@ async fn a_step_the_person_runs_is_asked_about_and_typed_once_and_can_be_taken_b
     window.approve(&request);
     let host_name = ALIAS.to_string();
     assert_eq!(
-        over.await.unwrap().unwrap(),
+        runtime.block_on(over).unwrap().unwrap(),
         Released::Typed { host: host_name }
     );
     window.shows("stepped-42");
@@ -500,7 +501,7 @@ async fn a_step_the_person_runs_is_asked_about_and_typed_once_and_can_be_taken_b
     let deny = ApprovalOutcome::Deny { reason: None };
     commands::resolve_request(&window.state, request.id.as_str(), deny, "user");
     assert!(matches!(
-        over.await.unwrap().unwrap(),
+        runtime.block_on(over).unwrap().unwrap(),
         Released::Denied { .. }
     ));
     let blank = line::release(
@@ -510,6 +511,9 @@ async fn a_step_the_person_runs_is_asked_about_and_typed_once_and_can_be_taken_b
         host.ssh(),
         |_| panic!("a line of two was put to the person"),
     );
-    assert!(matches!(blank.await.unwrap(), Released::NotTyped { .. }));
+    assert!(matches!(
+        runtime.block_on(blank).unwrap(),
+        Released::NotTyped { .. }
+    ));
     assert!(!window.text().contains("never-42"));
 }
