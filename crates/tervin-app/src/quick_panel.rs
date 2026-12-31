@@ -9,9 +9,10 @@
 //!
 //! The runtime makes only an `NSWindow`, so the class of that one window is changed after
 //! it is built, which is what `tauri-nspanel` does too. [`fits`] is why that is sound: a
-//! panel holds nothing a window does not, so what the runtime keeps behind it is not touched.
+//! panel holds nothing a window does not, and what the runtime keeps behind its window is
+//! left where it is and never read here.
 
-use objc2::runtime::{AnyObject, NSObjectProtocol};
+use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol};
 use objc2::{define_class, ClassType, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSPanel, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
@@ -21,6 +22,9 @@ use tauri::WebviewWindow;
 define_class!(
     #[unsafe(super(NSPanel))]
     #[thread_kind = MainThreadOnly]
+    // The place of the two flags the runtime keeps behind its window, so that both are one
+    // size. Never read or written: the memory stays the runtime's.
+    #[ivars = usize]
     struct QuickPanel;
 
     impl QuickPanel {
@@ -37,11 +41,11 @@ define_class!(
     }
 );
 
-/// Whether a window can become this panel where it stands. Read at each run and not assumed,
-/// because the system's classes are a macOS update away from changing.
-fn fits() -> bool {
+/// Whether a window of this class can become the panel where it stands. Read at each run
+/// and not assumed: the system's classes and the runtime's are an update away from changing.
+fn fits(class: &AnyClass) -> bool {
     NSPanel::class().instance_size() == NSWindow::class().instance_size()
-        && QuickPanel::class().instance_size() == NSWindow::class().instance_size()
+        && QuickPanel::class().instance_size() == class.instance_size()
 }
 
 /// The window as macOS has it. On the main thread only.
@@ -63,11 +67,11 @@ pub fn make(window: &WebviewWindow) {
         tracing::warn!("the quick terminal stays a plain window: not on the main thread");
         return;
     };
-    if !fits() {
-        tracing::warn!("the quick terminal stays a plain window: this macOS's panel is larger");
+    let object: &AnyObject = window;
+    if !fits(object.class()) {
+        tracing::warn!("the quick terminal stays a plain window: a panel is not its size");
         return;
     }
-    let object: &AnyObject = window;
     // SAFETY: `fits` holds the sizes equal, so no storage is shared or missing, and both
     // classes are windows that answer everything the runtime asks of the one it made.
     unsafe { AnyObject::set_class(object, QuickPanel::class()) };
@@ -102,10 +106,12 @@ pub fn tervin_in_front() -> bool {
 mod tests {
     use super::*;
 
-    /// A `cargo test` binary has no window server to open the panel in; this is the half of
-    /// it that would corrupt memory rather than look wrong.
+    /// A `cargo test` binary has no window server to open the panel in, nor the runtime's
+    /// window class. What it can hold is that a window of another size is refused rather
+    /// than turned: that would read past the end of it, and it aborted Tervin once.
     #[test]
-    fn a_window_has_room_to_become_the_panel_on_this_macos() {
-        assert!(fits());
+    fn a_window_of_another_size_is_not_turned_into_the_panel() {
+        assert!(fits(QuickPanel::class()));
+        assert!(!fits(NSWindow::class()));
     }
 }
