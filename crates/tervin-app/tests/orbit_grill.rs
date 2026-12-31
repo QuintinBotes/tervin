@@ -375,6 +375,7 @@ impl Fixture {
             &self.board,
             &self.root(),
             &QuestionAnswer {
+                labels: Vec::new(),
                 source: question.source,
                 question_ref: question.id.clone(),
                 expected_project: None,

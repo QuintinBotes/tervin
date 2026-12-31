@@ -1550,6 +1550,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Могат да се изберат повече от един и после да се изпратят заедно.",
   "agents.question.send": "Изпращане на отговора",
   "agents.question.sent": "Избрано: {answer}. {agent} още не го е потвърдил.",
+  "agents.question.held": "Избрано: {answer}. Нищо не се изпраща, докато другите въпроси нямат отговор.",
   "agents.question.together": "На въпроси, зададени заедно, се отговаря заедно, щом всеки има отговор.",
   "agents.question.timedOut": "изтече времето, без отговор",
   "agents.approval.elsewhere":
@@ -3464,6 +3465,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Умения на Muse в този проект: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse не изброява умения в този проект.",
   "settings.hostPlugins.museSaid": "Muse казва: {said}",
+  "settings.hostPlugins.codexSkills": "Умения на Codex в този проект: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex не изброява умения в този проект.",
+  "settings.hostPlugins.codexSkillsNote": "Списък с умения на Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} не го изброява.",
+  "settings.hostPlugins.notAsked": "{host} не е попитан, затова не се знае дали има този плъгин.",
+  "settings.hostPlugins.notRead":
+    "{host} не даде списък с плъгини, който Tervin да може да прочете, затова не се знае дали има този плъгин.",
   "settings.hostPlugins.held": "Muse задържа това, докато не го одобрите.",
   "settings.hostPlugins.activate": "Активиране в Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6935,6 +6943,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "отказана",
   "runs.ran": "изпълнена",
   "runs.exit": "изходен код {exit}",
+  "runs.circuitBreakerSession": "Сесия на circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Тази сесия беше отворена по време на този Run и все още беше отворена, когато дневникът ѝ беше прочетен. Това са записите, които circuit-breaker даде; един запис не е задължително да идва от този Run.",
+  "runs.circuitBreakerLogIsEmpty": "Дневникът на сесията няма записи.",
+  "runs.recordedByCircuitBreaker": "записано от circuit-breaker",
   "runs.byScriptsWardenMjs": "от scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Следа на избрания Run",
   "runs.run2": "Run {id}",
@@ -9400,6 +9413,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Нищо не е отворено.",
   "specs.stillOpen": "{did} Още отворени: {open}.",
   "specs.decidedHereAt": "Решено тук в {at}: {answer}",
+  "specs.askedByTheAgent": "зададен от агента, докато работеше",
   "specs.recordedByOrbitAs": "записано от orbit като {foreignId}",
   "specs.on": "по {taskKey}",
   "specs.unblocks": "отблокира {unblocks}",

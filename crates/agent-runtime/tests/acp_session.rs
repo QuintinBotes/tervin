@@ -2401,6 +2401,12 @@ async fn output_still_held_open_after_the_exit_yields_no_count() {
         "a count was read from output still being written: {:?}",
         kinds(&events)
     );
+    // How long the command ran, and not the two seconds Tervin then waited on its child.
+    let ran = events.iter().find_map(|e| match e.payload {
+        EventPayload::CommandCompleted { duration_ms, .. } => Some(duration_ms),
+        _ => None,
+    });
+    assert!(ran.unwrap() < 2000, "{ran:?}");
 }
 
 #[tokio::test]

@@ -1551,6 +1551,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Može se odabrati više njih, a zatim se šalju zajedno.",
   "agents.question.send": "Pošalji odgovor",
   "agents.question.sent": "Odabrano: {answer}. {agent} to još nije potvrdio.",
+  "agents.question.held": "Odabrano: {answer}. Ništa se ne šalje dok i ostala pitanja ne dobiju odgovor.",
   "agents.question.together": "Na pitanja postavljena zajedno odgovara se zajedno, kad svako ima odgovor.",
   "agents.question.timedOut": "vrijeme je isteklo, bez odgovora",
   "agents.approval.elsewhere":
@@ -3451,6 +3452,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Muse vještine u ovom projektu: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse ne navodi nijednu vještinu u ovom projektu.",
   "settings.hostPlugins.museSaid": "Muse kaže: {said}",
+  "settings.hostPlugins.codexSkills": "Codexove vještine u ovom projektu: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex ne navodi nijednu vještinu u ovom projektu.",
+  "settings.hostPlugins.codexSkillsNote": "Codexov popis vještina: {said}.",
+  "settings.hostPlugins.notListed": "{host} ga ne navodi.",
+  "settings.hostPlugins.notAsked": "{host} nije pitan, pa nije poznato ima li ovaj dodatak.",
+  "settings.hostPlugins.notRead":
+    "{host} nije dao popis dodataka koji bi Tervin mogao pročitati, pa nije poznato ima li ovaj dodatak.",
   "settings.hostPlugins.held": "Muse ovo zadržava dok ne odobrite.",
   "settings.hostPlugins.activate": "Aktiviraj u Museu",
   "settings.hostPlugins.museMarketplaces":
@@ -6916,6 +6924,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "odbijeno",
   "runs.ran": "izvršeno",
   "runs.exit": "izlazni kod {exit}",
+  "runs.circuitBreakerSession": "Sesija circuit-breakera",
+  "runs.circuitBreakerSessionWasOpen":
+    "Ova je sesija bila otvorena tijekom ovog Runa i još je bila otvorena kad je pročitan njezin zapisnik. Ovo su unosi koje je dao circuit-breaker; pojedini unos ne mora potjecati iz ovog Runa.",
+  "runs.circuitBreakerLogIsEmpty": "Zapisnik sesije nema unosa.",
+  "runs.recordedByCircuitBreaker": "zabilježio circuit-breaker",
   "runs.byScriptsWardenMjs": "od scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Trag odabranog Runa",
   "runs.run2": "Run {id}",
@@ -9373,6 +9386,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Ništa nije otvoreno.",
   "specs.stillOpen": "{did} {open} još otvoreno.",
   "specs.decidedHereAt": "Odlučeno ovdje u {at}: {answer}",
+  "specs.askedByTheAgent": "pitao agent dok je radio",
   "specs.recordedByOrbitAs": "orbit zabilježio kao {foreignId}",
   "specs.on": "na {taskKey}",
   "specs.unblocks": "deblokira {unblocks}",

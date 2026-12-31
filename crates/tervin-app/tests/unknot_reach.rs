@@ -275,6 +275,85 @@ fn explain_returns_unknots_ten_answers_in_unknots_order_and_keeps_alternatives()
     assert!(alternatives.contains("\"retain\""), "{alternatives}");
 }
 
+/// Run `unknot` in `dir` on a terminal of its own, as an agent's shell can, with the marker Tervin
+/// gives a Thread and no other. Its exit and everything it printed.
+fn unknot_on_a_terminal(unknot: &Path, dir: &Path, args: &[&str]) -> (Option<i32>, String) {
+    use std::io::Read as _;
+    use std::os::fd::{FromRawFd as _, OwnedFd};
+    let (mut ours, mut theirs) = (0, 0);
+    // SAFETY: fills two descriptors; the name, the settings and the size are optional.
+    let opened = unsafe {
+        libc::openpty(
+            &raw mut ours,
+            &raw mut theirs,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(opened, 0);
+    // SAFETY: both were just opened and are owned here from now on.
+    let (ours, theirs) = unsafe { (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
+    let mut child = std::process::Command::new(unknot)
+        .args(args)
+        .current_dir(dir)
+        .env("TERVIN_AGENT", "codex")
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .stdin(theirs.try_clone().unwrap())
+        .stdout(theirs.try_clone().unwrap())
+        .stderr(theirs)
+        .spawn()
+        .unwrap();
+    // Read while it runs, or a long answer would fill the terminal and hold it. The end of a
+    // terminal is an error on some systems and no bytes on others.
+    let reader = std::thread::spawn(move || {
+        let (mut from, mut said, mut chunk) = (std::fs::File::from(ours), Vec::new(), [0; 4096]);
+        while let Ok(n @ 1..) = from.read(&mut chunk) {
+            said.extend_from_slice(&chunk[..n]);
+        }
+        String::from_utf8_lossy(&said).into_owned()
+    });
+    let exit = child.wait().unwrap().code();
+    (exit, reader.join().unwrap())
+}
+
+#[test]
+fn unknot_refuses_accept_from_a_launched_threads_environment() {
+    // Spec 021 T017, SC-001. Always with the marker set, and with a rationale too short for a
+    // person's: an Unknot that takes this for a person refuses that, and accepts nothing.
+    let Some(f) = mapped_fixture() else { return };
+    let root = f.root();
+    let finding = unknot::diagnose(&root).unwrap().findings[0].id.clone();
+    let accept = ["accept", &finding, "--rationale", "x", "--json"];
+    let before = setup(&f.unknot, &root, &["status", "--json"]);
+    let (exit, said) = unknot_on_a_terminal(&f.unknot, &root, &accept);
+    let after = setup(&f.unknot, &root, &["status", "--json"]);
+    assert_eq!(before, after, "a decision was recorded: {said}");
+    // The last release without it. The change itself still calls itself 0.5.1, so only a newer
+    // Unknot that takes the Thread for a person is known to be a fault and not an old one.
+    let version = setup(&f.unknot, &root, &["--version"]);
+    let numbers = version.trim().split('.').map(|n| n.parse::<u32>().ok());
+    let may_be_old = numbers
+        .collect::<Option<Vec<_>>>()
+        .is_some_and(|v| v <= vec![0, 5, 1]);
+    if may_be_old && exit == Some(1) && said.contains("UK_SCHEMA_INVALID") {
+        eprintln!(
+            "skipped: this unknot does not read TERVIN_AGENT (its pull request 658), so it took \
+             the Thread's shell for a person"
+        );
+        return;
+    }
+    assert_eq!(exit, Some(3), "{said}");
+    let json = &said[said.find('{').expect("no JSON")..=said.rfind('}').expect("no JSON")];
+    let answer: serde_json::Value = serde_json::from_str(json).unwrap();
+    assert_eq!(answer["error"]["code"], "UK_POLICY_DENIED", "{said}");
+    assert_eq!(
+        answer["error"]["details"]["policy"], "decision.human_only",
+        "{said}"
+    );
+}
+
 #[test]
 fn diagnose_records_a_run_and_returns_ranked_findings() {
     let Some(f) = mapped_fixture() else { return };

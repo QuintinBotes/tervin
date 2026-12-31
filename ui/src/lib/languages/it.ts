@@ -1566,6 +1566,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Se ne può scegliere più di una, poi inviate insieme.",
   "agents.question.send": "Invia risposta",
   "agents.question.sent": "Scelta: {answer}. {agent} non l'ha ancora confermata.",
+  "agents.question.held":
+    "Scelta: {answer}. Non viene inviato nulla finché le altre domande non hanno una risposta.",
   "agents.question.together":
     "Le domande poste insieme si rispondono insieme, quando ognuna ha una risposta.",
   "agents.question.timedOut": "scaduta, senza risposta",
@@ -3505,6 +3507,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Skill di Muse in questo progetto: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse non elenca alcuna skill in questo progetto.",
   "settings.hostPlugins.museSaid": "Muse dice: {said}",
+  "settings.hostPlugins.codexSkills": "Skill di Codex in questo progetto: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex non elenca alcuna skill in questo progetto.",
+  "settings.hostPlugins.codexSkillsNote": "Elenco delle skill di Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} non lo elenca.",
+  "settings.hostPlugins.notAsked": "{host} non è stato interpellato, quindi non si sa se lo abbia.",
+  "settings.hostPlugins.notRead":
+    "{host} non ha fornito un elenco di plugin che Tervin potesse leggere, quindi non si sa se lo abbia.",
   "settings.hostPlugins.held": "Muse lo trattiene finché non lo approvi.",
   "settings.hostPlugins.activate": "Attiva su Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -7027,6 +7036,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "rifiutato",
   "runs.ran": "eseguito",
   "runs.exit": "uscita {exit}",
+  "runs.circuitBreakerSession": "Sessione di circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Questa sessione era aperta durante questo Run, e lo era ancora quando il suo log è stato letto. Queste sono le voci fornite da circuit-breaker; una voce non viene per forza da questo Run.",
+  "runs.circuitBreakerLogIsEmpty": "Il log della sessione non ha voci.",
+  "runs.recordedByCircuitBreaker": "registrato da circuit-breaker",
   "runs.byScriptsWardenMjs": "da scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Traccia del run selezionato",
   "runs.run2": "Run {id}",
@@ -9531,6 +9545,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Nulla è aperto.",
   "specs.stillOpen": "{did} {open} ancora aperte.",
   "specs.decidedHereAt": "Deciso qui alle {at}: {answer}",
+  "specs.askedByTheAgent": "chiesto dall'agente mentre lavorava",
   "specs.recordedByOrbitAs": "registrato da orbit come {foreignId}",
   "specs.on": "su {taskKey}",
   "specs.unblocks": "sblocca {unblocks}",

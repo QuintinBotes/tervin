@@ -1534,6 +1534,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Flere kan velges og så sendes samlet.",
   "agents.question.send": "Send svar",
   "agents.question.sent": "Valgt: {answer}. {agent} har ikke bekreftet det ennå.",
+  "agents.question.held": "Valgt: {answer}. Ingenting sendes før de andre spørsmålene har et svar.",
   "agents.question.together": "Spørsmål stilt samlet besvares samlet, når hvert har et svar.",
   "agents.question.timedOut": "tidsavbrutt, ubesvart",
   "agents.approval.elsewhere":
@@ -3422,6 +3423,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Muses skills i dette prosjektet: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse lister ingen skills i dette prosjektet.",
   "settings.hostPlugins.museSaid": "Muse sier: {said}",
+  "settings.hostPlugins.codexSkills": "Codex' skills i dette prosjektet: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex lister ingen skills i dette prosjektet.",
+  "settings.hostPlugins.codexSkillsNote": "Codex' liste over skills: {said}.",
+  "settings.hostPlugins.notListed": "{host} lister den ikke.",
+  "settings.hostPlugins.notAsked": "{host} ble ikke spurt, så om den har denne pluginen, er ikke kjent.",
+  "settings.hostPlugins.notRead":
+    "{host} ga ingen pluginliste Tervin kunne lese, så om den har denne pluginen, er ikke kjent.",
   "settings.hostPlugins.held": "Muse holder dette tilbake til du godkjenner det.",
   "settings.hostPlugins.activate": "Aktiver på Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6878,6 +6886,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "avvist",
   "runs.ran": "kjørte",
   "runs.exit": "sluttkode {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker-økt",
+  "runs.circuitBreakerSessionWasOpen":
+    "Denne økten var åpen under denne kjøringen, og fortsatt åpen da loggen dens ble lest. Dette er oppføringene circuit-breaker ga; en oppføring trenger ikke å komme fra denne kjøringen.",
+  "runs.circuitBreakerLogIsEmpty": "Loggen til økten har ingen oppføringer.",
+  "runs.recordedByCircuitBreaker": "registrert av circuit-breaker",
   "runs.byScriptsWardenMjs": "av scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Spor for valgt kjøring",
   "runs.run2": "Run {id}",
@@ -9336,6 +9349,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Ingenting er åpent.",
   "specs.stillOpen": "{did} {open} fortsatt åpne.",
   "specs.decidedHereAt": "Avgjort her kl. {at}: {answer}",
+  "specs.askedByTheAgent": "spurt av agenten mens den arbeidet",
   "specs.recordedByOrbitAs": "registrert av orbit som {foreignId}",
   "specs.on": "på {taskKey}",
   "specs.unblocks": "frigjør {unblocks}",

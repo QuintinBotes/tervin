@@ -517,6 +517,8 @@ export interface ApprovalRequest {
   call_id?: string;
   /** How the runtime split the command (spec 003). Text for the person: it decided nothing. */
   stages?: CommandStage[];
+  /** What publish-guard said without refusing (spec 026). Absent is not "checked and clean". */
+  scan_notice?: string;
 }
 
 /** Mirrors `CommandStage` in `crates/rules-engine/src/policy.rs`. */
@@ -3501,6 +3503,13 @@ export interface BreakerPhase {
 
 export const circuitBreakerPhases = () => invoke<BreakerPhase[]>("circuit_breaker_phases");
 
+/** One entry of circuit-breaker's own log. Every field but these two depends on the event. */
+export type BreakerLogEntry = { at?: unknown; event?: unknown } & Record<string, unknown>;
+
+/** The log of the session that was open during a Run, or null where Tervin cannot say one was. */
+export const circuitBreakerRunLog = (runId: string) =>
+  invoke<BreakerLogEntry[] | null>("circuit_breaker_run_log", { runId });
+
 /** What only a person may tell the session. Answers with what `cb` said. */
 export const circuitBreakerVerb = (project: string, root: string | null, verb: "acknowledge" | "interrupt" | "end", hypothesis: string | null) =>
   invoke<string>("circuit_breaker_verb", { project, root, verb, hypothesis });
@@ -4610,6 +4619,8 @@ export interface HostPlugins {
   muse_marketplaces: Array<{ name: string; url: string | null }> | null;
   /** Muse's skills for the open project, and its own words where it skipped them. */
   muse_skills: { names: string[]; said: string[] } | null;
+  /** The same, as Codex's app-server lists them. */
+  codex_skills: { names: string[]; said: string[] } | null;
   /** RFC 3339. */
   read_at: string;
 }
@@ -5418,12 +5429,15 @@ export const threadsRecent = (limit?: number) =>
 export const threadSetPermissionMode = (threadId: string, mode: string) =>
   invoke<void>("thread_set_permission_mode", { threadId, mode });
 
+/** A question an agent's runtime asked, named as `question_resolve` takes it (spec 032). */
+export const agentQuestionRef = (threadId: string, questionId: string) => `${threadId}#${questionId}`;
+
 /**
- * Answer a question the Thread's runtime asked, with the labels the person chose (spec 003
- * FR-010). Only a press calls this: the window answers nothing on anyone's behalf.
+ * Whether an agent's question can be answered now, from the session that asked it. Rejects with
+ * why not; what it answers with is the digest {@link questionResolve} takes back.
  */
-export const threadAnswerQuestion = (threadId: string, questionId: string, answers: string[]) =>
-  invoke<void>("thread_answer_question", { threadId, questionId, answers });
+export const agentQuestion = (questionRef: string) =>
+  invoke<{ text_sha256: string }>("agent_question", { questionRef });
 
 /**
  * The person started interacting with a question's card: focus moved into it, or a key or a
@@ -8483,7 +8497,7 @@ export interface SpecCriterion {
  * Who asked a question a person answers here (spec 032). Bound to `DecisionSource` in
  * `crates/tervin-work/src/model.rs` by `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
  */
-export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit", "clarify"] as const;
+export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit", "clarify", "agent"] as const;
 export type DecisionSource = (typeof DECISION_SOURCES)[number];
 
 /** A recorded answer, as a row draws it. */
@@ -8543,7 +8557,8 @@ export interface GrillView {
 
 /** What a Resolve recorded, and the Spec read again after it (null, and why, where that read failed). */
 export interface QuestionResolved {
-  decision: DecisionView;
+  /** Null only for an agent's question asked with others: held, unsent, until each has an answer. */
+  decision: DecisionView | null;
   spec: SpecDetail | null;
   reread_problem: string | null;
 }
@@ -8754,6 +8769,8 @@ export const questionResolve = (answer: {
   shownSha256: string;
   chosenOption?: string | null;
   answer: string;
+  /** The labels picked, exactly as offered: an agent's question only, which can take several. */
+  labels?: string[];
 }) => invoke<QuestionResolved>("question_resolve", { answer });
 
 /**

@@ -1551,6 +1551,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Dá sa vybrať viac možností a odoslať ich naraz.",
   "agents.question.send": "Poslať odpoveď",
   "agents.question.sent": "Vybrané: {answer}. {agent} to zatiaľ nepotvrdil.",
+  "agents.question.held": "Vybrané: {answer}. Nič sa neodošle, kým nebudú mať odpoveď aj ostatné otázky.",
   "agents.question.together": "Na otázky položené spolu sa odpovedá spolu, keď má každá odpoveď.",
   "agents.question.timedOut": "čas vypršal, bez odpovede",
   "agents.approval.elsewhere":
@@ -3446,6 +3447,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Skilly Muse v tomto projekte: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse v tomto projekte nevypisuje žiadne skilly.",
   "settings.hostPlugins.museSaid": "Muse hovorí: {said}",
+  "settings.hostPlugins.codexSkills": "Skilly Codex v tomto projekte: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex v tomto projekte nevypisuje žiadne skilly.",
+  "settings.hostPlugins.codexSkillsNote": "Zoznam skillov Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} to nevypisuje.",
+  "settings.hostPlugins.notAsked": "{host} nedostal otázku, takže nie je známe, či tento plugin má.",
+  "settings.hostPlugins.notRead":
+    "{host} neposkytol zoznam pluginov, ktorý by Tervin vedel prečítať, takže nie je známe, či tento plugin má.",
   "settings.hostPlugins.held": "Muse toto drží, kým to neschválite.",
   "settings.hostPlugins.activate": "Aktivovať v Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6910,6 +6918,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "odmietnuté",
   "runs.ran": "bežalo",
   "runs.exit": "kód {exit}",
+  "runs.circuitBreakerSession": "Relácia circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Táto relácia bola otvorená počas tohto behu a bola otvorená aj vtedy, keď sa čítal jej záznam. Toto sú položky, ktoré circuit-breaker poskytol; položka nemusí pochádzať z tohto behu.",
+  "runs.circuitBreakerLogIsEmpty": "Záznam relácie nemá žiadne položky.",
+  "runs.recordedByCircuitBreaker": "zaznamenal circuit-breaker",
   "runs.byScriptsWardenMjs": "skriptom scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Stopa vybraného behu",
   "runs.run2": "Beh {id}",
@@ -9365,6 +9378,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Nič nie je otvorené.",
   "specs.stillOpen": "{did} Stále otvorené: {open}.",
   "specs.decidedHereAt": "Rozhodnuté tu o {at}: {answer}",
+  "specs.askedByTheAgent": "opýtal sa agent počas práce",
   "specs.recordedByOrbitAs": "Orbit to zaznamenal ako {foreignId}",
   "specs.on": "na {taskKey}",
   "specs.unblocks": "odblokuje {unblocks}",

@@ -1570,6 +1570,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Plusieurs peuvent être choisies, puis envoyées ensemble.",
   "agents.question.send": "Envoyer la réponse",
   "agents.question.sent": "Choisi : {answer}. {agent} ne l’a pas encore confirmé.",
+  "agents.question.held":
+    "Choisi : {answer}. Rien n’est envoyé tant que les autres questions n’ont pas de réponse.",
   "agents.question.together":
     "Les questions posées ensemble reçoivent leurs réponses ensemble, une fois que chacune en a une.",
   "agents.question.timedOut": "expirée, sans réponse",
@@ -3521,6 +3523,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Skills de Muse dans ce projet : {names}",
   "settings.hostPlugins.museSkillsNone": "Muse ne liste aucune skill dans ce projet.",
   "settings.hostPlugins.museSaid": "Muse dit : {said}",
+  "settings.hostPlugins.codexSkills": "Skills de Codex dans ce projet : {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex ne liste aucune skill dans ce projet.",
+  "settings.hostPlugins.codexSkillsNote": "Liste des skills de Codex : {said}.",
+  "settings.hostPlugins.notListed": "{host} ne le liste pas.",
+  "settings.hostPlugins.notAsked": "{host} n’a pas été interrogé, on ne sait donc pas s’il a ce plugin.",
+  "settings.hostPlugins.notRead":
+    "{host} n’a donné aucune liste de plugins que Tervin ait pu lire, on ne sait donc pas s’il a ce plugin.",
   "settings.hostPlugins.held": "Muse retient ceci tant que vous ne l’avez pas approuvé.",
   "settings.hostPlugins.activate": "Activer sur Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -7043,6 +7052,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "refusé",
   "runs.ran": "exécutée",
   "runs.exit": "code de sortie {exit}",
+  "runs.circuitBreakerSession": "Session circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Cette session était ouverte pendant ce Run, et l’était encore quand son journal a été lu. Voici les entrées que circuit-breaker a données ; une entrée ne vient pas forcément de ce Run.",
+  "runs.circuitBreakerLogIsEmpty": "Le journal de la session n’a aucune entrée.",
+  "runs.recordedByCircuitBreaker": "enregistré par circuit-breaker",
   "runs.byScriptsWardenMjs": "par scripts/warden.mjs : {refusedBecause}",
   "runs.selectedRunTrace": "Trace du run sélectionné",
   "runs.run2": "Run {id}",
@@ -9565,6 +9579,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Rien n’est ouvert.",
   "specs.stillOpen": "{did} {open} encore ouvertes.",
   "specs.decidedHereAt": "Décidé ici à {at} : {answer}",
+  "specs.askedByTheAgent": "posée par l’agent pendant qu’il travaillait",
   "specs.recordedByOrbitAs": "enregistré par orbit comme {foreignId}",
   "specs.on": "sur {taskKey}",
   "specs.unblocks": "débloque {unblocks}",

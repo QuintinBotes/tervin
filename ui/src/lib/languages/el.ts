@@ -1576,6 +1576,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Μπορούν να επιλεγούν περισσότερες από μία και να σταλούν μαζί.",
   "agents.question.send": "Αποστολή απάντησης",
   "agents.question.sent": "Επιλέξατε: {answer}. {agent} δεν το έχει επιβεβαιώσει ακόμη.",
+  "agents.question.held":
+    "Επιλέξατε: {answer}. Δεν στέλνεται τίποτα μέχρι να έχουν απάντηση και οι άλλες ερωτήσεις.",
   "agents.question.together": "Οι ερωτήσεις που τέθηκαν μαζί απαντώνται μαζί, μόλις καθεμία έχει απάντηση.",
   "agents.question.timedOut": "έληξε ο χρόνος, αναπάντητη",
   "agents.approval.elsewhere":
@@ -3537,6 +3539,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Τα skill του Muse σε αυτό το έργο: {names}",
   "settings.hostPlugins.museSkillsNone": "Το Muse δεν αναφέρει skill σε αυτό το έργο.",
   "settings.hostPlugins.museSaid": "Το Muse λέει: {said}",
+  "settings.hostPlugins.codexSkills": "Τα skill του Codex σε αυτό το έργο: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Το Codex δεν αναφέρει skill σε αυτό το έργο.",
+  "settings.hostPlugins.codexSkillsNote": "Η λίστα skill του Codex: {said}.",
+  "settings.hostPlugins.notListed": "Το {host} δεν το αναφέρει.",
+  "settings.hostPlugins.notAsked": "Το {host} δεν ρωτήθηκε, οπότε δεν είναι γνωστό αν έχει αυτό το plugin.",
+  "settings.hostPlugins.notRead":
+    "Το {host} δεν έδωσε λίστα plugin που να μπορεί να διαβάσει το Tervin, οπότε δεν είναι γνωστό αν έχει αυτό το plugin.",
   "settings.hostPlugins.held": "Το Muse το κρατά μέχρι να το εγκρίνετε.",
   "settings.hostPlugins.activate": "Ενεργοποίηση στο Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -7095,6 +7104,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "απορρίφθηκε",
   "runs.ran": "εκτελέστηκε",
   "runs.exit": "έξοδος {exit}",
+  "runs.circuitBreakerSession": "Συνεδρία circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Αυτή η συνεδρία ήταν ανοιχτή κατά τη διάρκεια αυτού του Run, και ήταν ακόμη ανοιχτή όταν διαβάστηκε το αρχείο καταγραφής της. Αυτές είναι οι εγγραφές που έδωσε το circuit-breaker. Μια εγγραφή δεν προέρχεται απαραίτητα από αυτό το Run.",
+  "runs.circuitBreakerLogIsEmpty": "Το αρχείο καταγραφής της συνεδρίας δεν έχει εγγραφές.",
+  "runs.recordedByCircuitBreaker": "καταγράφηκε από το circuit-breaker",
   "runs.byScriptsWardenMjs": "από το scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Ίχνος του επιλεγμένου run",
   "runs.run2": "Run {id}",
@@ -9628,6 +9642,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Δεν υπάρχει τίποτα ανοιχτό.",
   "specs.stillOpen": "{did} {open} ακόμη ανοιχτές.",
   "specs.decidedHereAt": "Αποφασίστηκε εδώ στις {at}: {answer}",
+  "specs.askedByTheAgent": "τέθηκε από τον agent ενώ εργαζόταν",
   "specs.recordedByOrbitAs": "καταγράφηκε από το orbit ως {foreignId}",
   "specs.on": "στο {taskKey}",
   "specs.unblocks": "ξεμπλοκάρει {unblocks}",

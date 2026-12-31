@@ -1533,6 +1533,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Flere kan vælges og sendes samlet.",
   "agents.question.send": "Send svar",
   "agents.question.sent": "Valgt: {answer}. {agent} har ikke bekræftet det endnu.",
+  "agents.question.held": "Valgt: {answer}. Intet sendes, før de andre spørgsmål har et svar.",
   "agents.question.together": "Spørgsmål, der stilles samlet, besvares samlet, når hvert har et svar.",
   "agents.question.timedOut": "fristen udløb, ubesvaret",
   "agents.approval.elsewhere":
@@ -3424,6 +3425,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Muses skills i dette projekt: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse viser ingen skills i dette projekt.",
   "settings.hostPlugins.museSaid": "Muse siger: {said}",
+  "settings.hostPlugins.codexSkills": "Codex' skills i dette projekt: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex viser ingen skills i dette projekt.",
+  "settings.hostPlugins.codexSkillsNote": "Codex' liste over skills: {said}.",
+  "settings.hostPlugins.notListed": "{host} viser det ikke på sin liste.",
+  "settings.hostPlugins.notAsked": "{host} blev ikke spurgt, så det vides ikke, om den har dette plugin.",
+  "settings.hostPlugins.notRead":
+    "{host} gav ingen pluginliste, som Tervin kunne læse, så det vides ikke, om den har dette plugin.",
   "settings.hostPlugins.held": "Muse holder dette tilbage, indtil du godkender det.",
   "settings.hostPlugins.activate": "Aktivér på Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6870,6 +6878,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "afvist",
   "runs.ran": "kørte",
   "runs.exit": "exit {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker-session",
+  "runs.circuitBreakerSessionWasOpen":
+    "Denne session var åben under dette Run og stadig åben, da dens log blev læst. Dette er de poster, circuit-breaker gav; en post behøver ikke komme fra dette Run.",
+  "runs.circuitBreakerLogIsEmpty": "Sessionens log har ingen poster.",
+  "runs.recordedByCircuitBreaker": "registreret af circuit-breaker",
   "runs.byScriptsWardenMjs": "af scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Spor for valgt Run",
   "runs.run2": "Run {id}",
@@ -9319,6 +9332,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Intet er åbent.",
   "specs.stillOpen": "{did} {open} stadig åbne.",
   "specs.decidedHereAt": "Afgjort her kl. {at}: {answer}",
+  "specs.askedByTheAgent": "spurgt af agenten, mens den arbejdede",
   "specs.recordedByOrbitAs": "registreret af orbit som {foreignId}",
   "specs.on": "på {taskKey}",
   "specs.unblocks": "frigør {unblocks}",

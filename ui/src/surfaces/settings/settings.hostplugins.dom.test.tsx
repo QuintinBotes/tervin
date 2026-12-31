@@ -39,6 +39,7 @@ function answer(
     rows,
     muse_marketplaces: [],
     muse_skills: null,
+    codex_skills: null,
     read_at: "2026-12-17T09:41:07Z",
   };
 }
@@ -136,6 +137,50 @@ describe("host plugin rows", () => {
     const said = "project skills skipped because workspace is untrusted";
     const view = await draw({ ...answer([]), muse_skills: { names: [], said: [said] } });
     expect(view.getByTestId("host-plugins-muse-skills").textContent).toBe(`Muse says: ${said}`);
+  });
+
+  it("codexs_project_skills_are_drawn_as_codex_gave_them_with_its_own_words_for_the_rest", async () => {
+    const line = async (names: string[], said: string[]) => {
+      const view = await draw({ ...answer([]), codex_skills: { names, said } });
+      const text = view.getByTestId("host-plugins-codex-skills").textContent;
+      cleanup();
+      return text;
+    };
+    expect(await line(["speckit-plan", "speckit-tasks"], ["old is turned off"])).toBe(
+      "Codex's skills in this project: speckit-plan, speckit-tasks Codex's skill list: old is turned off.",
+    );
+    expect(await line([], [])).toBe("Codex lists no skills in this project.");
+    expect(await line([], ["`codex app-server` did not answer in 10 s"])).not.toContain("no skills");
+  });
+
+  it("orbits_row_says_of_each_host_that_it_lists_it_does_not_or_gave_no_answer", async () => {
+    const orbit = [{ name: "orbit", cells: [cell({ version: "0.4.1" })] }];
+    const said = async (rows: api.HostPluginRow[], codex: api.HostAnswer) => {
+      const view = await draw(answer(rows, { codex }));
+      const row = view.getByTestId("host-plugin-orbit");
+      const cells = within(row).queryAllByTestId("host-plugin-cell").map((l) => l.textContent);
+      const absent = within(row).queryAllByTestId(/^host-plugin-absent-/).map((l) => l.textContent);
+      cleanup();
+      return [...cells, ...absent];
+    };
+    const installed = "Claude 0.4.1 from quintinbotes";
+    const notListed = "Codex does not list it.";
+    const notAsked = "Codex was not asked, so whether it has this is not known.";
+    const notRead = "Codex gave no plugin list Tervin could read, so whether it has this is not known.";
+    const muse = "Muse does not list it.";
+    expect(await said(orbit, { kind: "listed" })).toEqual([installed, notListed, muse]);
+    expect(await said(orbit, { kind: "no_plugins" })).toEqual([installed, notListed, muse]);
+    expect(await said(orbit, { kind: "not_installed" })).toEqual([installed, notAsked, muse]);
+    expect(await said(orbit, { kind: "unproven", reason: "x" })).toEqual([installed, notAsked, muse]);
+    expect(await said(orbit, { kind: "failed", reason: "x" })).toEqual([installed, notRead, muse]);
+    expect(await said(orbit, { kind: "timed_out" })).toEqual([installed, notRead, muse]);
+    // No host lists it: the row is there all the same.
+    expect(await said([], { kind: "timed_out" })).toEqual(["Claude does not list it.", notRead, muse]);
+  });
+
+  it("a_row_other_than_orbits_lists_only_the_hosts_that_have_it", async () => {
+    const view = await draw(answer([{ name: "ponytail", cells: [cell()] }]));
+    expect(within(view.getByTestId("host-plugin-ponytail")).queryAllByTestId(/^host-plugin-absent-/)).toEqual([]);
   });
 
   it("the_plugins_codex_keeps_at_openai_are_said_to_be_missing_only_where_codex_answered", async () => {

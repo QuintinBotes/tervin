@@ -254,7 +254,8 @@ start from its sheet, and Tervin hands the change set to that Thread and to no s
 plugin lists** when Settings, Agent tools opens and by the features that look for an installed plugin.
 Tervin sends nothing, but Codex, with its own sign-in, asks chatgpt.com which of its plugins your
 account has (observed on 0.180.0); Tervin turns off the larger catalogue request it would also make.
-What `claude` and `muse` send while listing was not observed. And **the model endpoint client respects proxy settings** in the environment
+For the open project Settings also starts `codex app-server`, asks it which skills it finds there and ends it: no Codex thread is
+opened, and what a signed-in Codex sends while it starts was not observed. What `claude` and `muse` send while listing was not observed. And **the model endpoint client respects proxy settings** in the environment
 (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`). The provider test in
 `agent-runtime/src/models.rs` uses no proxy. Its button names one destination, and a network
 that requires a proxy for it answers "could not establish" with the error's kind. The ACP registry

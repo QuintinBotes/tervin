@@ -312,6 +312,10 @@ before its own rules, for every agent that asks Tervin.
   agent asks Tervin nothing. Review's Circuit breaker section has the hypotheses, experiments, gates and
   `cb check-stop`'s answer, and only there can you acknowledge a hypothesis, interrupt or end the session. A running Agent's own copy
   with nothing uncommitted has no diff to choose, so its session is offered there by name.
+- **Its log is under a Run in History, Runs**, where the session was seen while the Run's command ran and
+  was still open when its log was read. Each entry reads "recorded by circuit-breaker", and one need not
+  come from that Run. Nothing is drawn for a command that ended before `cb` answered or started while
+  four others were being asked about, for a session that was ended, or for one whose `cb` gives it no id.
 - **The merge queue asks it too.** Before a queued Task is rebased, `cb check-stop` is read in its
   worktree. `unsupported` stops the merge and says what is missing; anything else is shown on the row
   and stops nothing, and the project's own checks still run.
@@ -382,6 +386,9 @@ in, whatever the resume asks for, so Tervin sets the mode again and opens the Th
 answers that it asks (`a_session_left_in_allow_all_is_put_back_to_asking_before_it_is_handed_over`).
 A request shows how Muse split the command and the rule it suggests, as text: Tervin writes no rule
 from it. A question is answered on its card in Agents; one nobody touches can time out, and says so.
+The answer is kept as a decision once Muse has accepted it, and not before. A question whose agent is no longer
+running here says so and offers no option. Muse is the only agent whose own questions Tervin answers: Codex's and
+Claude Code's are refused, and the agent is told so.
 Every `muse` Tervin starts runs with `MUSE_NO_AUTO_UPDATE=1`, because the launcher otherwise
 checks for an update with `curl` on every invocation.
 
@@ -1888,11 +1895,14 @@ profile's own variables so a profile cannot clear or forge it, and every process
 inherits it. A pane you type in never carries it, even in a Tervin started from inside a Thread.
 
 It is a marker, not a boundary: the agent can unset it, as it can unset `CLAUDECODE`. It exists
-so a tool with human-only verbs can tell a launched agent from you. Unknot is that tool, and
-Unknot does not read `TERVIN_AGENT` yet; until it does, a Codex or Muse Thread's shell is treated
-by Unknot as it treats any process, and what still stops an agent at `unknot approve` is Unknot's
-own check at your terminal. A host you start yourself by typing `codex` or `claude` into a pane
-carries no marker.
+so a tool with human-only verbs can tell a launched agent from you. Unknot is that tool: with the
+marker set it refuses `unknot accept`, `unknot approve` and its other human-only commands, as it does
+under `CLAUDECODE`. Approving with a passkey still works there, because you confirm it yourself. That
+needs an Unknot built with [its pull request 658](https://github.com/QuintinBotes/unknot/pull/658),
+which the 0.5.1 release does not have. Without it, or once an agent unsets the marker, Unknot loses this
+sign that the shell is an agent's: a Codex or Muse Thread's shell on a terminal can then pass for yours,
+and what is left in front of `unknot approve` is the passphrase or the passkey it asks you for. A host you
+start yourself by typing `codex` or `claude` into a pane carries no marker.
 
 ## Attachments
 

@@ -1354,6 +1354,8 @@ pub struct AppState {
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
     /// The agents blocked on a person right now. See [`Holds`].
     pub holds: Arc<Holds>,
+    /// Answers to agents' questions, under way (spec 032 US5).
+    pub agent_answers: crate::agent_questions::Answers,
     /// A form answers only the host request that opened it. It grants no permission.
     pub(crate) thread_forms: Arc<ThreadForms>,
     /// What each Thread launched for a Task is held to. See [`LaunchTerms`].
@@ -1848,6 +1850,7 @@ impl AppState {
         let state = Arc::new(Self {
             held: crate::holds::Held::default(),
             holds: Arc::default(),
+            agent_answers: Default::default(),
             thread_forms: Arc::default(),
             launch_terms: Arc::default(),
             token_limits: Mutex::default(),
@@ -5582,7 +5585,7 @@ impl TervinArbiter {
         // thread the instant it is posted, and a person with the approval sheet already open
         // can press sooner than that: either would reach `resolve_request`, find nothing
         // waiting, and leave the agent to wait out its hold for an answer already given.
-        let held = |request: &mut rules_engine::ApprovalRequest| {
+        let mut held = |request: &mut rules_engine::ApprovalRequest| {
             until = wait.and_then(|budget| asked.checked_add(budget));
             woken = Some(self.holds.hold(request.id.clone(), until));
             if let Some(call) = call_id {
@@ -5664,19 +5667,20 @@ impl TervinArbiter {
             let (find, cwd) = (Arc::clone(&self.publish_guard), cwd.to_string());
             tokio::task::spawn_blocking(move || {
                 let budget = deadline.saturating_duration_since(std::time::Instant::now());
-                find()?.check(&name, &shown, &cwd, budget)
+                find().map_or(Ok(None), |guard| guard.check(&name, &shown, &cwd, budget))
             })
             .await
             .unwrap_or_else(|_| {
-                Some(crate::publish_guard::Refusal {
+                Err(crate::publish_guard::Refusal {
                     reason: crate::publish_guard::UNREADABLE.to_string(),
                     authority: "tervin".to_string(),
                 })
             })
         } else {
-            None
+            Ok(None)
         };
-        let scanned = stopped.or(scanned);
+        let noted = scanned.as_ref().ok().cloned().flatten();
+        let scanned = stopped.or(scanned.err());
         let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
         let decision = match scanned {
             _ if refused_by_role.is_some() => Decision::Deny {
@@ -5690,10 +5694,17 @@ impl TervinArbiter {
                 reason: refused.reason,
                 matched_rule: None,
             },
-            None => {
-                self.rules
-                    .evaluate_waiting(&action, kind, subject.as_ref(), &ctx, answering, held)
-            }
+            None => self.rules.evaluate_waiting(
+                &action,
+                kind,
+                subject.as_ref(),
+                &ctx,
+                answering,
+                |request| {
+                    request.scan_notice = noted;
+                    held(request);
+                },
+            ),
         };
 
         let decision = match decision {
@@ -7594,6 +7605,55 @@ mod tests {
         assert!(!entries
             .iter()
             .any(|e| e.decision.as_deref() == Some("held")));
+    }
+
+    #[tokio::test]
+    async fn what_the_scan_said_without_refusing_reaches_the_person_and_its_silence_says_nothing() {
+        // Spec 026 T013: the plugin with no config, and then a scan that printed nothing.
+        let sentence = "publish-guard is installed but has no config at /x/config.json; run \
+                        publish-guard init to protect your repositories.";
+        for (printed, expected) in [
+            (
+                format!(r#"{{"systemMessage":"{sentence}"}}"#),
+                Some(sentence),
+            ),
+            (String::new(), None),
+        ] {
+            let (mut arbiter, dir) = arbiter();
+            let script = dir.path().join("guard");
+            std::fs::write(
+                &script,
+                format!("cat >/dev/null\nprintf '%s' '{printed}'\n"),
+            )
+            .unwrap();
+            arbiter.publish_guard = Arc::new(move || {
+                Some(crate::publish_guard::Guard {
+                    node: "/bin/sh".into(),
+                    script: script.clone(),
+                    env: Vec::new(),
+                })
+            });
+            let arbiter = Arc::new(arbiter);
+            let asking = Arc::clone(&arbiter);
+            let held = tokio::spawn(async move {
+                let thread = ThreadId::new();
+                let input = serde_json::json!({ "command": "git push origin main" });
+                let asked = ArbiterRequest {
+                    wait: Some(Duration::from_secs(20)),
+                    ..ask(&thread, "execute", &input)
+                };
+                matches!(asking.decide(asked).await, ArbiterDecision::Allow)
+            });
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            while arbiter.rules.pending_count() == 0 && std::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let pending = arbiter.rules.pending_requests();
+            assert_eq!(pending.len(), 1, "the rules still ask a person");
+            assert_eq!(pending[0].scan_notice.as_deref(), expected);
+            assert!(!pending[0].reason.contains("publish-guard"));
+            held.abort();
+        }
     }
 
     /// #836: a real writer holds the database for longer than the agent waits.

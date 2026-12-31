@@ -1568,6 +1568,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Można wybrać więcej niż jedno, a potem wysłać razem.",
   "agents.question.send": "Wyślij odpowiedź",
   "agents.question.sent": "Wybrano: {answer}. {agent} jeszcze tego nie potwierdził.",
+  "agents.question.held":
+    "Wybrano: {answer}. Nic nie zostanie wysłane, dopóki pozostałe pytania nie mają odpowiedzi.",
   "agents.question.together": "Pytania zadane razem dostają odpowiedź razem, gdy każde ma odpowiedź.",
   "agents.question.timedOut": "minął czas, bez odpowiedzi",
   "agents.approval.elsewhere":
@@ -3489,6 +3491,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Umiejętności Muse w tym projekcie: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse nie wymienia umiejętności w tym projekcie.",
   "settings.hostPlugins.museSaid": "Muse mówi: {said}",
+  "settings.hostPlugins.codexSkills": "Umiejętności Codex w tym projekcie: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex nie wymienia umiejętności w tym projekcie.",
+  "settings.hostPlugins.codexSkillsNote": "Lista umiejętności Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} tego nie wymienia.",
+  "settings.hostPlugins.notAsked": "Nie zapytano {host}, więc nie wiadomo, czy ma tę wtyczkę.",
+  "settings.hostPlugins.notRead":
+    "{host} nie podał listy wtyczek, którą Tervin mógłby odczytać, więc nie wiadomo, czy ma tę wtyczkę.",
   "settings.hostPlugins.held": "Muse wstrzymuje to do twojego zatwierdzenia.",
   "settings.hostPlugins.activate": "Aktywuj w Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6988,6 +6997,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "odmówiono",
   "runs.ran": "wykonano",
   "runs.exit": "kod wyjścia {exit}",
+  "runs.circuitBreakerSession": "Sesja circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Ta sesja była otwarta podczas tego Runu i nadal była otwarta, gdy odczytano jej log. To są wpisy, które podał circuit-breaker; wpis nie musi pochodzić z tego Runu.",
+  "runs.circuitBreakerLogIsEmpty": "Log sesji nie ma wpisów.",
+  "runs.recordedByCircuitBreaker": "zapisane przez circuit-breaker",
   "runs.byScriptsWardenMjs": "przez scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Ślad wybranego runu",
   "runs.run2": "Run {id}",
@@ -9472,6 +9486,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Nic nie jest otwarte.",
   "specs.stillOpen": "{did} nadal otwarte: {open}.",
   "specs.decidedHereAt": "Zdecydowano tutaj o {at}: {answer}",
+  "specs.askedByTheAgent": "zapytane przez agenta w trakcie pracy",
   "specs.recordedByOrbitAs": "zapisane przez orbit jako {foreignId}",
   "specs.on": "na {taskKey}",
   "specs.unblocks": "odblokowuje {unblocks}",

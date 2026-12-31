@@ -1571,6 +1571,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Se pot alege mai multe și se trimit împreună.",
   "agents.question.send": "Trimiteți răspunsul",
   "agents.question.sent": "Ales: {answer}. {agent} nu a confirmat încă.",
+  "agents.question.held":
+    "Ales: {answer}. Nu se trimite nimic până când celelalte întrebări nu au un răspuns.",
   "agents.question.together": "Întrebările puse împreună primesc răspuns împreună, după ce fiecare are unul.",
   "agents.question.timedOut": "expirată, fără răspuns",
   "agents.approval.elsewhere":
@@ -3507,6 +3509,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Skill-urile Muse din acest proiect: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse nu listează niciun skill în acest proiect.",
   "settings.hostPlugins.museSaid": "Muse spune: {said}",
+  "settings.hostPlugins.codexSkills": "Skill-urile Codex din acest proiect: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex nu listează niciun skill în acest proiect.",
+  "settings.hostPlugins.codexSkillsNote": "Lista de skill-uri Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} nu îl listează.",
+  "settings.hostPlugins.notAsked": "{host} nu a fost întrebat, deci nu se știe dacă îl are.",
+  "settings.hostPlugins.notRead":
+    "{host} nu a dat o listă de plugin-uri pe care Tervin să o poată citi, deci nu se știe dacă îl are.",
   "settings.hostPlugins.held": "Muse ține asta până o aprobați.",
   "settings.hostPlugins.activate": "Activați în Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -7039,6 +7048,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "refuzat",
   "runs.ran": "rulat",
   "runs.exit": "cod de ieșire {exit}",
+  "runs.circuitBreakerSession": "Sesiune circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Această sesiune era deschisă în timpul acestui Run și era încă deschisă când i s-a citit jurnalul. Acestea sunt intrările date de circuit-breaker; o intrare nu provine neapărat din acest Run.",
+  "runs.circuitBreakerLogIsEmpty": "Jurnalul sesiunii nu are intrări.",
+  "runs.recordedByCircuitBreaker": "înregistrat de circuit-breaker",
   "runs.byScriptsWardenMjs": "de scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Urma rulării selectate",
   "runs.run2": "Run {id}",
@@ -9559,6 +9573,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Nimic nu este deschis.",
   "specs.stillOpen": "{did} {open} încă deschise.",
   "specs.decidedHereAt": "S-a decis aici la {at}: {answer}",
+  "specs.askedByTheAgent": "întrebat de agent în timp ce lucra",
   "specs.recordedByOrbitAs": "înregistrat de orbit ca {foreignId}",
   "specs.on": "pe {taskKey}",
   "specs.unblocks": "deblochează {unblocks}",

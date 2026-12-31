@@ -1570,6 +1570,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Galima pasirinkti daugiau nei vieną, tada siųsti kartu.",
   "agents.question.send": "Siųsti atsakymą",
   "agents.question.sent": "Pasirinkta: {answer}. {agent} to dar nepatvirtino.",
+  "agents.question.held": "Pasirinkta: {answer}. Nieko nesiunčiama, kol kiti klausimai neturi atsakymo.",
   "agents.question.together": "Kartu užduoti klausimai atsakomi kartu, kai kiekvienas turi atsakymą.",
   "agents.question.timedOut": "baigėsi laikas, neatsakyta",
   "agents.approval.elsewhere":
@@ -3484,6 +3485,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Muse įgūdžiai šiame projekte: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse šiame projekte neišvardija įgūdžių.",
   "settings.hostPlugins.museSaid": "Muse sako: {said}",
+  "settings.hostPlugins.codexSkills": "Codex įgūdžiai šiame projekte: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex šiame projekte neišvardija įgūdžių.",
+  "settings.hostPlugins.codexSkillsNote": "Codex įgūdžių sąrašas: {said}.",
+  "settings.hostPlugins.notListed": "{host} jo neišvardija.",
+  "settings.hostPlugins.notAsked": "Programos {host} neklausta, todėl nežinoma, ar ji turi šį įskiepį.",
+  "settings.hostPlugins.notRead":
+    "Programa {host} nepateikė įskiepių sąrašo, kurį Tervin galėtų perskaityti, todėl nežinoma, ar ji turi šį įskiepį.",
   "settings.hostPlugins.held": "Muse tai sulaiko, kol nepatvirtinsite.",
   "settings.hostPlugins.activate": "Aktyvinti programoje Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6981,6 +6989,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "atmesta",
   "runs.ran": "įvykdyta",
   "runs.exit": "išėjimo kodas {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker seansas",
+  "runs.circuitBreakerSessionWasOpen":
+    "Šis seansas buvo atviras per šį paleidimą ir tebebuvo atviras, kai buvo perskaitytas jo žurnalas. Tai įrašai, kuriuos pateikė circuit-breaker; įrašas nebūtinai yra iš šio paleidimo.",
+  "runs.circuitBreakerLogIsEmpty": "Seanso žurnale įrašų nėra.",
+  "runs.recordedByCircuitBreaker": "įrašė circuit-breaker",
   "runs.byScriptsWardenMjs": "nurodė scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Pasirinkto paleidimo seka",
   "runs.run2": "Paleidimas {id}",
@@ -9476,6 +9489,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Nieko atviro nėra.",
   "specs.stillOpen": "{did} Vis dar atvira: {open}.",
   "specs.decidedHereAt": "Nuspręsta čia {at}: {answer}",
+  "specs.askedByTheAgent": "agentas paklausė dirbdamas",
   "specs.recordedByOrbitAs": "orbit įrašyta kaip {foreignId}",
   "specs.on": "užduotyje {taskKey}",
   "specs.unblocks": "atblokuoja {unblocks}",

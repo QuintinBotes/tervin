@@ -398,7 +398,7 @@ pub fn resolve(
         Err(e) => (None, Some(e.message)),
     };
     Ok(QuestionResolved {
-        decision: DecisionView::from(&decision),
+        decision: Some(DecisionView::from(&decision)),
         spec,
         reread_problem,
     })

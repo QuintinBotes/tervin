@@ -686,3 +686,40 @@ describe("a request Muse asked", () => {
     expect(container.textContent).not.toContain("too late");
   });
 });
+
+describe("what publish-guard said of a publish (spec 026 T013)", () => {
+  const said = "publish-guard is installed but has no config at /x/config.json; run publish-guard init to protect your repositories.";
+  const surfaces = (request: api.ApprovalRequest) => {
+    useWorkspace.setState({ pendingApprovals: [request], notices: [] });
+    return [
+      () => render(<ApprovalSheet />),
+      () => render(<ApprovalCard request={request} total={1} />),
+    ];
+  };
+
+  it("a_missing_config_is_one_partial_row_after_blast_paths_in_the_plugins_words", () => {
+    const blast = {
+      named: [{ text: "../x", resolved: "/tmp/x", reach: "outside_worktree", destructive: false }],
+      widenings: [],
+    } as unknown as api.BlastRadius;
+    for (const show of surfaces({ ...pendingRequest(), action: "git push", blast, scan_notice: said })) {
+      const view = show();
+      const row = view.getByTestId("approval-publish-guard");
+      expect(row.textContent).toBe(`publish-guardPartial${said}`);
+      const paths = view.queryByTestId("approval-blast-paths");
+      if (paths) {
+        expect(paths.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+      cleanup();
+    }
+  });
+
+  it("silence_is_neither_checked_nor_not_protected", () => {
+    for (const show of surfaces({ ...pendingRequest(), action: "git push" })) {
+      const view = show();
+      expect(view.queryByTestId("approval-publish-guard")).toBeNull();
+      expect(view.container.textContent).not.toMatch(/publish-guard|not protected|nothing is protected/i);
+      cleanup();
+    }
+  });
+});

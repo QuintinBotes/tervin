@@ -693,7 +693,10 @@ budget. A deny refuses before any sheet opens, with the plugin's reason, which n
 and its audit row's authority is `publish-guard <version>` with the report's first line; past the
 budget, with an answer it cannot read, or with no `node` to run it, Tervin refuses under its own
 name. A clean scan, a missing config or a missing plugin leaves the decision
-to the rules. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
+to the rules. With no config the plugin says so in one sentence, which the request carries as
+`scan_notice` and the approval draws as `Partial`. It prints nothing for a clean scan and nothing for an
+owner it does not protect, so its silence is drawn as nothing. A finding never reaches an approval,
+because its refusal opens none. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
 typed in a pane is not scanned.
 
 `tervin-app/src/circuit_breaker.rs` (spec 022) asks circuit-breaker, a separate program that keeps a
@@ -719,6 +722,15 @@ phase the record was made in; anything less stays "reported by the agent". `tell
 `cb acknowledge`, `cb interrupt` and `cb end`, which `cb` refuses to an agent: its command answers a
 press in Review in a workspace window, writes one Ledger row as the person's, and has no `tervin ctl`
 verb and no MCP tool.
+
+A Run's trace draws that session's log only where the session was seen while the Run went on and is
+still the open one (`run_log`). `command_started` reads the session's `id` as a Block starts, and
+`session_during` gives it to the Block's Run only if the reading was back by the time the command ended.
+`cb` is asked each time and not `phases`' cache, whose answer could be from before the command; four
+readings at most are under way at once, each for two seconds at most, and a command past that has none. It is kept in `run_breaker_sessions`, beside the ledger and outside the seal. A command quicker than
+`cb`, a Run with no Block, a session with no `id` (a `cb` from before circuit-breaker's 63) and one that
+was ended draw nothing. Equal ids say that the session was open during the Run and never that an entry
+came from it, so each entry reads "recorded by circuit-breaker".
 
 A refusal's Run is named after the audit row that says who refused and why: `refused-<audit id>`, set by
 the recorder, which writes the two in order. The id is inside the seal, so what joins them is too; the
@@ -2035,8 +2047,17 @@ it. A timed-out question is never an answer and never consent, whether the windo
 card not yet drawn, or drawn and untouched. Engagement (`userInput/engaged`, which stops Muse's
 countdown) is sent on the person's first interaction with the card and never on its display,
 because Muse's schema defines it as "the user started interacting"; `thread_question_engaged` is
-the window's report of that, and `thread_answer_question` is a press. Both refuse for a runtime
-that asks nothing.
+the window's report of that, and an answer is a press, passed on by `question_resolve`. Both refuse for
+a runtime that asks nothing.
+
+`tervin-app/src/agent_questions.rs` (spec 032 US5) passes that press on and keeps it as one `agent`
+decision. The running session is asked whether the question can still be answered (`open_question`)
+before an option on the card can be pressed, so one whose agent has gone, or that a restart left behind,
+says why and offers nothing. The answer goes to the adapter first, and a row is written only for what
+`answer_question` says the runtime took: Muse takes a prompt whole, so an answer held for the
+prompt's other question is no decision yet, and one Muse did not say it accepted is none at all. A quit
+waits for the rows of answers under way. The row
+is on the Thread's Task and never its Spec, and no open count reads it, as with an Orbit run's.
 
 ### ACP 2 is one file beside the first version, and never claims a refusal held
 
@@ -2526,11 +2547,12 @@ Tervin's own environment by name and presence. No field on the wire can hold a k
 
 `tervin-app/src/host_plugins.rs` draws Settings' plugin rows from the plugin list each of `claude`,
 `codex` and `muse` prints as JSON, with Claude's and Muse's marketplace lists for where a marketplace
-came from (spec 004). A row exists because a host listed the plugin and each cell names the host it
+came from (spec 004). A row exists because a host listed the plugin, Orbit's apart, and each cell names the host it
 came from; Tervin infers nothing from a cache or a marketplace folder. Each list is bounded by
 `HOST_LIST_TIMEOUT` and the hosts are read side by side. Codex is asked without its remote catalogue,
-which did not answer in two minutes, and the rows say what that leaves out. A skill is a name Muse
-gives, or a directory name under the `skills/` of the install path Claude reports, and nothing under
+which did not answer in two minutes, and the rows say what that leaves out. Orbit has a row once
+the hosts were read, and it says of a host without a line whether it leaves Orbit out or gave no list. A skill is a name
+Muse gives, one Codex's `app-server` gives for the open project (`skills/list`, and no thread), or a directory name under the `skills/` of the install path Claude reports, and nothing under
 it is opened. Muse's list does not say which hooks wait for the person's review, so a plugin that
 declares any is asked about once more with `plugins inspect`, for Settings only; where that gives no
 answer nothing is offered for approval. Nothing here writes: installing on a host, and approving on Muse, is
@@ -4357,7 +4379,7 @@ caching its answer included.
 
 Every Thread Tervin launches carries `TERVIN_AGENT=<runtime id>` (`LaunchConfig::with_agent_marker`),
 written last so a profile cannot clear it, and a pane removes it. It is a marker for tools such as
-Unknot, not a boundary: the agent can unset it.
+Unknot, not a boundary: the agent can unset it. Unknot reads it from its pull request 658 on.
 
 ## The ledger is a table nothing may change
 

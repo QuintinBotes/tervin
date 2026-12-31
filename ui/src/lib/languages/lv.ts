@@ -1545,6 +1545,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Var izvēlēties vairāk nekā vienu un tad nosūtīt kopā.",
   "agents.question.send": "Nosūtīt atbildi",
   "agents.question.sent": "Izvēlēts: {answer}. {agent} to vēl nav apstiprinājis.",
+  "agents.question.held":
+    "Izvēlēts: {answer}. Nekas netiek nosūtīts, līdz arī pārējiem jautājumiem ir atbilde.",
   "agents.question.together": "Kopā uzdotus jautājumus atbild kopā, kad katram ir atbilde.",
   "agents.question.timedOut": "iztecēja laiks, neatbildēts",
   "agents.approval.elsewhere":
@@ -3427,6 +3429,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Muse prasmes šajā projektā: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse šajā projektā neuzskaita prasmes.",
   "settings.hostPlugins.museSaid": "Muse saka: {said}",
+  "settings.hostPlugins.codexSkills": "Codex prasmes šajā projektā: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex šajā projektā neuzskaita prasmes.",
+  "settings.hostPlugins.codexSkillsNote": "Codex prasmju saraksts: {said}.",
+  "settings.hostPlugins.notListed": "{host} to neuzskaita.",
+  "settings.hostPlugins.notAsked": "{host} netika jautāts, tāpēc nav zināms, vai tam ir šis spraudnis.",
+  "settings.hostPlugins.notRead":
+    "{host} nesniedza spraudņu sarakstu, ko Tervin varētu nolasīt, tāpēc nav zināms, vai tam ir šis spraudnis.",
   "settings.hostPlugins.held": "Muse to tur, līdz apstiprināt.",
   "settings.hostPlugins.activate": "Aktivizēt Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6883,6 +6892,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "atteikts",
   "runs.ran": "izpildīts",
   "runs.exit": "izeja {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker sesija",
+  "runs.circuitBreakerSessionWasOpen":
+    "Šī sesija bija atvērta šī Run laikā un joprojām bija atvērta, kad tika nolasīts tās žurnāls. Šie ir ieraksti, ko sniedza circuit-breaker; ieraksts var arī nebūt no šī Run.",
+  "runs.circuitBreakerLogIsEmpty": "Sesijas žurnālā nav ierakstu.",
+  "runs.recordedByCircuitBreaker": "pierakstījis circuit-breaker",
   "runs.byScriptsWardenMjs": "atteica scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Izvēlētā run trase",
   "runs.run2": "Run {id}",
@@ -9330,6 +9344,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Nekas nav atvērts.",
   "specs.stillOpen": "{did} {open} vēl atvērts.",
   "specs.decidedHereAt": "Izlemts šeit {at}: {answer}",
+  "specs.askedByTheAgent": "aģents to jautāja, kamēr strādāja",
   "specs.recordedByOrbitAs": "orbit pierakstījis kā {foreignId}",
   "specs.on": "pie {taskKey}",
   "specs.unblocks": "atbloķē {unblocks}",

@@ -1560,6 +1560,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Meer as een kan gekies word, en dan saam gestuur word.",
   "agents.question.send": "Stuur antwoord",
   "agents.question.sent": "Gekies: {answer}. {agent} het dit nog nie bevestig nie.",
+  "agents.question.held": "Gekies: {answer}. Niks word gestuur totdat die ander vrae 'n antwoord het nie.",
   "agents.question.together": "Vrae wat saam gevra is, word saam beantwoord sodra elkeen 'n antwoord het.",
   "agents.question.timedOut": "tyd verstreke, onbeantwoord",
   "agents.approval.elsewhere":
@@ -3480,6 +3481,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Muse se skills in hierdie projek: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse lys geen skills in hierdie projek nie.",
   "settings.hostPlugins.museSaid": "Muse sê: {said}",
+  "settings.hostPlugins.codexSkills": "Codex se skills in hierdie projek: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex lys geen skills in hierdie projek nie.",
+  "settings.hostPlugins.codexSkillsNote": "Codex se skillslys: {said}.",
+  "settings.hostPlugins.notListed": "{host} lys dit nie.",
+  "settings.hostPlugins.notAsked": "{host} is nie gevra nie, dus is dit nie bekend of hy dit het nie.",
+  "settings.hostPlugins.notRead":
+    "{host} het geen pluginlys gegee wat Tervin kon lees nie, dus is dit nie bekend of hy dit het nie.",
   "settings.hostPlugins.held": "Muse hou dit terug totdat jy dit goedkeur.",
   "settings.hostPlugins.activate": "Aktiveer op Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -6973,6 +6981,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "geweier",
   "runs.ran": "geloop",
   "runs.exit": "afsluitkode {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker-sessie",
+  "runs.circuitBreakerSessionWasOpen":
+    "Hierdie sessie was oop tydens hierdie Run, en steeds oop toe sy log gelees is. Dit is die inskrywings wat circuit-breaker gegee het; 'n inskrywing hoef nie van hierdie Run te kom nie.",
+  "runs.circuitBreakerLogIsEmpty": "Die sessie se log het geen inskrywings nie.",
+  "runs.recordedByCircuitBreaker": "deur circuit-breaker aangeteken",
   "runs.byScriptsWardenMjs": "deur scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Gekose run-spoor",
   "runs.run2": "Run {id}",
@@ -9460,6 +9473,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Niks is oop nie.",
   "specs.stillOpen": "{did} {open} steeds oop.",
   "specs.decidedHereAt": "Hier om {at} besluit: {answer}",
+  "specs.askedByTheAgent": "deur die agent gevra terwyl dit gewerk het",
   "specs.recordedByOrbitAs": "deur orbit as {foreignId} aangeteken",
   "specs.on": "op {taskKey}",
   "specs.unblocks": "deblokkeer {unblocks}",

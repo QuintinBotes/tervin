@@ -48,6 +48,21 @@ commit is never reported as a failed Resolve. `spec_resolve_question`, `resolve_
 project is refused with `project_moved`, and nothing is recorded. The answer is held on the board and
 the question stays open until `clarifications_write` has put it in the file.
 
+*(2026-12-31, US5)* `question_resolve` also answers `agent`, with `labels: string[]`, the options picked
+exactly as offered. The adapter sends first and the row is written after its runtime accepted. `decision`
+in the reply is `null` when the answer is held until the prompt's other questions have one. Refusals, each
+writing no row: `empty_resolution`, `no_such_question`, `no_thread`, `question_not_open`, `question_changed`,
+`already_decided`, `answer_question` (the runtime did not take it). `board_unwritable` says the agent took
+the answer and Tervin could not record it. `thread_answer_question` is removed.
+
+## agent_question (US5)
+
+```ts
+agentQuestion(questionRef: string) => Promise<{ text_sha256: string }>
+```
+
+Whether an agent's question can be answered now, asked of its running session. Refuses with why not.
+
 ## question_list (US3)
 
 ```ts

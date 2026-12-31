@@ -2627,10 +2627,13 @@ pub async fn question_resolve(
         )
         .await?;
         return Ok(QuestionResolved {
-            decision: DecisionView::from(&decision),
+            decision: Some(DecisionView::from(&decision)),
             spec: None,
             reread_problem: None,
         });
+    }
+    if answer.source == DecisionSource::Agent {
+        return crate::agent_questions::answer(state.inner(), &answer).await;
     }
     let (board, store) = (state.work.clone(), state.store.clone());
     let root = state.project_root();
@@ -6425,6 +6428,10 @@ pub struct QuestionAnswer {
     #[serde(default)]
     pub chosen_option: Option<String>,
     pub answer: String,
+    /// The labels picked, exactly as offered, for an agent's question, which can take several.
+    /// Read for that source alone, and `answer` is not.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 /// What a Resolve recorded, and the Spec read again after it.
@@ -6433,7 +6440,9 @@ pub struct QuestionAnswer {
 /// reported as a Resolve that failed, because the answer is recorded either way.
 #[derive(Debug, Clone, Serialize)]
 pub struct QuestionResolved {
-    pub decision: DecisionView,
+    /// `None` only for an agent's question asked together with others: the answer is held until
+    /// each has one, nothing was sent, and so nothing is recorded.
+    pub decision: Option<DecisionView>,
     pub spec: Option<SpecDetail>,
     pub reread_problem: Option<String>,
 }
@@ -6485,7 +6494,8 @@ pub fn resolve_question(
         DecisionSource::Orbit if request.question_ref.starts_with(crate::grill::ID_PREFIX) => {
             resolve_grill_question(board, root, request, answer)
         }
-        other @ DecisionSource::Orbit => Err(CommandError::new(
+        // Both need the running program that asked, which `question_resolve` has and this has not.
+        other @ (DecisionSource::Orbit | DecisionSource::Agent) => Err(CommandError::new(
             "source_not_built",
             format!(
                 "Answering a {} question here is not built in this build.",
@@ -6586,7 +6596,7 @@ fn resolve_spec_question(
         Err(e) => (None, Some(e.message)),
     };
     Ok(QuestionResolved {
-        decision: DecisionView::from(&decision),
+        decision: Some(DecisionView::from(&decision)),
         spec,
         reread_problem,
     })
@@ -6668,7 +6678,7 @@ fn resolve_grill_question(
         Err(e) => (None, Some(e.message)),
     };
     Ok(QuestionResolved {
-        decision: DecisionView::from(&decision),
+        decision: Some(DecisionView::from(&decision)),
         spec,
         reread_problem,
     })
@@ -12542,6 +12552,7 @@ mod tests {
             .clone();
         let hash = block_engine::run::spec_hash(text);
         let answer = |text: &str| QuestionAnswer {
+            labels: Vec::new(),
             expected_project: None,
             source: DecisionSource::TervinSpec,
             question_ref: question.clone(),

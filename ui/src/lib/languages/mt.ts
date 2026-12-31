@@ -1568,6 +1568,8 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Tista' tagħżel aktar minn waħda, imbagħad jintbagħtu flimkien.",
   "agents.question.send": "Ibgħat it-tweġiba",
   "agents.question.sent": "Magħżul: {answer}. {agent} għadu ma kkonfermahx.",
+  "agents.question.held":
+    "Magħżul: {answer}. Ma jintbagħat xejn sakemm il-mistoqsijiet l-oħra jkollhom tweġiba.",
   "agents.question.together":
     "Mistoqsijiet li saru flimkien jiġu mwieġba flimkien, ladarba kull waħda jkollha tweġiba.",
   "agents.question.timedOut": "skada l-ħin, mingħajr tweġiba",
@@ -3510,6 +3512,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Skills ta' Muse f'dan il-proġett: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse ma jelenka l-ebda skills f'dan il-proġett.",
   "settings.hostPlugins.museSaid": "Muse jgħid: {said}",
+  "settings.hostPlugins.codexSkills": "Skills ta' Codex f'dan il-proġett: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex ma jelenka l-ebda skills f'dan il-proġett.",
+  "settings.hostPlugins.codexSkillsNote": "Il-lista ta' skills ta' Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} ma jelenkahx.",
+  "settings.hostPlugins.notAsked":
+    "{host} ma ġiex mistoqsi, għalhekk mhux magħruf jekk għandux dan il-plugin.",
+  "settings.hostPlugins.notRead":
+    "{host} ma ta l-ebda lista ta' plugins li Tervin seta' jaqra, għalhekk mhux magħruf jekk għandux dan il-plugin.",
   "settings.hostPlugins.held": "Muse jżomm dan sakemm tapprovah.",
   "settings.hostPlugins.activate": "Attiva fuq Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -7034,6 +7044,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "rifjutat",
   "runs.ran": "ħadem",
   "runs.exit": "ħruġ {exit}",
+  "runs.circuitBreakerSession": "Sessjoni circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Din is-sessjoni kienet miftuħa waqt din ir-Run, u kienet għadha miftuħa meta nqara l-log tagħha. Dawn huma l-entrati li ta circuit-breaker; entrata mhux bilfors ġejja minn din ir-Run.",
+  "runs.circuitBreakerLogIsEmpty": "Il-log tas-sessjoni m'għandu l-ebda entrata.",
+  "runs.recordedByCircuitBreaker": "irreġistrat minn circuit-breaker",
   "runs.byScriptsWardenMjs": "minn scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Traċċa tar-run magħżula",
   "runs.run2": "Run {id}",
@@ -9533,6 +9548,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Xejn mhu miftuħ.",
   "specs.stillOpen": "{did} {open} għadhom miftuħa.",
   "specs.decidedHereAt": "Deċiż hawn fi {at}: {answer}",
+  "specs.askedByTheAgent": "staqsieha l-aġent waqt li kien qed jaħdem",
   "specs.recordedByOrbitAs": "irreġistrat minn orbit bħala {foreignId}",
   "specs.on": "fuq {taskKey}",
   "specs.unblocks": "jiżblokka {unblocks}",

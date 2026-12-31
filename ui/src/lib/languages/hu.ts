@@ -1543,6 +1543,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Több is választható, majd együtt küldhető el.",
   "agents.question.send": "Válasz küldése",
   "agents.question.sent": "Választva: {answer}. {agent} még nem erősítette meg.",
+  "agents.question.held": "Választva: {answer}. Semmi nem megy el, amíg a többi kérdésre nincs válasz.",
   "agents.question.together": "Az együtt feltett kérdésekre együtt megy a válasz, amikor mindegyikre van.",
   "agents.question.timedOut": "időtúllépés, megválaszolatlan",
   "agents.approval.elsewhere":
@@ -3466,6 +3467,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "A Muse skilljei ebben a projektben: {names}",
   "settings.hostPlugins.museSkillsNone": "A Muse ebben a projektben egyetlen skillt sem sorol fel.",
   "settings.hostPlugins.museSaid": "A Muse ezt mondja: {said}",
+  "settings.hostPlugins.codexSkills": "A Codex skilljei ebben a projektben: {names}",
+  "settings.hostPlugins.codexSkillsNone": "A Codex ebben a projektben egyetlen skillt sem sorol fel.",
+  "settings.hostPlugins.codexSkillsNote": "A Codex skilljeinek listája: {said}.",
+  "settings.hostPlugins.notListed": "{host} nem sorolja fel.",
+  "settings.hostPlugins.notAsked":
+    "{host} nem lett megkérdezve, ezért nem ismert, hogy megvan-e benne ez a plugin.",
+  "settings.hostPlugins.notRead":
+    "{host} nem adott olyan pluginlistát, amelyet a Tervin be tudott olvasni, ezért nem ismert, hogy megvan-e benne ez a plugin.",
   "settings.hostPlugins.held": "A Muse ezt visszatartja, amíg jóvá nem hagyod.",
   "settings.hostPlugins.activate": "Aktiválás a Muse-on",
   "settings.hostPlugins.museMarketplaces":
@@ -6963,6 +6972,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "megtagadva",
   "runs.ran": "lefutott",
   "runs.exit": "kilépés {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker-munkamenet",
+  "runs.circuitBreakerSessionWasOpen":
+    "Ez a munkamenet nyitva volt a futás alatt, és a naplója beolvasásakor is nyitva volt még. Ezeket a bejegyzéseket adta a circuit-breaker; egy bejegyzés nem feltétlenül ebből a futásból származik.",
+  "runs.circuitBreakerLogIsEmpty": "A munkamenet naplójában nincs bejegyzés.",
+  "runs.recordedByCircuitBreaker": "a circuit-breaker rögzítette",
   "runs.byScriptsWardenMjs": "a scripts/warden.mjs által: {refusedBecause}",
   "runs.selectedRunTrace": "A kiválasztott futás nyomvonala",
   "runs.run2": "Futás: {id}",
@@ -9458,6 +9472,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Semmi nincs nyitva.",
   "specs.stillOpen": "{did} {open} még nyitott.",
   "specs.decidedHereAt": "Itt eldöntve ekkor: {at}: {answer}",
+  "specs.askedByTheAgent": "az agent kérdezte munka közben",
   "specs.recordedByOrbitAs": "az orbit ezként rögzítette: {foreignId}",
   "specs.on": "itt: {taskKey}",
   "specs.unblocks": "feloldja: {unblocks}",

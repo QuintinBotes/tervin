@@ -12,6 +12,29 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### What each agent host has, said for each host
+
+- Settings, Agent tools has a row for Orbit whether or not a host lists it. A host that leaves it out of its list says so, and a host
+  that was not asked or gave no list says that instead, never that Orbit is missing (#828).
+- It also names the skills Codex finds in the open project, as Codex lists them, beside Muse's. Codex is started for that answer and
+  ended; no agent runs (#99).
+
+### An agent's question is a decision
+
+- A question Muse asks names its runtime on the card, and your answer is kept as a decision once Muse has accepted it: on the Spec's Decided
+  list and in the Task's next launch prompt. An answer Muse did not accept is not kept (#828).
+- A question whose agent is gone, also after a restart, says why it cannot be answered and offers no option.
+
+### What your other tools say, where you look for it
+
+- An approval for a publish or a commit says when publish-guard is installed and has no config, in publish-guard's own words, marked
+  Partial. When publish-guard says nothing, Tervin draws nothing: silence is not a clean scan (#828).
+- History, Runs draws circuit-breaker's log under a Run when the same debugging session was seen while its command ran
+  and was still open when the log was read.
+  Each entry reads "recorded by circuit-breaker". It needs a circuit-breaker whose sessions have an id (#828).
+- Unknot refuses `accept` and `approve` in the shell of any agent Tervin launched, for as long as the agent leaves
+  Tervin's marker in place. It needs an Unknot built with its pull request 658, which the 0.5.1 release does not have (#828).
+
 ### Warden's answers in Tervin
 
 - **Ask Warden** on a Spec's Traceability adds what the project's Warden store holds for each named test: passing, failed with its first
@@ -20,6 +43,7 @@ marked superseded. Each entry below says what a person who used one of them does
 - In the merge queue, a project that has `scripts/warden.mjs` and `.warden/requirements.yaml` gets a Warden check after its own. BLOCK, a run with
   no tests and a suite that failed stop the Task with the reason; another WARN goes on. It runs the Vitest and Cargo suites and not the end-to-end, agent and snapshot steps, and says so.
 - It needs a built Warden command-line tool with `coverage` and `gate`. Where there is none, Tervin says where it looked, and in the queue the Task stops.
+
 ### ACP 2, for an agent you choose it for
 
 - Settings, Agents has a row for each ACP agent with the protocol version it is asked for and what a session at that version showed. **Request ACP 2**

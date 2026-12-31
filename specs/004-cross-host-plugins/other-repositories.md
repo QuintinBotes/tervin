@@ -1,5 +1,8 @@
 # What is left in the other repositories
 
+**2026-12-31: all of it is merged except orbit** (QuintinBotes/orbit#381). claude-stack has the check script and no workflow.
+What follows is the state of 2026-12-26.
+
 For the owner. Nothing here was changed in those repositories. Read on 2026-12-26 from each
 one's local `origin/main`, exported to a temporary folder, with `claude` 2.1.358, `codex` 0.180.0
 and `muse` 1.5.5. The edits below were applied to the exported copies, and then all six plugins

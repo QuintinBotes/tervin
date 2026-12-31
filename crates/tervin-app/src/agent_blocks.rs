@@ -461,6 +461,7 @@ pub fn apply(
 ) -> Option<Block> {
     // Told to the watch as a pane's Blocks are, so `ctl` can follow an agent's command too.
     if let Some(block) = &update.started {
+        crate::circuit_breaker::command_started(block);
         watch.started(block);
         app.tell("block://started", BlockSummary::from(block));
     }
@@ -484,6 +485,8 @@ pub fn persist<'a>(rows: &Rows, update: &'a BlockUpdate) -> Vec<&'a Block> {
     let mut stored = persist_finished(&rows.store, update);
     let mut abandoned = Vec::new();
     for block in &update.abandoned {
+        // No Run, so nothing to keep the reading for.
+        let _ = crate::circuit_breaker::session_during(block);
         if replayed(&rows.store, block) {
             continue;
         }
@@ -509,6 +512,7 @@ fn persist_finished(store: &Store, update: &BlockUpdate) -> bool {
     let Some(block) = &update.finished else {
         return true;
     };
+    let session = crate::circuit_breaker::session_during(block);
     if replayed(store, block) {
         return true;
     }
@@ -516,9 +520,12 @@ fn persist_finished(store: &Store, update: &BlockUpdate) -> bool {
         tracing::warn!("could not persist an agent Block: {e}");
         return false;
     }
-    if let Err(e) = crate::ledger::record_agent_block(store, block, update) {
-        tracing::warn!("could not record an agent's command in the ledger: {e}");
-        return false;
+    match crate::ledger::record_agent_block(store, block, update) {
+        Ok(run) => crate::circuit_breaker::keep_session(store, run, session),
+        Err(e) => {
+            tracing::warn!("could not record an agent's command in the ledger: {e}");
+            return false;
+        }
     }
     true
 }
