@@ -13,8 +13,8 @@ Tasks: 018 T030 (#828, #113), 001 T030 (#99), 038 T036's rest, 030 T025 and T026
 
 ## What changes
 
-1. **Orbit's row is always drawn**, and says of each host without a line one of three things: it does
-   not list it, it was not asked, or it was asked and gave no list. Interface only; the answers exist.
+1. **Orbit's row is drawn whether or not a host lists it**, and says of each host without a line one of three things: it does
+   not list it, it was not asked, or it gave no list Tervin could read. Interface only; the answers exist.
 2. **`HostPlugins.codex_skills`** (the protected part: one more field in the answer of the existing
    `host_plugins` command, and one more process). For the open project, and so for Settings only,
    `codex --disable remote_plugin app-server` is started, asked `initialize` and `skills/list`, and

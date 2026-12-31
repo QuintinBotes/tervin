@@ -10,7 +10,9 @@ case "$*" in
       case "$asked" in
         *'"initialize"'*) echo '{"id":0,"result":{}}' ;;
         *'"initialized"'*) echo '{"method":"remoteControl/status/changed","params":{}}' ;;
-        *'"skills/list"'*) cat "$here/codex-skills-list.json" ;;
+        *'"skills/list"'*)
+          cwd=${asked#*'"cwds":["'}
+          sed "s|/Users/dev/project|${cwd%%\"*}|g" "$here/codex-skills-list.json" ;;
       esac
     done ;;
   *) echo "fixture codex: unexpected arguments: $*" >&2; exit 64 ;;

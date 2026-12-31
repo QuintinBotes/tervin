@@ -4,8 +4,8 @@
  *
  * A row exists because a host listed the plugin, and each line under it says which host
  * answered. A host that did not answer says why in one sentence and draws no row; "not
- * found" is said only when the login shell answered (FR-007). Orbit's row is always drawn and
- * says of each host whether it lists it, does not, or gave no answer (spec 018 T030).
+ * found" is said only when the login shell answered (FR-007). Once the hosts were read Orbit has a row,
+ * which says of each host whether it lists it, does not, or gave no answer (spec 018 T030).
  *
  * Install is offered on a host only when another host reported the plugin from a marketplace
  * with a git URL (decision T026). Pressing it lists every line first; Run hands them to
@@ -61,7 +61,7 @@ function skillsLine(host: "codex" | "muse", { names, said }: { names: string[]; 
           ? t("settings.hostPlugins.codexSkillsNone")
           : t("settings.hostPlugins.museSkillsNone");
   const words = said.map((one) =>
-    host === "codex" ? t("settings.hostPlugins.codexSaid", { said: one }) : t("settings.hostPlugins.museSaid", { said: one }),
+    host === "codex" ? t("settings.hostPlugins.codexSkillsNote", { said: one }) : t("settings.hostPlugins.museSaid", { said: one }),
   );
   return [found, ...words].filter(Boolean).join(" ");
 }

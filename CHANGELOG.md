@@ -14,8 +14,8 @@ marked superseded. Each entry below says what a person who used one of them does
 
 ### What each agent host has, said for each host
 
-- Settings, Agent tools always has a row for Orbit. A host that does not have it says so, and a host that was not asked or gave no
-  list says that instead, never that Orbit is missing (#828).
+- Settings, Agent tools has a row for Orbit whether or not a host lists it. A host that leaves it out of its list says so, and a host
+  that was not asked or gave no list says that instead, never that Orbit is missing (#828).
 - It also names the skills Codex finds in the open project, as Codex lists them, beside Muse's. Codex is started for that answer and
   ended; no agent runs (#99).
 

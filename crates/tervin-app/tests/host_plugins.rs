@@ -282,7 +282,7 @@ fn codexs_project_skills_are_the_ones_it_calls_the_projects_and_the_rest_is_said
         skills.said,
         [
             "speckit-tasks is turned off",
-            "/Users/dev/project/.agents/skills/broken/SKILL.md: missing YAML frontmatter delimited by ---",
+            ".agents/skills/broken/SKILL.md: missing YAML frontmatter delimited by ---",
         ]
     );
     assert_eq!(
@@ -293,9 +293,59 @@ fn codexs_project_skills_are_the_ones_it_calls_the_projects_and_the_rest_is_said
 }
 
 #[test]
+fn a_failed_plugin_list_does_not_lose_the_skills_codex_gave() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let listed = fixtures("listed").join("codex");
+    write_script(
+        dir.path(),
+        "codex",
+        &format!(
+            r#"case "$*" in "plugin list"*) echo locked >&2; exit 1 ;; *) exec '{}' "$@" ;; esac"#,
+            listed.display()
+        ),
+    );
+    let read = read_for_settings(&[dir.path().to_path_buf()]);
+    assert!(matches!(
+        answer(&read, Host::Codex),
+        HostAnswer::Failed { .. }
+    ));
+    let skills = read.codex_skills.expect("Codex was asked");
+    assert_eq!(skills.names, ["speckit-plan"]);
+}
+
+#[test]
+fn a_skill_list_past_the_bound_says_it_is_cut() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let skill = r#"{"name":"a","scope":"repo","enabled":true}"#;
+    let skills = vec![skill; 201].join(",");
+    let list = format!(
+        r#"{{"id":1,"result":{{"data":[{{"cwd":"{}","skills":[{skills}],"errors":[]}}]}}}}"#,
+        dir.path().display()
+    );
+    std::fs::write(dir.path().join("list.json"), list + "\n").unwrap();
+    write_script(
+        dir.path(),
+        "codex",
+        &format!(
+            r#"case "$*" in "plugin list"*) echo '{{"installed":[]}}' ;; *) echo '{{"id":0,"result":{{}}}}'; cat '{}'; sleep 30 ;; esac"#,
+            dir.path().join("list.json").display()
+        ),
+    );
+    let read = host_plugins::read_with(
+        &on_path(&[dir.path().to_path_buf()]),
+        Duration::from_secs(10),
+        Some(dir.path()),
+    );
+    let skills = read.codex_skills.expect("Codex was asked");
+    assert_eq!(skills.names.len(), 200);
+    assert_eq!(skills.said, ["only the first 200 are read"]);
+}
+
+#[test]
 fn a_codex_that_gives_no_skill_list_is_never_read_as_one_without_skills() {
     let said = |app_server: &str| {
         let dir = tempfile::tempdir().expect("a temporary directory");
+        let app_server = &app_server.replace("HERE", &dir.path().to_string_lossy());
         write_script(
             dir.path(),
             "codex",
@@ -317,6 +367,24 @@ fn a_codex_that_gives_no_skill_list_is_never_read_as_one_without_skills() {
     };
     let unread = ["`codex app-server` gave no skill list Tervin can read"];
     let refused = r#"echo '{"id":0,"error":{"message":"not this one"}}'; sleep 30"#;
+    // One that goes on announcing things and never answers.
+    let chatter = r#"while :; do echo '{"method":"x"}'; sleep 0.05; done"#;
+    let list = |data: &str| {
+        format!(
+            r#"echo '{{"id":0,"result":{{}}}}'; echo '{{"id":1,"result":{{"data":[{data}]}}}}'; sleep 30"#
+        )
+    };
+    // Nothing for this project, another project's, and three answers with a part missing.
+    for data in [
+        "",
+        r#"{"cwd":"/elsewhere","skills":[{"name":"a","scope":"repo","enabled":true}],"errors":[]}"#,
+        r#"{"cwd":"HERE","skills":[{"name":"a","enabled":true}],"errors":[]}"#,
+        r#"{"cwd":"HERE","skills":[],"errors":"permission denied"}"#,
+        r#"{"cwd":"HERE","errors":[]}"#,
+    ] {
+        assert_eq!(said(&list(data)), unread, "{data}");
+    }
+    assert_eq!(said(chatter), ["`codex app-server` did not answer in 2 s"]);
     let shapeless = r#"echo '{"id":0,"result":{}}'; echo '{"id":1,"result":{}}'; sleep 30"#;
     assert_eq!(
         said("exec sleep 30"),

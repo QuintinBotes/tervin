@@ -147,7 +147,7 @@ describe("host plugin rows", () => {
       return text;
     };
     expect(await line(["speckit-plan", "speckit-tasks"], ["old is turned off"])).toBe(
-      "Codex's skills in this project: speckit-plan, speckit-tasks Codex says: old is turned off",
+      "Codex's skills in this project: speckit-plan, speckit-tasks Codex's skill list: old is turned off.",
     );
     expect(await line([], [])).toBe("Codex lists no skills in this project.");
     expect(await line([], ["`codex app-server` did not answer in 10 s"])).not.toContain("no skills");
@@ -166,7 +166,7 @@ describe("host plugin rows", () => {
     const installed = "Claude 0.4.1 from quintinbotes";
     const notListed = "Codex does not list it.";
     const notAsked = "Codex was not asked, so whether it has this is not known.";
-    const notRead = "Codex was asked and gave no list, so whether it has this is not known.";
+    const notRead = "Codex gave no plugin list Tervin could read, so whether it has this is not known.";
     const muse = "Muse does not list it.";
     expect(await said(orbit, { kind: "listed" })).toEqual([installed, notListed, muse]);
     expect(await said(orbit, { kind: "no_plugins" })).toEqual([installed, notListed, muse]);

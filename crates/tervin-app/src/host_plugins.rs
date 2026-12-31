@@ -173,9 +173,9 @@ pub struct HostPlugins {
     /// Muse refuses to add a marketplace whose name it has, so an install has to know. `None`
     /// where Muse did not say.
     pub muse_marketplaces: Option<Vec<Marketplace>>,
-    /// `None` where no project was asked about or Muse gave no plugin list.
+    /// `None` where no project was asked about or Muse was not asked.
     pub muse_skills: Option<HostSkills>,
-    /// `None` where no project was asked about or Codex gave no plugin list.
+    /// `None` where no project was asked about or Codex was not asked.
     pub codex_skills: Option<HostSkills>,
     /// When the hosts were read, RFC 3339.
     pub read_at: String,
@@ -322,7 +322,12 @@ fn read_host(host: Host, located: Located, limit: Duration, project: Option<&Pat
 
     let doc = match plugins {
         Ok(doc) => doc,
-        Err(answer) => return answered(answer),
+        Err(answer) => {
+            return HostRead {
+                skills,
+                ..answered(answer)
+            }
+        }
     };
     let listed = match host {
         Host::Claude => claude_plugins(&doc, known),
@@ -330,13 +335,15 @@ fn read_host(host: Host, located: Located, limit: Duration, project: Option<&Pat
         Host::Muse => muse_plugins(&doc, known),
     };
     let Some(mut cells) = listed else {
-        return answered(HostAnswer::Failed {
-            reason: format!(
-                "`{} {}` printed a list Tervin cannot read",
-                host.binary(),
-                host.list_args().join(" ")
-            ),
-        });
+        let reason = format!(
+            "`{} {}` printed a list Tervin cannot read",
+            host.binary(),
+            host.list_args().join(" ")
+        );
+        return HostRead {
+            skills,
+            ..answered(HostAnswer::Failed { reason })
+        };
     };
     // Only for Settings, the one reader that offers an approval.
     if host == Host::Muse && project.is_some() {
@@ -413,20 +420,28 @@ fn ask_codex(
     project: &Path,
     deadline: Instant,
 ) -> Result<serde_json::Value, std::sync::mpsc::RecvTimeoutError> {
-    let (send, lines) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    // A few lines, so one that prints without end waits for the reader below and is not held.
+    let (send, lines) = std::sync::mpsc::sync_channel(16);
+    let reader = std::thread::Builder::new().spawn(move || {
         for line in BufReader::new(stdout.take(LIST_OUTPUT_LIMIT)).lines() {
             if !line.is_ok_and(|line| send.send(line).is_ok()) {
                 break;
             }
         }
     });
+    if reader.is_err() {
+        return Err(std::sync::mpsc::RecvTimeoutError::Disconnected);
+    }
     // A write that fails is a Codex that ended, which the wait below then sees.
     let mut say = |message: serde_json::Value| {
         let _ = writeln!(stdin, "{message}");
     };
     let answered = |id: u64| loop {
         let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            // `recv_timeout` still hands over a line that is already there.
+            return Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+        }
         let line = lines.recv_timeout(left)?;
         // Codex also announces things nobody asked for, and may ask with ids of its own.
         let message = serde_json::from_str::<serde_json::Value>(&line).unwrap_or_default();
@@ -458,33 +473,41 @@ fn ask_codex(
     answered(1)
 }
 
-/// `skills/list`: `{ data: [{ skills: [{ name, scope, enabled }], errors: [{ path, message }] }] }`,
+/// `skills/list`: `{ data: [{ cwd, skills: [{ name, scope, enabled }], errors: [{ path, message }] }] }`,
 /// as 0.180.0 answers. Codex adds the person's and its own skills to a project's; `repo` is its
-/// word for the project's.
+/// word for the project's. `None` for anything else, since a gap here would read as no skills.
 fn codex_skill_list(result: &serde_json::Value, project: &Path) -> Option<HostSkills> {
+    let entry = result["data"]
+        .as_array()?
+        .iter()
+        .find(|entry| entry["cwd"].as_str() == Some(&*project.to_string_lossy()))?;
     let mut read = HostSkills {
         names: Vec::new(),
         said: Vec::new(),
     };
-    for entry in result["data"].as_array()? {
-        let skills = entry["skills"].as_array()?.iter();
-        for skill in skills
-            .filter(|s| s["scope"].as_str() == Some("repo"))
-            .take(SKILLS_LIMIT)
-        {
-            let name = skill["name"].as_str()?.to_string();
-            if skill["enabled"].as_bool()? {
-                read.names.push(name);
-            } else {
-                read.said.push(format!("{name} is turned off"));
-            }
+    let mut found = 0;
+    for skill in entry["skills"].as_array()? {
+        let (name, enabled) = (skill["name"].as_str()?, skill["enabled"].as_bool()?);
+        if skill["scope"].as_str()? != "repo" {
+            continue;
         }
-        for error in entry["errors"].as_array().into_iter().flatten() {
-            let path = Path::new(error["path"].as_str().unwrap_or_default());
-            let path = path.strip_prefix(project).unwrap_or(path).display();
-            let message = error["message"].as_str().unwrap_or_default();
-            read.said.push(format!("{path}: {message}"));
+        found += 1;
+        if found > SKILLS_LIMIT {
+            read.said
+                .push(format!("only the first {SKILLS_LIMIT} are read"));
+            break;
         }
+        if enabled {
+            read.names.push(name.to_string());
+        } else {
+            read.said.push(format!("{name} is turned off"));
+        }
+    }
+    for error in entry["errors"].as_array()? {
+        let path = Path::new(error["path"].as_str()?);
+        let path = path.strip_prefix(project).unwrap_or(path).display();
+        read.said
+            .push(format!("{path}: {}", error["message"].as_str()?));
     }
     Some(read)
 }
