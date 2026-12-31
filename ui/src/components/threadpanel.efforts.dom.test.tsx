@@ -17,7 +17,7 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { ThreadPanel } from "./ThreadPanel";
@@ -225,5 +225,27 @@ describe("the effort control where no model has been named", () => {
     const { container, queryByLabelText } = render(<ThreadPanel />);
     expect(queryByLabelText("Effort")).toBeNull();
     expect(container.querySelector("[data-testid='thread-effort-per-model']")).toBeNull();
+  });
+});
+
+describe("a runtime that lists no model", () => {
+  it("says_why_in_the_picker_s_place_and_not_where_the_runtime_takes_no_model", () => {
+    withCodex([]);
+    const said = "Nothing is answering at http://127.0.0.1:1.";
+    const agents = useWorkspace.getState().agents!;
+    const options = { ...agents.launch_options.codex!, models_absent: said };
+    useWorkspace.setState({ agents: { ...agents, launch_options: { codex: options } } });
+    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
+    expect(getByTestId("thread-model-absent").textContent).toBe(said);
+
+    act(() =>
+      useWorkspace.setState({
+        agents: {
+          ...useWorkspace.getState().agents!,
+          model_selection: { codex: { level: "unsupported", reason: "It takes none." } },
+        },
+      }),
+    );
+    expect(queryByTestId("thread-model-absent")).toBeNull();
   });
 });

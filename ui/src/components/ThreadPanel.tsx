@@ -1954,7 +1954,11 @@ function LaunchPickers({
   // applies cannot be known" — and only the second has a sentence to say.
   const perModelEfforts = models.some((m) => (m.efforts?.length ?? 0) > 0);
 
-  if (models.length === 0 && efforts.length === 0 && modes.length === 0) return null;
+  // The adapter's own sentence where it lists no model, as the Terminal's composer draws it.
+  const refused = profile && s.agents?.model_selection?.[profile.runtime_id]?.level === "unsupported";
+  const absent = models.length === 0 && !refused ? options?.models_absent : null;
+
+  if (models.length === 0 && efforts.length === 0 && modes.length === 0 && !absent) return null;
 
   const scope = appliesToNext ? t("thread.appliesToNext") : "";
   const describe = (choices: api.LaunchChoice[], value: string) => {
@@ -1964,6 +1968,11 @@ function LaunchPickers({
 
   return (
     <>
+      {absent && (
+        <span className="basis-full text-xs text-muted-foreground select-text" data-testid="thread-model-absent">
+          {absent}
+        </span>
+      )}
       {models.length > 0 && (
         <select
           className={NATIVE_SELECT}
