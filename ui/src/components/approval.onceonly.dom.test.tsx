@@ -70,6 +70,20 @@ describe("a request a person must answer, once", () => {
     expect(action.readOnly).toBe(true);
   });
 
+  it("a_line_for_another_machine_is_said_to_be_typed_and_not_to_run", () => {
+    for (const actor of ["user", "external tool “a-tool”"]) {
+      const there = { ...request(true), thread_id: null, host: "build", actor };
+      useWorkspace.setState({ pendingApprovals: [there], notices: [] });
+      const { container, unmount } = render(<ApprovalSheet />);
+      expect(container.textContent).toContain("the line to type on build");
+      expect(container.querySelector('[data-testid="approval-once-only"]')?.textContent).toContain(
+        "typed only on your answer here",
+      );
+      expect(container.textContent).not.toMatch(/will run|This agent|runs only/);
+      unmount();
+    }
+  });
+
   it("an_ordinary_request_keeps_every_scope_it_offers", () => {
     const c = show(false);
     expect(c.querySelector('[data-testid="approval-approve-workspace"]')).not.toBeNull();

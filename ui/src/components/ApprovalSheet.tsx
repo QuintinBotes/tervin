@@ -219,6 +219,8 @@ export function ApprovalSheet() {
   const attach = attachesARead(request);
   /** A once-only request's line, and every agent's: the host refuses an edit to either. */
   const lineIsFixed = request.once_only === true || request.thread_id != null;
+  /** A line Tervin types at a shell on another machine, where it does not see what runs. */
+  const typedOn = request.thread_id == null && request.host !== "local" ? request.host : "";
   // Bound outside the closure: a hoisted function body does not keep the
   // narrowing from the early return above.
   const requestId = request.id;
@@ -356,10 +358,10 @@ export function ApprovalSheet() {
                 className="flex-none text-xs font-medium text-muted-foreground"
                 htmlFor="approval-action"
               >
-                {t("approval.action.label")}
+                {typedOn ? t("approval.typedOn.label", { host: typedOn }) : t("approval.action.label")}
               </label>
               <span className="text-xs text-muted-foreground [text-wrap:pretty]">
-                {t("approval.action.claim")}
+                {typedOn ? t("approval.typedOn.claim") : t("approval.action.claim")}
               </span>
             </div>
             {/* A textarea does not grow with what it holds, so a hidden copy in the same grid
@@ -757,9 +759,11 @@ export function ApprovalSheet() {
 
           {request.once_only === true && (
             <span className="text-xs text-muted-foreground" data-testid="approval-once-only">
-              {externalName(request.actor) !== undefined
-                ? t("approval.external.onceOnly")
-                : t("approval.onceOnly")}
+              {typedOn
+                ? t("approval.typedOn.onceOnly", { host: typedOn })
+                : externalName(request.actor) !== undefined
+                  ? t("approval.external.onceOnly")
+                  : t("approval.onceOnly")}
             </span>
           )}
         </div>

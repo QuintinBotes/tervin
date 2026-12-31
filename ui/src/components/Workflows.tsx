@@ -58,6 +58,8 @@ import {
   describeStepRun,
   livePorts,
   startStepRun,
+  stepStateWord,
+  takesOneLine,
   type StepRun,
   type StepRunHandle,
 } from "../lib/steprunner";
@@ -263,6 +265,7 @@ export function Workflows() {
         // run from Tervin" against a file this panel had just run — see `runrecord.ts` on
         // why the root has to travel with a path that is relative to `.tervin/`.
         origin: list ? { root: list.project_root, path: plan.path } : null,
+        onHost: true,
       },
       livePorts(stepPaneAccess),
     );
@@ -650,7 +653,8 @@ function PlanView({
   // runner asks again before every step regardless, which is what makes this a courtesy
   // rather than the check.
   const readiness = paneId ? paneObservability(paneId) : { kind: "no-shell" as const };
-  const ready = readiness.kind === "observed" && inFlight === null;
+  const host = takesOneLine(readiness, plan.steps.length);
+  const ready = (readiness.kind === "observed" || host !== null) && inFlight === null;
 
   return (
     <>
@@ -700,11 +704,13 @@ function PlanView({
         {inFlight ? (
           <span className="text-xs text-foreground" data-testid="workflow-busy">{t("workflows.hasNotFinishedTervinFollows", { name: inFlight.name })}</span>
         ) : (
-          readiness.kind !== "observed" && (
+          readiness.kind !== "observed" && host === null && (
             <span className="text-xs text-foreground" data-testid="workflow-pane-refusal">
               {readiness.kind === "no-shell"
                 ? t("workflows.theFocusedPaneHasNo")
-                : readiness.reason}
+                : readiness.keptOn
+                  ? t("steprunner.oneStepOnHost", { host: readiness.keptOn })
+                  : readiness.reason}
             </span>
           )
         )}
@@ -713,7 +719,9 @@ function PlanView({
       <Footer>
         <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
           {ready
-            ? t("workflows.eachStepIsPutTo")
+            ? host !== null
+              ? t("workflows.lineOnHost", { host })
+              : t("workflows.eachStepIsPutTo")
             : inFlight
               ? t("workflows.nothingWillBeSubmittedWhile")
               : t("workflows.thisPaneCannotReportWhat")}
@@ -778,6 +786,8 @@ function RunView({
                           // by `describeStepRun`, so this row does not get a second
                           // vocabulary for the same four phases.
                           t("workflows.inFlight")
+                        : run.outcome?.kind === "typed"
+                          ? stepStateWord(run, i)
                         : // Not "skipped": nothing decided against these. The run stopped
                           // before reaching them, and they are still in the file.
                           over
@@ -796,7 +806,9 @@ function RunView({
 
       <Footer>
         <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
-          {over
+          {run.outcome?.kind === "typed"
+            ? t("workflows.noBlockFromHost", { host: run.outcome.host })
+            : over
             ? t("workflows.everyStepThatRanLeft")
             : t("workflows.cancellingStopsTheNextStep")}
         </span>

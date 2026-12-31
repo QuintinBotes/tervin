@@ -63,6 +63,7 @@ import {
   describeStepRun,
   livePorts,
   startStepRun,
+  takesOneLine,
   type StepRun,
   type StepRunHandle,
 } from "../lib/steprunner";
@@ -361,6 +362,7 @@ export function Notebook() {
           paneId,
           cwd: s.panes[paneId]?.cwd ?? null,
           steps: [{ name: null, command: plan.command }],
+          onHost: true,
         },
         livePorts(stepPaneAccess),
       );
@@ -740,7 +742,7 @@ function ReadView({
         ? t("notebook.hasNotFinishedTervinFollows", { name: inFlight.name })
         : readiness.kind === "no-shell"
           ? t("notebook.theFocusedPaneHasNo")
-          : readiness.kind === "unobserved"
+          : readiness.kind === "unobserved" && takesOneLine(readiness, 1) === null
             ? readiness.reason
             : null;
 

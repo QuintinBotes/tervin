@@ -1552,6 +1552,11 @@ export const STRINGS = {
   "approval.observed": "Tervin could not have stopped this, and answering does not undo it.",
   "approval.action.label": "the line that will run",
   "approval.action.claim": "as it will run: a variable shows as itself, never its value",
+  // A line for a shell on another machine (spec 057): typed there, and not seen to run.
+  "approval.typedOn.label": "the line to type on {host}",
+  "approval.typedOn.claim": "as it will be typed: a variable shows as itself, never its value",
+  "approval.typedOn.onceOnly":
+    "A line for {host} is typed only on your answer here: once, exactly as shown, or not at all. Nothing standing is made from it.",
   "approval.action.writtenOut": "Written out, every invisible character named:",
   // A command a tool outside sent over the control socket (#555). Its name is its own claim.
   "approval.external.who": "external tool",
@@ -3276,7 +3281,7 @@ export const STRINGS = {
   "hostRead.sheet.asking": "Reading your ssh config…",
   "hostRead.folder": "Folder there",
   "hostRead.start": "Each script starts with",
-  "hostRead.agree": "Nothing was sent yet. By pressing Agree you let each press here send one of these to {host}, until Tervin closes.",
+  "hostRead.agree": "Nothing was sent yet. By pressing Agree you let each press here, and each line you or a tool ask Tervin to type in this shell, send one of these to {host}, until Tervin closes. You are still asked about each line.",
   "hostRead.press": "Agree and read",
   "hostRead.back": "Show this Mac",
   "hostRead.files": "Files",
@@ -7154,6 +7159,8 @@ export const STRINGS = {
     "The focused pane has no shell running, so there is nothing to submit a sequence to.",
   "workflows.eachStepIsPutTo":
     "Each step is put to Tervin Rules, typed at the focused pane's prompt, and sent. The run stops at the first step that does not succeed.",
+  "workflows.lineOnHost":
+    "This line is put to you, then typed at the shell on {host}. Tervin will not see whether it ran.",
   "workflows.nothingWillBeSubmittedWhile": "Nothing will be submitted while another sequence is still going.",
   "workflows.thisPaneCannotReportWhat":
     "This pane cannot report what a step did, so nothing will be submitted to it.",
@@ -7166,6 +7173,7 @@ export const STRINGS = {
   "workflows.waitingItsTurn": "waiting its turn",
   "workflows.everyStepThatRanLeft":
     "Every step that ran left a Block in this pane, with its output and exit code.",
+  "workflows.noBlockFromHost": "Nothing on {host} tells Tervin what a line did, so there is no Block and no exit code.",
   "workflows.cancellingStopsTheNextStep":
     "Cancelling stops the next step being submitted. A step already running in the pane is not killed.",
   "workflows.backToWorkflows": "Back to workflows",
@@ -8081,6 +8089,8 @@ export const STRINGS = {
   "runrecord.atStepOf": "at step {what} of {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Refused before anything was submitted",
   "runrecord.failedExit": "Failed{where}, exit {exitCode} · {took}",
+  "runrecord.typedOnHost": "Typed on {host}, not seen to run",
+  "runrecord.maybeTypedOnHost": "Sent to {host}, not known to be typed",
   "runrecord.stoppedWaiting": "Stopped waiting{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Refused{where}: several command lines",
   "runrecord.paneStoppedReporting": "Pane stopped reporting{where} · {took}",
@@ -8129,6 +8139,14 @@ export const STRINGS = {
     "{n, plural, one {The # step after it was} other {The # steps after it were}} not submitted.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# step} other {# steps}} ran, and each one succeeded.",
+  "steprunner.typedOnHost":
+    "{name}: typed at the shell on {host}. Tervin does not see whether it ran; the pane shows it.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: handed to tmux on {host}, which did not say whether it typed it. Look at the pane before you run it again.",
+  "steprunner.typed": "typed, not seen to run",
+  "steprunner.maybeTyped": "sent, not known to be typed",
+  "steprunner.oneStepOnHost":
+    "The shell on {host} takes one line at a time from Tervin, because nothing there tells Tervin when a step ends. Run these steps in the shell yourself.",
   "steprunner.wasNotStarted": "{name} was not started. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} stopped before {where}: {reason} Nothing was submitted for it.{rest}",

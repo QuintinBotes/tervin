@@ -235,7 +235,7 @@ fn nothing_is_sent_before_the_sheet_is_agreed_to_or_after_it_changed() {
     };
     let sheet = read::sheet(&host.store, &host.session, &host.ssh()).unwrap();
     assert!(read::agreed(&sheet).is_none());
-    assert_eq!(sheet.reads.len(), 6);
+    assert_eq!(sheet.reads.len(), 7);
     assert_eq!(
         host.read(folder("")).unwrap_err().code,
         "read_not_agreed",

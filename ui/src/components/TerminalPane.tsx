@@ -2892,7 +2892,12 @@ export type PaneObservability =
   /** A shell is running with Tervin's hook installed: a command start leaves a record. */
   | { kind: "observed" }
   /** A shell is running without it, so a command running there leaves no trace at all. */
-  | { kind: "unobserved"; reason: string }
+  | {
+      kind: "unobserved";
+      reason: string;
+      /** The host it is kept on, where the host process can type one line there (spec 057). */
+      keptOn?: string;
+    }
   /** No shell has started here yet, so there is nothing to have missed. */
   | { kind: "no-shell" };
 
@@ -2918,6 +2923,10 @@ export function paneObservability(paneId: string): PaneObservability {
   }
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed || !handles.backendPaneId) return { kind: "no-shell" };
+  if (pane?.tmuxCc?.kept && pane.sshProfile && !pane.supervisorLost) {
+    const reason = handles.noBlocksReason ?? t("tmux.unobserved");
+    return { kind: "unobserved", reason, keptOn: pane.sshProfile };
+  }
   const reason = handles.noBlocksReason ?? farShellReason(handles.backendPaneId);
   return reason
     ? { kind: "unobserved", reason }

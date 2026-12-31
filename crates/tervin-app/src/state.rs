@@ -5365,7 +5365,7 @@ impl TervinArbiter {
         if subject.is_none() && command.is_none() && !files.is_empty() {
             // Asked once for all of them, so a disk that does not answer costs one wait (#521).
             let leaves = (files.len() > 1)
-                .then(|| rules_engine::file_leaves(files, &ground))
+                .then(|| rules_engine::file_leaves(files, &ground, true))
                 .flatten()
                 .map(|(at, _)| files[at].as_str());
             // The first file wins a tie, and `max_by_key` keeps the last (#513).

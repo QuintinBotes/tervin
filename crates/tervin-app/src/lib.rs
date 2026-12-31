@@ -1647,6 +1647,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::remote_shell_reconnect,
             commands::remote_shell_end,
             commands::remote_shell_forget,
+            commands::remote_shell_line,
             commands::remote_read_sheet,
             commands::remote_read_agree,
             commands::remote_read,
