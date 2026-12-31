@@ -36,7 +36,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 ## Phase 1: Setup
 
 - [x] T001 **Restored for 1.30.0, 2026-12-22.** Test scaffolding, revised for 1.27.0. `crates/tervin-app/tests/review_voice_store.rs` resolves the real bundle from `TERVIN_REVIEW_VOICE_BUNDLE`, else the newest `review-voice.mjs` of 1.27.0 or later under `~/.claude*/plugins/cache/review-voice/review-voice/`, and returns early printing the places it looked when none resolves (or no `node` or `git`). It builds its store with review-voice's own `review --base` in a temporary repository, `REVIEW_VOICE_FAKE_AGENTS` serving four agent answers that are **hand-written to review-voice 1.27.0's schemas, not captured from a model** (said in the file's header and here), and review-voice's own `feedback`. The Node replayer the old T001 named was not built: nothing in this wave needed a fixture of a run that reads GitHub. The store setup is the part worth taking back when US6 returns: it makes a real store with no quota spent.
-- [ ] T002 [BLOCKED: owner] Capture fixtures from a real run, live, behind `TERVIN_LIVE_REVIEW_VOICE=1`: `review --pr <n> --repository <o/r> --mode auto --expect-head <sha> --out <dir> --json`, then on that run `explain --run <id> --json`, `post-check`, `post --pr <n> --head <sha> --run <id> --event COMMENT` without `--confirm` (the preview), `policy show`, `status` and `queue --json`; plus one `review` with `--expect-head` set to a stale commit (exit 3). Each spends the owner's Claude quota or reads GitHub with the owner's credential, which this wave may not do. Question Q4.
+- [x] T002 **Not needed, decided 2026-12-31 by the coordinator.** The captures were for `review --pr` and for `post`. Tervin starts neither: it reviews commits on this machine (T007), which T011 now does with a real Claude, and it does not post (T018).
 
 ---
 
@@ -57,7 +57,7 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 - [x] T008 **Built 2026-12-22** as `review_voice_prepare`, `review_voice_run` and `review_voice_stop` in `review_voice_run.rs`. Consent is per press and bound to one frozen commit, not remembered per project, so no consent record is kept. The Ledger Run is the thirteenth moment, filed under the Task that holds the checkout when one does.
 - [x] T009 **Built 2026-12-22**: the twenty-third outbound site, on the construct `REVIEW_VOICE_CLAUDE_BIN`, with its row in `SECURITY.md`.
 - [x] T010 **Built 2026-12-22**: `useReviewVoice.ts` and `design/tervin/ReviewVoice.tsx`, tested by `review.voice.dom.test.tsx`. The findings are listed in the section, not placed on diff lines: Review draws the working tree's change and a review is of commits, so a line number may not be the one on screen.
-- [ ] T011 [BLOCKED: owner] Live, skipped by default (`TERVIN_LIVE_REVIEW_VOICE=1`): `the_real_bundle_reviews_a_pull_request_and_the_rows_equal_its_report`. Spends the owner's quota and reads GitHub.
+- [x] T011 Live, skipped by default (`TERVIN_LIVE_REVIEW_VOICE=1`): `a_real_claude_reviews_a_branch_and_the_store_holds_what_its_report_says` in `review_voice_store.rs`. A branch in a temporary repository and not a pull request, because that is the only review Tervin starts, so it reads nothing of GitHub. Seen on 2026-12-31 with review-voice 1.30.0 and every stage on Haiku: the planted mistake found, verified and confirmed, about 1.5 cents.
 
 ---
 
@@ -79,9 +79,9 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 
 ## Phase 6: User Story 4 - Posting only through Tervin's sheet (Priority: P1)
 
-- [ ] T018 [DEFERRED: not built in this wave] Failing tests for `review_voice_post`. Not proposed for review: Tervin holds no pull request number until spec 015 US1, `post`'s preview reads GitHub so its fixture is the owner's capture (T002), and 1.27.0's `post` may also dismiss a stale request for changes on any verdict but an approval (`publish/post.ts:565-570`), a second GitHub write the sheet would have to name. Unblocks with: 015 US1, T002, and a review round.
-- [ ] T019 [DEFERRED: with T018] `review_voice_post`.
-- [ ] T020 [DEFERRED: with T018] [UI: after 048 phase 5, open] `PostSheet.tsx`.
+- [x] T018 **Not built, decided 2026-12-31 by the coordinator; the owner may ask for it.** Posting to GitHub from Tervin. `post` wants a recorded review of a pull request, which Tervin never makes, so building it means handing review-voice a GitHub sign-in; and `/review-voice:draft-review` already shows the review and posts it after one confirmation.
+- [x] T019 Not built, with T018.
+- [x] T020 Not built, with T018.
 
 ---
 
@@ -111,14 +111,14 @@ N]` gates are open: 048 finished its build phases before 2026-11-19.
 ## Phase 10: Documents
 
 - [x] T029 **Written 2026-12-22.** [P] `docs/AGENTS.md`: a Review Voice section, on the Settings group and the review.
-- [ ] T030 [BLOCKED: owner, with T002 and T011] `docs/PERFORMANCE.md`'s row for a review's wall time. Tervin runs a review now, but only a live one, on the owner's Claude allowance, has a wall time worth a row; the canned agents answer at once.
+- [x] T030 A review's wall time, seen once in T011 on 2026-12-31: 27 s for three changed lines, every stage on Haiku. It is kept here and not in `docs/PERFORMANCE.md`, because one tiny change on the cheapest model predicts nothing about another; the report itself says the seconds of each stage.
 - [x] T031 The review-voice changes this plan leans on, for the owner, in `review-gate.md` ("For the owner: changes in review-voice"): `review --head <sha>` or a review of a named commit; an existing-only, read-only store open; an explicit finding-to-score pairing in `explain --json`; `policy rollback --id <policyId>`; `calibrate`'s version allocation in one transaction; `status --json`; the `review --help` flag list that still calls `--pr` required.
 
 ---
 
 ## Phase 11: Owner questions
 
-- [ ] T032 [BLOCKED: owner] (Q4, also T002) Which pull request the fixture is captured from, and may the capture spend the owner's Claude quota?
+- [x] T032 (Q4) Answered by T002: there is no capture.
 - [x] T033 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] (Q1) Where the voice's policy rows sit under 048. Default, written and taken out with T024: Settings, Advanced, a Review Voice group.
 - [x] T034 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] (Q2) Which bundle runs. Default: the path in Settings until spec 004 lists a host's plugins; never the checkout.
 - [x] T035 (Q3) Will review-voice gain `review --base`? Answered by review-voice 1.27.0: yes, without `--staged`.

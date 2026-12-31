@@ -1385,6 +1385,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin toto nemohol zastaviť a odpoveď to nevráti späť.",
   "approval.action.label": "riadok, ktorý sa spustí",
   "approval.action.claim": "tak, ako sa spustí: premenná sa zobrazuje ako premenná, nikdy jej hodnota",
+  "approval.typedOn.label": "riadok na napísanie na hostiteľovi {host}",
+  "approval.typedOn.claim": "tak, ako sa napíše: premenná sa zobrazuje sama, nikdy jej hodnota",
+  "approval.typedOn.onceOnly":
+    "Riadok pre hostiteľa {host} sa napíše len na vašu odpoveď tu: raz, presne tak, ako je zobrazený, alebo vôbec. Nič trvalé sa z neho nevytvorí.",
   "approval.action.writtenOut": "Vypísané, s každým neviditeľným znakom pomenovaným:",
   "approval.external.who": "externý nástroj",
   "inbox.attach.sheetOnly":
@@ -2882,7 +2886,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Tamojší priečinok",
   "hostRead.start": "Každý skript sa začína",
   "hostRead.agree":
-    "Zatiaľ sa nič neposlalo. Stlačením Súhlasiť dovolíte, aby každé stlačenie tu poslalo niektorý z nich na hostiteľa {host}, kým sa Tervin neukončí.",
+    "Zatiaľ sa nič neposlalo. Stlačením Súhlasiť dovolíte, aby každé stlačenie tu aj každý riadok, o ktorého napísanie do tohto shellu požiadate Tervin vy alebo nástroj, poslali niektorý z nich na hostiteľa {host}, kým sa Tervin neukončí. Na každý riadok sa vás Tervin stále pýta.",
   "hostRead.press": "Súhlasiť a čítať",
   "hostRead.back": "Zobraziť tento Mac",
   "hostRead.files": "Súbory",
@@ -6611,6 +6615,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.theFocusedPaneHasNo": "V aktívnom paneli nebeží shell, takže niet kam odoslať sekvenciu.",
   "workflows.eachStepIsPutTo":
     "Každý krok sa predloží Tervin Rules, napíše sa k promptu aktívneho panela a odošle. Beh sa zastaví na prvom kroku, ktorý neuspeje.",
+  "workflows.lineOnHost":
+    "Tento riadok sa vám predloží a potom sa napíše do shellu na hostiteľovi {host}. Tervin neuvidí, či sa vykonal.",
   "workflows.nothingWillBeSubmittedWhile": "Kým beží iná sekvencia, nič sa neodošle.",
   "workflows.thisPaneCannotReportWhat":
     "Tento panel nevie nahlásiť, čo krok urobil, takže sa doň nič neodošle.",
@@ -6623,6 +6629,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "čaká na rad",
   "workflows.everyStepThatRanLeft":
     "Každý krok, ktorý bežal, nechal v tomto paneli Block s výstupom a kódom ukončenia.",
+  "workflows.noBlockFromHost":
+    "Nič na hostiteľovi {host} nehovorí Tervinu, čo riadok urobil, takže niet Blocku ani návratového kódu.",
   "workflows.cancellingStopsTheNextStep":
     "Zrušenie zastaví odoslanie ďalšieho kroku. Krok, ktorý už v paneli beží, sa neukončí.",
   "workflows.backToWorkflows": "Späť na workflowy",
@@ -7435,6 +7443,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "na kroku {what} z {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Odmietnuté skôr, než sa čokoľvek odoslalo",
   "runrecord.failedExit": "Zlyhalo{where}, kód {exitCode} · {took}",
+  "runrecord.typedOnHost": "Napísané na hostiteľovi {host}, vykonanie nebolo pozorované",
+  "runrecord.maybeTypedOnHost": "Poslané na hostiteľa {host}, nie je známe, či sa napísalo",
   "runrecord.stoppedWaiting": "Čakanie sa zastavilo{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Odmietnuté{where}: niekoľko príkazových riadkov",
   "runrecord.paneStoppedReporting": "Panel prestal hlásiť{where} · {took}",
@@ -7476,6 +7486,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# krok po ňom sa neodoslal} few {# kroky po ňom sa neodoslali} other {# krokov po ňom sa neodoslalo}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {bežal # krok a každý uspel} few {bežali # kroky a každý uspel} other {bežalo # krokov a každý uspel}}.",
+  "steprunner.typedOnHost":
+    "{name}: napísané do shellu na hostiteľovi {host}. Tervin nevidí, či sa to vykonalo; ukazuje to panel.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: odovzdané do tmux na hostiteľovi {host}, ktorý nepovedal, či to napísal. Pozrite sa na panel, skôr než to spustíte znova.",
+  "steprunner.typed": "napísané, vykonanie nebolo pozorované",
+  "steprunner.maybeTyped": "poslané, nie je známe, či sa napísalo",
+  "steprunner.oneStepOnHost":
+    "Shell na hostiteľovi {host} prijíma od Tervinu vždy len jeden riadok, lebo tam nič Tervinu nepovie, kedy sa krok skončí. Spustite tieto kroky v shelli ručne.",
   "steprunner.wasNotStarted": "{name} sa nespustil. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} sa zastavil pred {where}: {reason} Nič sa preň neodoslalo.{rest}",

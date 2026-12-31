@@ -4,164 +4,24 @@
 //! The far side is this machine wearing the fixture's port, with a home, a shell and a tmux
 //! server of the test's own. The person's `~/.ssh` and their tmux are never read.
 
+#[macro_use]
+#[path = "support/kept_host.rs"]
+mod kept_host;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use block_engine::Store;
-use session_manager::sshd_fixture::{SshdFixture, ALIAS};
+use kept_host::{wait_for, Host, Tmux};
+use session_manager::sshd_fixture::ALIAS;
 use tervin_app::commands::CommandError;
 use tervin_app::remote::{
     shell::{self, Sheet},
     Heard, Reconnected, Ssh,
 };
 use tervin_app::tmux_cc::{CcEvent, TmuxCc};
-
-/// What the host has: its `tmux`, a stand-in for it, or none.
-enum Tmux {
-    Real,
-    StandIn(String),
-    None,
-}
-
-struct Host {
-    sshd: SshdFixture,
-    work: tempfile::TempDir,
-    root: PathBuf,
-    tmux: PathBuf,
-}
-
-impl Host {
-    fn start(with: Tmux) -> Result<Self, String> {
-        let tmux = tervin_core::binaries::locate("tmux")
-            .path()
-            .map(Path::to_path_buf)
-            .ok_or("no tmux on this machine")?;
-        // A short path: tmux's socket goes under it, and a socket's path has a limit.
-        let work = tempfile::Builder::new()
-            .prefix("tvk")
-            .tempdir_in("/tmp")
-            .map_err(|e| e.to_string())?;
-        let root = work.path().canonicalize().unwrap();
-        for dir in ["bin", "tmux", "home", "said", "srv"] {
-            std::fs::create_dir(root.join(dir)).unwrap();
-        }
-        let mut path = vec![root.join("bin").display().to_string()];
-        match with {
-            Tmux::Real => path.push(tmux.parent().unwrap().display().to_string()),
-            Tmux::StandIn(script) => executable(
-                &root.join("bin/tmux"),
-                &script.replace("REAL", &tmux.display().to_string()),
-            ),
-            Tmux::None => {}
-        }
-        path.push("/usr/bin:/bin:/usr/sbin:/sbin".into());
-        // Every command line and its standard input, as they reach the host.
-        // `tee` is stopped with the command, or it would hold the channel open as `sshd` does not.
-        let said = root.join("said").display().to_string();
-        let record = root.join("record.sh");
-        executable(
-            &record,
-            &format!(
-                "#!/bin/sh\n\
-                 printf '%s' \"$SSH_ORIGINAL_COMMAND\" > '{said}'/$$.cmd\n\
-                 env > '{said}'/$$.env\n\
-                 mkfifo '{said}'/$$.pipe\n\
-                 exec 3<&0\n\
-                 tee '{said}'/$$.stdin <&3 > '{said}'/$$.pipe &\n\
-                 /bin/sh -c \"$SSH_ORIGINAL_COMMAND\" < '{said}'/$$.pipe 3<&-\n\
-                 kill $!\n"
-            ),
-        );
-        let sshd = SshdFixture::start_with(&format!(
-            "SetEnv PATH={} TMUX_TMPDIR={root}/tmux HOME={root}/home SHELL=/bin/bash \
-             BASH_SILENCE_DEPRECATION_WARNING=1\nForceCommand {}\n",
-            path.join(":"),
-            record.display(),
-            root = root.display(),
-        ))?;
-        Ok(Self {
-            sshd,
-            work,
-            root,
-            tmux,
-        })
-    }
-
-    fn ssh(&self) -> Ssh {
-        Ssh {
-            config: Some(self.sshd.client_config()),
-            own: true,
-            wait: None,
-        }
-    }
-
-    fn folder(&self) -> String {
-        self.root.join("srv").display().to_string()
-    }
-
-    fn sheet(&self) -> Sheet {
-        shell::sheet(ALIAS, &self.folder(), &self.ssh()).unwrap()
-    }
-
-    /// The host's tmux, asked directly and not through Tervin.
-    fn tmux(&self, args: &[&str]) -> String {
-        let out = Command::new(&self.tmux)
-            .env("TMUX_TMPDIR", self.root.join("tmux"))
-            .env_remove("TMUX")
-            .args(args)
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    }
-
-    fn sessions(&self) -> String {
-        self.tmux(&["list-sessions", "-F", "#{session_name}"])
-    }
-
-    /// (command line, standard input, environment) of each connection, in no order.
-    fn reached(&self) -> Vec<(String, String, String)> {
-        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
-        std::fs::read_dir(self.root.join("said"))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|e| e == "cmd"))
-            .map(|path| {
-                (
-                    read(path.clone()),
-                    read(path.with_extension("stdin")),
-                    read(path.with_extension("env")),
-                )
-            })
-            .collect()
-    }
-}
-
-impl Drop for Host {
-    fn drop(&mut self) {
-        let _ = self.tmux(&["kill-server"]);
-        let _ = &self.work;
-    }
-}
-
-fn executable(path: &Path, script: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(path, script).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-macro_rules! host_or_return {
-    ($with:expr) => {
-        match Host::start($with) {
-            Ok(host) => host,
-            Err(why) => {
-                eprintln!("skipped: {why}");
-                return;
-            }
-        }
-    };
-}
 
 /// One window of Tervin: its connections, its store, and what it was told.
 struct Window {
@@ -248,14 +108,6 @@ impl Window {
             CcEvent::Ended { reason, .. } => Some(reason.clone().unwrap_or_default()),
             _ => None,
         })
-    }
-}
-
-fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done() {
-        assert!(Instant::now() < deadline, "never: {what}");
-        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -398,6 +250,16 @@ fn a_host_without_tmux_is_named_and_nothing_is_made_or_listed() {
              there and open again."
         )
     );
+    assert_eq!(shell::list(&window.store).unwrap(), vec![]);
+    assert_eq!(files(&host.root.join("home")), vec![]);
+}
+
+#[test]
+fn a_host_whose_tmux_would_drop_what_is_typed_is_refused_with_its_version() {
+    let host = host_or_return!(Tmux::StandIn("#!/bin/sh\necho 'tmux 2.9a'\n".into()));
+    let window = Window::new();
+    let refused = refusal(window.open(&host, &host.sheet()));
+    assert!(refused.message.contains("has tmux 2.9a"), "{refused:?}");
     assert_eq!(shell::list(&window.store).unwrap(), vec![]);
     assert_eq!(files(&host.root.join("home")), vec![]);
 }
@@ -634,6 +496,7 @@ fn nothing_is_forwarded_and_no_connection_is_shared_whatever_the_ssh_config_says
 
 /// A `tmux` that makes the session and then answers the control client without end.
 const ENDLESS_LINE: &str = "#!/bin/sh\n\
+    [ \"$1\" = -V ] && echo tmux 3.4 && exit 0\n\
     [ \"$1\" = new-session ] && exit 0\n\
     printf '%%begin 1 1 0\\n%%end 1 1 0\\n%%output %%0 '\n\
     exec yes | tr -d '\\n'\n";
@@ -732,7 +595,8 @@ fn the_sheet_says_what_the_persons_own_ssh_config_sends_or_goes_through() {
 fn a_host_that_answers_the_script_without_end_or_lists_a_million_panes_is_refused() {
     // Before it says whether it has a tmux: `command -v` finds it, so the flood is new-session's.
     let host = host_or_return!(Tmux::StandIn(
-        "#!/bin/sh\nexec yes 'tervin: opened?'\n".into()
+        "#!/bin/sh\n[ \"$1\" = -V ] && echo tmux 3.4 && exit 0\nexec yes 'tervin: opened?'\n"
+            .into()
     ));
     let window = Window::new();
     let started = Instant::now();
@@ -759,6 +623,7 @@ fn a_host_that_answers_the_script_without_end_or_lists_a_million_panes_is_refuse
     ] {
         let host = host_or_return!(Tmux::StandIn(
             "#!/bin/sh\n\
+         [ \"$1\" = -V ] && echo tmux 3.4 && exit 0\n\
          [ \"$1\" = new-session ] && exit 0\n\
          printf '%%begin 1 1 0\\n%%end 1 1 0\\n'\n\
          say() { printf '%%begin 1 1 1\\n'; cat; printf '%%end 1 1 1\\n'; }\n\

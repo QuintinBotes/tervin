@@ -1368,6 +1368,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin poleks saanud seda peatada ja vastamine ei võta seda tagasi.",
   "approval.action.label": "rida, mis käivitatakse",
   "approval.action.claim": "nii, nagu see käivitatakse: muutuja kuvatakse iseendana, mitte kunagi väärtusena",
+  "approval.typedOn.label": "rida, mis tipitakse hostis {host}",
+  "approval.typedOn.claim":
+    "nii, nagu see tipitakse: muutuja kuvatakse iseendana, mitte kunagi selle väärtusena",
+  "approval.typedOn.onceOnly":
+    "Rida hosti {host} jaoks tipitakse ainult teie siinse vastuse peale: üks kord, täpselt näidatud kujul, või üldse mitte. Sellest ei tehta midagi püsivat.",
   "approval.action.writtenOut": "Välja kirjutatuna, iga nähtamatu märk nimetatud:",
   "approval.external.who": "väline tööriist",
   "inbox.attach.sheetOnly":
@@ -2863,7 +2868,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Sealne kaust",
   "hostRead.start": "Iga skript algab nii",
   "hostRead.agree":
-    "Midagi pole veel saadetud. „Nõustu“ vajutades lubate igal siinsel vajutusel saata ühe neist hosti {host}, kuni Tervin sulgub.",
+    "Midagi pole veel saadetud. „Nõustu“ vajutades lubate igal siinsel vajutusel ja igal real, mida teie või tööriist palute Tervinil selles shellis tippida, saata ühe neist hosti {host}, kuni Tervin sulgub. Iga rea kohta küsitakse teilt endiselt.",
   "hostRead.press": "Nõustu ja loe",
   "hostRead.back": "Näita seda Maci",
   "hostRead.files": "Failid",
@@ -6571,6 +6576,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Fookuses paanil ei tööta shelli, seega pole millelegi järjestust sisestada.",
   "workflows.eachStepIsPutTo":
     "Iga samm antakse Tervin Rules'ile, tipitakse fookuses paani viibale ja saadetakse. Käivitus peatub esimesel sammul, mis ei õnnestu.",
+  "workflows.lineOnHost":
+    "See rida esitatakse teile ja seejärel tipitakse hosti {host} shellis. Tervin ei näe, kas see käivitus.",
   "workflows.nothingWillBeSubmittedWhile": "Midagi ei sisestata, kuni teine järjestus veel käib.",
   "workflows.thisPaneCannotReportWhat":
     "See paan ei saa teatada, mida samm tegi, seega midagi sinna ei sisestata.",
@@ -6583,6 +6590,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "ootab järge",
   "workflows.everyStepThatRanLeft":
     "Iga käivitatud samm jättis sellele paanile Block'i koos väljundi ja väljumiskoodiga.",
+  "workflows.noBlockFromHost":
+    "Miski hostis {host} ei ütle Tervinile, mida rida tegi, seega pole Block'i ega väljumiskoodi.",
   "workflows.cancellingStopsTheNextStep":
     "Tühistamine peatab järgmise sammu sisestamise. Paanil juba töötavat sammu ei tapeta.",
   "workflows.backToWorkflows": "Tagasi töövoogude juurde",
@@ -7399,6 +7408,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "sammul {what}/{steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Keelduti enne, kui midagi sisestati",
   "runrecord.failedExit": "Ebaõnnestus{where}, väljumiskood {exitCode} · {took}",
+  "runrecord.typedOnHost": "Tipitud hostis {host}, käivitumist ei nähtud",
+  "runrecord.maybeTypedOnHost": "Saadetud hosti {host}, pole teada, kas tipiti",
   "runrecord.stoppedWaiting": "Ootamine lõpetati{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Keelduti{where}: mitu käsurida",
   "runrecord.paneStoppedReporting": "Paan lakkas teatamast{where} · {took}",
@@ -7439,6 +7450,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Sellele järgnenud # sammu} other {Sellele järgnenud # sammu}} ei sisestatud.",
   "steprunner.stepsRanAndEachOne":
     "{name}: käivitus {n, plural, one {# samm} other {# sammu}} ja igaüks õnnestus.",
+  "steprunner.typedOnHost":
+    "{name}: tipitud hosti {host} shellis. Tervin ei näe, kas see käivitus; paan näitab seda.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: antud üle tmux'ile hostis {host}, mis ei öelnud, kas tippis selle. Vaadake paani, enne kui selle uuesti käivitate.",
+  "steprunner.typed": "tipitud, käivitumist ei nähtud",
+  "steprunner.maybeTyped": "saadetud, pole teada, kas tipiti",
+  "steprunner.oneStepOnHost":
+    "Hosti {host} shell võtab Tervinilt ühe rea korraga, sest seal ei ütle miski Tervinile, millal samm lõpeb. Käivitage need sammud shellis ise.",
   "steprunner.wasNotStarted": "{name} jäi alustamata. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} peatus enne kohta {where}: {reason} Selle jaoks ei sisestatud midagi.{rest}",

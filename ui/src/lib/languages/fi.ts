@@ -1384,6 +1384,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin ei olisi voinut pysäyttää tätä, eikä vastaaminen kumoa sitä.",
   "approval.action.label": "rivi, joka ajetaan",
   "approval.action.claim": "sellaisena kuin se ajetaan: muuttuja näkyy itsenään, ei koskaan arvonaan",
+  "approval.typedOn.label": "kirjoitettava rivi, kohde {host}",
+  "approval.typedOn.claim":
+    "sellaisena kuin se kirjoitetaan: muuttuja näkyy sellaisenaan, ei koskaan sen arvoa",
+  "approval.typedOn.onceOnly":
+    "Rivi, jonka kohde on {host}, kirjoitetaan vain tässä antamasi vastauksen perusteella: kerran, täsmälleen näytetyssä muodossa, tai ei lainkaan. Siitä ei tehdä mitään pysyvää.",
   "approval.action.writtenOut": "Kirjoitettuna auki, jokainen näkymätön merkki nimettynä:",
   "approval.external.who": "ulkoinen työkalu",
   "inbox.attach.sheetOnly":
@@ -2903,7 +2908,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Kansio siellä",
   "hostRead.start": "Jokainen skripti alkaa rivillä",
   "hostRead.agree":
-    "Mitään ei ole vielä lähetetty. Painamalla Hyväksy annat jokaisen painalluksen täällä lähettää yhden näistä, kohde {host}, kunnes Tervin suljetaan.",
+    "Mitään ei ole vielä lähetetty. Painamalla Hyväksy annat jokaisen painalluksen täällä ja jokaisen rivin, jonka sinä tai työkalu pyydätte Terviniä kirjoittamaan tähän shelliin, lähettää yhden näistä, kohde {host}, kunnes Tervin suljetaan. Jokaisesta rivistä kysytään sinulta silti erikseen.",
   "hostRead.press": "Hyväksy ja lue",
   "hostRead.back": "Näytä tämä Mac",
   "hostRead.files": "Tiedostot",
@@ -6666,6 +6671,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Kohdistetussa paneelissa ei ole käynnissä shelliä, joten sarjaa ei voi lähettää mihinkään.",
   "workflows.eachStepIsPutTo":
     "Kukin vaihe viedään Tervin Rulesin arvioitavaksi, kirjoitetaan kohdistetun paneelin kehotteeseen ja lähetetään. Run pysähtyy ensimmäiseen vaiheeseen, joka ei onnistu.",
+  "workflows.lineOnHost":
+    "Tämä rivi esitetään sinulle ja kirjoitetaan sitten shelliin, kohde {host}. Tervin ei näe, ajettiinko se.",
   "workflows.nothingWillBeSubmittedWhile":
     "Mitään ei lähetetä niin kauan kuin toinen sarja on vielä käynnissä.",
   "workflows.thisPaneCannotReportWhat":
@@ -6679,6 +6686,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "odottaa vuoroaan",
   "workflows.everyStepThatRanLeft":
     "Jokainen ajettu vaihe jätti tähän paneeliin Blockin tulosteineen ja poistumiskoodeineen.",
+  "workflows.noBlockFromHost":
+    "Kohteessa {host} mikään ei kerro Tervinille, mitä rivi teki, joten Blockia eikä paluukoodia ole.",
   "workflows.cancellingStopsTheNextStep":
     "Peruuttaminen estää seuraavan vaiheen lähettämisen. Paneelissa jo ajossa olevaa vaihetta ei tapeta.",
   "workflows.backToWorkflows": "Takaisin työnkulkuihin",
@@ -7508,6 +7517,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "vaiheessa {what}/{steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Torjuttu ennen kuin mitään lähetettiin",
   "runrecord.failedExit": "Epäonnistui{where}, poistumiskoodi {exitCode} · {took}",
+  "runrecord.typedOnHost": "Kirjoitettu, kohde {host}, ajoa ei nähty",
+  "runrecord.maybeTypedOnHost": "Lähetetty, kohde {host}, kirjoittamisesta ei tietoa",
   "runrecord.stoppedWaiting": "Odottaminen lopetettiin{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Torjuttu{where}: useita komentorivejä",
   "runrecord.paneStoppedReporting": "Paneeli lakkasi ilmoittamasta{where} · {took}",
@@ -7548,6 +7559,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Sen jälkeistä # vaihetta} other {Sen jälkeisiä # vaihetta}} ei lähetetty.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# vaihe} other {# vaihetta}} ajettiin, ja jokainen onnistui.",
+  "steprunner.typedOnHost":
+    "{name}: kirjoitettu shelliin, kohde {host}. Tervin ei näe, ajettiinko se; paneeli näyttää sen.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: annettu tmuxille, kohde {host}, joka ei kertonut, kirjoittiko se sen. Katso paneelia ennen kuin ajat sen uudelleen.",
+  "steprunner.typed": "kirjoitettu, ajoa ei nähty",
+  "steprunner.maybeTyped": "lähetetty, kirjoittamisesta ei tietoa",
+  "steprunner.oneStepOnHost":
+    "Shell, kohde {host}, ottaa Terviniltä yhden rivin kerrallaan, koska mikään siellä ei kerro Tervinille, milloin vaihe päättyy. Aja nämä vaiheet shellissä itse.",
   "steprunner.wasNotStarted": "{name}: ei käynnistetty. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} pysähtyi ennen kohtaa {where}: {reason} Sille ei lähetetty mitään.{rest}",

@@ -298,6 +298,7 @@ fn compose(alias: &str, folder: &str, session: &str, ssh: &Ssh) -> Result<Sheet>
          start={start}\n\
          session={session}\n\
          if ! command -v tmux >/dev/null 2>&1; then echo 'tervin: missing tmux'; exit 0; fi\n\
+         {TMUX_TOO_OLD}\
          if ! (cd \"$folder\") 2>/dev/null; then echo 'tervin: no folder'; exit 0; fi\n\
          {READY}\
          if tmux new-session -d -s \"$session\" -c \"$start\"; then echo 'tervin: opened'\n\
@@ -436,6 +437,9 @@ pub fn open(
                      it there and open again."
                 ),
             ))
+        }
+        Some(line) if line.starts_with("old tmux") => {
+            return refused(CommandError::new("host_missing", too_old(alias, line)))
         }
         Some("no folder") => {
             return refused(CommandError::new(

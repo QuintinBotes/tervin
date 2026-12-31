@@ -1363,6 +1363,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin kunde inte ha stoppat det här, och att svara ångrar det inte.",
   "approval.action.label": "raden som kommer att köras",
   "approval.action.claim": "så som den kommer att köras: en variabel visas som sig själv, aldrig sitt värde",
+  "approval.typedOn.label": "raden som ska skrivas på {host}",
+  "approval.typedOn.claim":
+    "så som den kommer att skrivas: en variabel visas som sig själv, aldrig sitt värde",
+  "approval.typedOn.onceOnly":
+    "En rad för {host} skrivs bara på ditt svar här: en gång, exakt som den visas, eller inte alls. Inget stående skapas av den.",
   "approval.action.writtenOut": "Utskrivet, med varje osynligt tecken namngivet:",
   "approval.external.who": "externt verktyg",
   "inbox.attach.sheetOnly":
@@ -2859,7 +2864,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Mapp där",
   "hostRead.start": "Varje skript börjar med",
   "hostRead.agree":
-    "Ingenting har skickats än. Genom att trycka på Godta låter du varje tryck här skicka ett av de här till {host}, tills Tervin stängs.",
+    "Ingenting har skickats än. Genom att trycka på Godta låter du varje tryck här, och varje rad som du eller ett verktyg ber Tervin skriva i den här shellen, skicka ett av de här till {host}, tills Tervin stängs. Du tillfrågas fortfarande om varje rad.",
   "hostRead.press": "Godta och läs",
   "hostRead.back": "Visa den här Macen",
   "hostRead.files": "Filer",
@@ -6567,6 +6572,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Panelen i fokus har inget skal som körs, så det finns inget att skicka en sekvens till.",
   "workflows.eachStepIsPutTo":
     "Varje steg läggs fram för Tervin Rules, skrivs vid prompten i panelen i fokus och skickas. Körningen stannar vid det första steget som inte lyckas.",
+  "workflows.lineOnHost":
+    "Den här raden läggs fram för dig och skrivs sedan i shellen på {host}. Tervin ser inte om den kördes.",
   "workflows.nothingWillBeSubmittedWhile": "Ingenting skickas medan en annan sekvens fortfarande pågår.",
   "workflows.thisPaneCannotReportWhat":
     "Panelen kan inte rapportera vad ett steg gjorde, så ingenting skickas till den.",
@@ -6579,6 +6586,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "väntar på sin tur",
   "workflows.everyStepThatRanLeft":
     "Varje steg som kördes lämnade ett Block i panelen, med utdata och avslutskod.",
+  "workflows.noBlockFromHost":
+    "Ingenting på {host} talar om för Tervin vad en rad gjorde, så det finns inget Block och ingen avslutningskod.",
   "workflows.cancellingStopsTheNextStep":
     "Att avbryta hindrar att nästa steg skickas. Ett steg som redan körs i panelen dödas inte.",
   "workflows.backToWorkflows": "Tillbaka till workflows",
@@ -7402,6 +7411,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "vid steg {what} av {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Nekad innan något skickades",
   "runrecord.failedExit": "Misslyckades{where}, avslutskod {exitCode} · {took}",
+  "runrecord.typedOnHost": "Skriven på {host}, inte sedd köra",
+  "runrecord.maybeTypedOnHost": "Skickad till {host}, inte känt om den skrevs",
   "runrecord.stoppedWaiting": "Slutade vänta{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Nekad{where}: flera kommandorader",
   "runrecord.paneStoppedReporting": "Panelen slutade rapportera{where} · {took}",
@@ -7442,6 +7453,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Det # steget efter skickades} other {De # stegen efter skickades}} inte.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# steg} other {# steg}} kördes, och vart och ett lyckades.",
+  "steprunner.typedOnHost":
+    "{name}: skrivet i shellen på {host}. Tervin ser inte om det kördes; panelen visar det.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: överlämnat till tmux på {host}, som inte sade om den skrev det. Titta på panelen innan du kör det igen.",
+  "steprunner.typed": "skrivet, inte sett köra",
+  "steprunner.maybeTyped": "skickat, inte känt om det skrevs",
+  "steprunner.oneStepOnHost":
+    "Shellen på {host} tar emot en rad i taget från Tervin, eftersom ingenting där talar om för Tervin när ett steg är klart. Kör de här stegen själv i shellen.",
   "steprunner.wasNotStarted": "{name} startades inte. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} stannade före {where}: {reason} Ingenting skickades för det.{rest}",

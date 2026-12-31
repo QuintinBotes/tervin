@@ -469,6 +469,7 @@ impl Follow {
                         Route {
                             connection: self.id.clone(),
                             tmux_pane: pane.id.clone(),
+                            written: std::sync::atomic::AtomicU64::new(0),
                         },
                     );
                     PaneBinding {

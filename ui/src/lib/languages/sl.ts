@@ -1392,6 +1392,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin tega ne bi mogel ustaviti in odgovor tega ne razveljavi.",
   "approval.action.label": "vrstica, ki se bo izvedla",
   "approval.action.claim": "kot se bo izvedla: spremenljivka se pokaže kot ona sama, nikoli njena vrednost",
+  "approval.typedOn.label": "vrstica za tipkanje na {host}",
+  "approval.typedOn.claim":
+    "tako, kot bo vtipkana: spremenljivka je prikazana kot ona sama, nikoli njena vrednost",
+  "approval.typedOn.onceOnly":
+    "Vrstica za {host} se vtipka samo na vaš odgovor tukaj: enkrat, natanko tako, kot je prikazana, ali sploh ne. Iz nje ne nastane nič trajnega.",
   "approval.action.writtenOut": "Izpisano, z vsakim nevidnim znakom poimenovanim:",
   "approval.external.who": "zunanje orodje",
   "inbox.attach.sheetOnly":
@@ -2894,7 +2899,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Mapa tam",
   "hostRead.start": "Vsak skript se začne z",
   "hostRead.agree":
-    "Nič še ni bilo poslano. S pritiskom na Strinjam se dovolite, da vsak pritisk tukaj pošlje enega od teh na {host}, dokler se Tervin ne zapre.",
+    "Nič še ni bilo poslano. S pritiskom na Strinjam se dovolite, da vsak pritisk tukaj in vsaka vrstica, za katere tipkanje v to lupino Tervin prosite vi ali orodje, pošlje enega od teh na {host}, dokler se Tervin ne zapre. Za vsako vrstico vas še vedno vpraša.",
   "hostRead.press": "Strinjam se in preberi",
   "hostRead.back": "Pokaži ta Mac",
   "hostRead.files": "Datoteke",
@@ -6642,6 +6647,8 @@ export const LINES: LanguageFile["LINES"] = {
     "V podoknu v fokusu ne teče nobena lupina, zato ni komu poslati zaporedja.",
   "workflows.eachStepIsPutTo":
     "Vsak korak se predloži Tervin Rules, vtipka v poziv podokna v fokusu in pošlje. Zagon se ustavi pri prvem koraku, ki ne uspe.",
+  "workflows.lineOnHost":
+    "Ta vrstica vam je predložena, nato pa vtipkana v lupino na {host}. Tervin ne bo videl, ali se je izvedla.",
   "workflows.nothingWillBeSubmittedWhile": "Nič ne bo poslano, dokler teče drugo zaporedje.",
   "workflows.thisPaneCannotReportWhat":
     "To podokno ne more sporočiti, kaj je korak naredil, zato se vanj nič ne pošlje.",
@@ -6654,6 +6661,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "čaka na vrsto",
   "workflows.everyStepThatRanLeft":
     "Vsak korak, ki je tekel, je v tem podoknu pustil Block z izpisom in izhodno kodo.",
+  "workflows.noBlockFromHost":
+    "Nič na {host} Tervinu ne pove, kaj je vrstica naredila, zato ni Blocka in ni izhodne kode.",
   "workflows.cancellingStopsTheNextStep":
     "Preklic ustavi pošiljanje naslednjega koraka. Korak, ki v podoknu že teče, se ne ubije.",
   "workflows.backToWorkflows": "Nazaj na poteke dela",
@@ -7467,6 +7476,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "pri koraku {what} od {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Zavrnjeno, preden je bilo karkoli poslano",
   "runrecord.failedExit": "Ni uspelo{where}, izhod {exitCode} · {took}",
+  "runrecord.typedOnHost": "Vtipkano na {host}, izvedba ni bila opažena",
+  "runrecord.maybeTypedOnHost": "Poslano na {host}, ni znano, ali je bilo vtipkano",
   "runrecord.stoppedWaiting": "Čakanje ustavljeno{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Zavrnjeno{where}: več ukaznih vrstic",
   "runrecord.paneStoppedReporting": "Podokno je nehalo sporočati{where} · {took}",
@@ -7509,6 +7520,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# korak po njem ni bil poslan} two {# koraka po njem nista bila poslana} few {# koraki po njem niso bili poslani} other {# korakov po njem ni bilo poslanih}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# korak je tekel in je uspel} two {# koraka sta tekla in oba uspela} few {# koraki so tekli in vsak je uspel} other {# korakov je teklo in vsak je uspel}}.",
+  "steprunner.typedOnHost":
+    "{name}: vtipkano v lupino na {host}. Tervin ne vidi, ali se je izvedlo; to kaže podokno.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: predano programu tmux na {host}, ki ni povedal, ali je to vtipkal. Preden to znova zaženete, poglejte podokno.",
+  "steprunner.typed": "vtipkano, izvedba ni bila opažena",
+  "steprunner.maybeTyped": "poslano, ni znano, ali je bilo vtipkano",
+  "steprunner.oneStepOnHost":
+    "Lupina na {host} od Tervina sprejema po eno vrstico naenkrat, ker tam nič Tervinu ne pove, kdaj se korak konča. Te korake v lupini zaženite sami.",
   "steprunner.wasNotStarted": "{name} se ni začel. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} se je ustavil pred {where}: {reason} Zanj ni bilo nič poslano.{rest}",

@@ -67,7 +67,7 @@ Before US1 because US1's consult is built from this argv.
 
 ## Phase 6: User Story 4 - Claude Threads with the plugin installed (Priority: P3)
 
-- [ ] T016 [US4] [BLOCKED: a live, paid Claude run, which needs the owner] Failing live test `a_claude_thread_in_observe_cannot_edit_and_the_ledger_says_circuit_breaker_once` in a new `crates/tervin-app/tests/circuit_breaker_live.rs`, gated on `TERVIN_LIVE_CLAUDE=1`: a real Thread in a temporary repository after `cb init`, asked to edit a file; the file is unchanged; exactly one `Refused` row, actor `circuit-breaker`. Passes once T012 lands.
+- [X] T016 [US4] Live test `a_claude_thread_in_observe_cannot_edit_and_the_ledger_says_circuit_breaker_once` in `crates/tervin-app/src/state.rs` (beside the stand-in tests, whose arbiter it uses), gated on `TERVIN_LIVE_CLAUDE=1`: a real Thread in a temporary repository after `cb init`, asked to edit a file; the file is unchanged; exactly one `Refused` row, actor `circuit-breaker`. Seen on 2026-12-31 with Claude Code and Haiku.
 - [x] T017 [US4] **Built 2026-12-22.** `ingest_hook_response` reads a `PreToolUse` hook that exits 0 with `permissionDecision: "deny"` on stdout as `PermissionDenied`, `ProviderNative`. Test `a_hook_that_denies_in_its_json_is_a_provider_native_denial_too`. The stream shape is the recorded fixtures'; no live run was made.
 
 ---

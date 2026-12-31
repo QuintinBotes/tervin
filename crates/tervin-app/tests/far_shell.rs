@@ -619,6 +619,34 @@ fn a_shell_over_a_real_ssh_connection_reports_after_one_press() {
     assert!(left.is_empty(), "a file was left there: {left:?}");
 }
 
+/// `TERVIN_TEST_SSH_HOST` and `TERVIN_TEST_SSH_CONFIG`, as `real_host.rs` reads them. The account's own
+/// login shell with its own start files, on a machine that is not this one; it has to be zsh or bash.
+#[test]
+fn the_login_shell_of_a_second_machine_reports_after_one_press_and_completes() {
+    let _one = one_at_a_time();
+    let alias = std::env::var("TERVIN_TEST_SSH_HOST").unwrap_or_default();
+    if alias.is_empty() {
+        eprintln!("skipping: TERVIN_TEST_SSH_HOST names no machine");
+        return;
+    }
+    let config = std::env::var("TERVIN_TEST_SSH_CONFIG").ok();
+    let mut argv = vec!["ssh"];
+    argv.extend(config.iter().flat_map(|config| ["-F", config.as_str()]));
+    argv.push(&alias);
+    let pane = Pane::open(&argv, Some(&["ssh", &alias]), None);
+    pane.set_up();
+    // Nothing of this test is kept in the account's history.
+    let ran = pane.far("unset HISTFILE; echo over-$((21+21)); (exit 3)");
+    assert_eq!(ran.host, format!("ssh {alias}"));
+    assert_eq!(ran.exit_code, Some(3));
+    assert!(ran.output.inline_text().contains("over-42"));
+    let names = pane.completed("ls /etc/host");
+    assert!(names.contains(&"/etc/hosts".into()), "{names:?}");
+    pane.cleared();
+    pane.write("exit\r");
+    std::thread::sleep(Duration::from_millis(500));
+}
+
 #[test]
 fn bash_in_a_running_container_reports_after_one_press_and_forgets_the_line() {
     let _one = one_at_a_time();

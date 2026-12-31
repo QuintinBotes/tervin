@@ -1400,6 +1400,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin hätte das nicht stoppen können, und Antworten macht es nicht rückgängig.",
   "approval.action.label": "die Zeile, die ausgeführt wird",
   "approval.action.claim": "so wie sie laufen wird: Eine Variable steht als sie selbst da, nie als ihr Wert",
+  "approval.typedOn.label": "die Zeile, die auf {host} getippt wird",
+  "approval.typedOn.claim":
+    "so wie sie getippt wird: Eine Variable steht als sie selbst da, nie als ihr Wert",
+  "approval.typedOn.onceOnly":
+    "Eine Zeile für {host} wird nur auf deine Antwort hier getippt: einmal, genau wie angezeigt, oder gar nicht. Nichts Dauerhaftes entsteht daraus.",
   "approval.action.writtenOut": "Ausgeschrieben, jedes unsichtbare Zeichen benannt:",
   "approval.external.who": "externes Tool",
   "inbox.attach.sheetOnly":
@@ -2927,7 +2932,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Ordner dort",
   "hostRead.start": "Jedes Skript beginnt mit",
   "hostRead.agree":
-    "Noch wurde nichts gesendet. Mit „Zustimmen“ erlaubst du, dass jeder Druck hier eines davon an {host} sendet, bis Tervin schließt.",
+    "Noch wurde nichts gesendet. Mit „Zustimmen“ erlaubst du, dass jeder Druck hier und jede Zeile, die Tervin auf deine Bitte oder die eines Tools in dieser Shell tippen soll, eines davon an {host} sendet, bis Tervin schließt. Nach jeder Zeile wirst du weiterhin gefragt.",
   "hostRead.press": "Zustimmen und lesen",
   "hostRead.back": "Diesen Mac zeigen",
   "hostRead.files": "Dateien",
@@ -6695,6 +6700,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.theFocusedPaneHasNo": "Im fokussierten Pane läuft keine Shell, eine Folge hat also kein Ziel.",
   "workflows.eachStepIsPutTo":
     "Jeder Schritt wird Tervin Rules vorgelegt, an den Prompt des fokussierten Pane getippt und gesendet. Der Lauf stoppt beim ersten Schritt, der nicht gelingt.",
+  "workflows.lineOnHost":
+    "Diese Zeile wird dir vorgelegt und dann in der Shell auf {host} getippt. Tervin wird nicht sehen, ob sie ausgeführt wurde.",
   "workflows.nothingWillBeSubmittedWhile": "Nichts wird abgeschickt, solange eine andere Folge läuft.",
   "workflows.thisPaneCannotReportWhat":
     "Dieses Pane kann nicht melden, was ein Schritt tat, deshalb wird nichts daran abgeschickt.",
@@ -6707,6 +6714,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "wartet, bis er dran ist",
   "workflows.everyStepThatRanLeft":
     "Jeder gelaufene Schritt hat einen Block in diesem Pane hinterlassen, mit Ausgabe und Exit-Code.",
+  "workflows.noBlockFromHost":
+    "Nichts auf {host} teilt Tervin mit, was eine Zeile getan hat, deshalb gibt es keinen Block und keinen Exit-Code.",
   "workflows.cancellingStopsTheNextStep":
     "Abbrechen stoppt das Abschicken des nächsten Schritts. Ein schon im Pane laufender Schritt wird nicht beendet.",
   "workflows.backToWorkflows": "Zurück zu Workflows",
@@ -7539,6 +7548,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "bei Schritt {what} von {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Abgelehnt, bevor etwas abgeschickt wurde",
   "runrecord.failedExit": "Fehlgeschlagen{where}, Exit {exitCode} · {took}",
+  "runrecord.typedOnHost": "Auf {host} getippt, Ausführung nicht gesehen",
+  "runrecord.maybeTypedOnHost": "An {host} gesendet, nicht bekannt, ob getippt",
   "runrecord.stoppedWaiting": "Warten beendet{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Abgelehnt{where}: mehrere Befehlszeilen",
   "runrecord.paneStoppedReporting": "Pane meldet nicht mehr{where} · {took}",
@@ -7579,6 +7590,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Der # Schritt danach wurde} other {Die # Schritte danach wurden}} nicht abgeschickt.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# Schritt lief} other {# Schritte liefen}}, und jeder gelang.",
+  "steprunner.typedOnHost":
+    "{name}: in der Shell auf {host} getippt. Tervin sieht nicht, ob es ausgeführt wurde; das Pane zeigt es.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: an tmux auf {host} übergeben, das nicht gesagt hat, ob es getippt wurde. Sieh ins Pane, bevor du es erneut ausführst.",
+  "steprunner.typed": "getippt, Ausführung nicht gesehen",
+  "steprunner.maybeTyped": "gesendet, nicht bekannt, ob getippt",
+  "steprunner.oneStepOnHost":
+    "Die Shell auf {host} nimmt von Tervin nur eine Zeile auf einmal an, weil dort nichts Tervin mitteilt, wann ein Schritt endet. Führe diese Schritte selbst in der Shell aus.",
   "steprunner.wasNotStarted": "{name} wurde nicht gestartet. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} stoppte vor {where}: {reason} Dafür wurde nichts abgeschickt.{rest}",

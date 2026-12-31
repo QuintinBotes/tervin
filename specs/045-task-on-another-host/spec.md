@@ -120,7 +120,7 @@ Related to the plan's gap 19 and spec 027 US4. Only where the CLI on the host ha
 ## Assumptions
 
 - The host has `git`, `tmux` and the agent's CLI on the `PATH` a non-interactive `ssh` command sees. `tervin_core::binaries` exists because that is often false locally; the remote check must distinguish "not found" from "could not check".
-- `tmux`'s `remain-on-exit` and `#{pane_dead_status}` are available on the versions hosts run. Unverified; the minimum version is to be measured.
+- `tmux`'s `remain-on-exit` and `#{pane_dead_status}` are available on the versions hosts run. Measured 2026-12-31: on 3.4 (Ubuntu 24.04) the pane is dead but the status is often empty; see spec 057, "Tried on a second machine".
 - `ControlMode::attach` can run `tmux -C` through `ssh <alias>`. Unverified.
 - Linux as a remote host is exercised only through what `tmux`, `git` and `ssh` do there. Tervin itself is not claimed on Linux.
 

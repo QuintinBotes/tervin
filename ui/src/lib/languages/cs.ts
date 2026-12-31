@@ -1373,6 +1373,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin tomu nemohl zabránit a odpověď to nevrátí zpět.",
   "approval.action.label": "řádek, který se spustí",
   "approval.action.claim": "tak, jak se spustí: proměnná se ukazuje jako ona sama, nikdy její hodnota",
+  "approval.typedOn.label": "řádek k napsání na {host}",
+  "approval.typedOn.claim": "tak, jak bude napsán: proměnná se zobrazuje sama, nikdy její hodnota",
+  "approval.typedOn.onceOnly":
+    "Řádek pro {host} se napíše jen na vaši odpověď zde: jednou, přesně tak, jak je zobrazen, nebo vůbec. Nic trvalého z něj nevznikne.",
   "approval.action.writtenOut": "Vypsáno, s pojmenovaným každým neviditelným znakem:",
   "approval.external.who": "externí nástroj",
   "inbox.attach.sheetOnly":
@@ -2861,7 +2865,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Tamní složka",
   "hostRead.start": "Každý skript začíná",
   "hostRead.agree":
-    "Zatím se nic neposlalo. Stiskem Souhlasím dovolujete, aby každý stisk zde poslal jeden z nich na {host}, dokud se Tervin nezavře.",
+    "Zatím se nic neposlalo. Stiskem Souhlasím dovolujete, aby každý stisk zde i každý řádek, o jehož napsání do tohoto shellu požádáte Tervin vy nebo nástroj, poslal jeden z nich na {host}, dokud se Tervin nezavře. Na každý řádek se vás Tervin stále ptá.",
   "hostRead.press": "Souhlasím a přečíst",
   "hostRead.back": "Zobrazit tento Mac",
   "hostRead.files": "Soubory",
@@ -6579,6 +6583,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.theFocusedPaneHasNo": "V panelu s fokusem neběží žádný shell, takže není kam sekvenci odeslat.",
   "workflows.eachStepIsPutTo":
     "Každý krok se předloží Tervin Rules, napíše do výzvy panelu s fokusem a odešle. Běh se zastaví u prvního kroku, který neuspěje.",
+  "workflows.lineOnHost":
+    "Tento řádek se vám předloží a potom se napíše do shellu na {host}. Tervin neuvidí, zda proběhl.",
   "workflows.nothingWillBeSubmittedWhile": "Dokud běží jiná sekvence, nic se neodešle.",
   "workflows.thisPaneCannotReportWhat":
     "Tento panel nedokáže hlásit, co krok udělal, takže se do něj nic neodešle.",
@@ -6591,6 +6597,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "čeká, až na něj přijde řada",
   "workflows.everyStepThatRanLeft":
     "Každý spuštěný krok zanechal v tomto panelu Block s výstupem a návratovým kódem.",
+  "workflows.noBlockFromHost":
+    "Nic na {host} Tervinu neříká, co řádek udělal, takže není žádný Block ani návratový kód.",
   "workflows.cancellingStopsTheNextStep":
     "Zrušení zastaví odeslání dalšího kroku. Krok, který už v panelu běží, se neukončí.",
   "workflows.backToWorkflows": "Zpět na workflow",
@@ -7401,6 +7409,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "na kroku {what} z {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Odmítnuto dříve, než se cokoli odeslalo",
   "runrecord.failedExit": "Selhalo{where}, návratový kód {exitCode} · {took}",
+  "runrecord.typedOnHost": "Napsáno na {host}, spuštění nebylo pozorováno",
+  "runrecord.maybeTypedOnHost": "Posláno na {host}, není známo, zda bylo napsáno",
   "runrecord.stoppedWaiting": "Přestalo se čekat{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Odmítnuto{where}: několik příkazových řádků",
   "runrecord.paneStoppedReporting": "Panel přestal hlásit{where} · {took}",
@@ -7442,6 +7452,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# krok po něm nebyl odeslán} few {# kroky po něm nebyly odeslány} other {# kroků po něm nebylo odesláno}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {proběhl # krok a uspěl} few {proběhly # kroky a každý uspěl} other {proběhlo # kroků a každý uspěl}}.",
+  "steprunner.typedOnHost":
+    "{name}: napsáno do shellu na {host}. Tervin nevidí, zda to proběhlo; ukazuje to panel.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: předáno tmuxu na {host}, který neřekl, zda to napsal. Než to spustíte znovu, podívejte se na panel.",
+  "steprunner.typed": "napsáno, spuštění nebylo pozorováno",
+  "steprunner.maybeTyped": "posláno, není známo, zda bylo napsáno",
+  "steprunner.oneStepOnHost":
+    "Shell na {host} přijímá od Tervinu vždy jen jeden řádek, protože tam nic Tervinu neřekne, kdy krok skončí. Spusťte tyto kroky v shellu ručně.",
   "steprunner.wasNotStarted": "{name} se nespustil. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name}: zastaveno před krokem ({where}): {reason} Nic se pro něj neodeslalo.{rest}",

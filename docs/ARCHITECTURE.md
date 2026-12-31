@@ -3283,7 +3283,7 @@ waiting command with that reason and reports the connection's end once (#934). A
 host's own `tmux`, not a Tervin daemon, which would need a build for the host's platform. A launch
 is one `ssh <alias> 'sh' '-s'` through `tmux_control::host_command`, so the login shell on the host
 reads two fixed words and POSIX `sh` reads everything else from standard input: a script that checks
-`git`, `tmux` and the agent's CLI with `command -v`, checks the pinned commit with `git cat-file -e`,
+`git`, `tmux` and the agent's CLI with `command -v`, and the CLI in `~/.local/bin` too (`LOCAL_BIN`), checks the pinned commit with `git cat-file -e`,
 cuts a worktree under the repository's `.git/tervin-worktrees/`, writes the prompt into that
 worktree's git directory, and starts the CLI in a detached session with `remain-on-exit on`, so an
 exit status is tmux's record. The preview composes that script byte for byte and the launch sends
@@ -3330,7 +3330,7 @@ host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` fin
 recorded at launch and refuses a different one before anything is sent, checks the worktree with
 `test -d` (a missing one is named and never recreated), then attaches the session through
 `TmuxCc` with `Attach.via`. "Live" is said only when `list-panes` on that connection shows the pane
-alive; a dead pane is "ended with status N, as tmux recorded it" and moves the Task to In review; a
+alive; a dead pane is "ended with status N, as tmux recorded it", or that tmux recorded neither a status nor a signal, and moves the Task to In review; a
 session tmux does not list is "no longer on the host; no exit was observed". What was heard lives
 in this process only, so a relaunched window draws reach from `last_seen_at` and nothing else.
 `TmuxCc::set_replay` makes an opened pane paint tmux's whole history, a gap line where
@@ -3397,7 +3397,7 @@ changes and the prompt would otherwise stay above the replay's marker. A typed `
 connection until Reconnect asks, because tmux ends the stream without saying why.
 
 `tervin-app/src/remote/read.rs` reads that shell's folder on its host (spec 057, slice 2): a folder, a file, Git
-status, one file's diff, text, file names. Six scripts in that one file are all there is. What is not constant is an
+status, one file's diff, text, file names. Seven scripts in that one file are all there is. What is not constant is an
 assignment above the script of one quoted word, so a name with a quote or a line break in it is only ever a name.
 The window names a session and never a host, and `read` refuses unless the sheet composed now is the one agreed to
 since Tervin started, by the name of that yes, which each read sends: another window that agrees to another machine
@@ -3406,6 +3406,22 @@ and short of the limit, the connection was lost and none of it is shown. The lim
 say anything for ever. `git diff` writes the index whatever `GIT_OPTIONAL_LOCKS` says, hence
 `diff.autoRefreshIndex=false`, and a longer `diff.submodule` starts a second `git diff` without the options that keep
 programs off, hence `--submodule=short`. A path from there is relative to that folder and is never joined to `project_root`.
+
+`tervin-app/src/remote/line.rs` is the only way Tervin runs a line in that shell (spec 057, slice 4), for a tool's
+submit (`tervin-app/src/ctl/kept.rs`) and for one step the person ran. `place` finds out where the shell is: tmux
+says what is in front, the shell's process and its folder, and the seventh script says whether that process has the terminal
+and what the `.tervin/policy.yaml` files from that folder upwards hold. `send` calls `place` again after the yes and types
+only where the two are equal, through the write tmux itself makes conditional on the cursor, the shell's process and its
+folder. A cursor can be put back, so `TmuxCc::written` counts what this window wrote to the pane, and a client that
+attached and left shows in the time tmux keeps of it. A second look is
+cheaper than keeping the first one true, and it is why an approval costs a second connection.
+FR-010 is in the engine and not here: `ActionContext::elsewhere` is a machine that is not `local`, the empty
+name of an unknown one included, and it takes away every way to a yes but a person's, once. A control verb is left out unless it is a Return: it acts on this window, and
+`read-screen` has no way to put a question to the person. So a caller that
+forgets to ask is still asked about. `ActionContext::there` carries the deny and ask rules read there; they are met again at the approval, and are told
+as "Rule 2 of the `.tervin/policy.yaml` in that folder", because an audit row and a tool's answer are both places
+where that machine's text may not go. One step and not a sequence: the next step would wait on a Block, and no
+hook there makes one.
 
 `tervin-app/src/remote/board.rs` is the Board of that shell's folder (spec 057, slice 3). Its Tasks are rows of the same
 board, and the column that names a project holds `host:` and a SHA-256 of the alias and the folder. That is not a path, so every
@@ -4925,8 +4941,8 @@ project a silent absence rather than a stated one.
 
 So the section exists, in `tervin-app/src/macos.rs`, and every row carries a `CapabilityLevel`
 instead of a toggle. The type makes that more than a convention: `Unsupported` cannot be constructed
-without a reason and `Partial` cannot be constructed without a note. Twenty-four rows against the
-mockup's nineteen, and six differences are deliberate: Shortcuts.app and the URL scheme are
+without a reason and `Partial` cannot be constructed without a note. Twenty-five rows against the
+mockup's nineteen, and seven differences are deliberate: Shortcuts.app and the URL scheme are
 *split*, since one is blocked by code signing for ever and the other is a bundle declaration with a
 security constraint; "Screen Time and Sleep" is *renamed* to what the row describes, since Screen
 Time is parental controls and has no bearing on whether a build finishes; "AppleScript" answers no
@@ -4936,7 +4952,7 @@ process and started putting the window away, a rule that lives in `tervin-app/sr
 `Partial` because a close request reaches an application from the window server and no binary `cargo
 test` builds has a connection to one; and "A program asks to notify you" is spec 036's fourth
 notification switch, which needs a row to be turned on at all; and #976's switch for a password question is a row
-for the same reason.
+for the same reason; and "Quick terminal" says what has been seen of a window that opens over other applications.
 `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the count.
 
 One row is not declarative: following the system light/dark setting is `Supported` only once this

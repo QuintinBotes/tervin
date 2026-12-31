@@ -1404,6 +1404,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin nu ar fi putut opri asta, iar răspunsul nu o anulează.",
   "approval.action.label": "linia care va fi rulată",
   "approval.action.claim": "așa cum va rula: o variabilă apare ca atare, niciodată ca valoare",
+  "approval.typedOn.label": "linia de tastat pe {host}",
+  "approval.typedOn.claim": "așa cum va fi tastată: o variabilă apare ca atare, niciodată valoarea ei",
+  "approval.typedOn.onceOnly":
+    "O linie pentru {host} se tastează numai după răspunsul dumneavoastră de aici: o singură dată, exact cum este afișată, sau deloc. Nu se creează din ea nimic permanent.",
   "approval.action.writtenOut": "Scrisă în întregime, fiecare caracter invizibil numit:",
   "approval.external.who": "instrument extern",
   "inbox.attach.sheetOnly":
@@ -2937,7 +2941,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Folderul de acolo",
   "hostRead.start": "Fiecare script începe cu",
   "hostRead.agree":
-    "Încă nu s-a trimis nimic. Apăsând „De acord” lăsați fiecare apăsare de aici să trimită unul dintre acestea la {host}, până se închide Tervin.",
+    "Încă nu s-a trimis nimic. Apăsând „De acord” lăsați fiecare apăsare de aici, și fiecare linie pe care dumneavoastră sau un instrument îi cereți lui Tervin să o tasteze în acest shell, să trimită unul dintre acestea la {host}, până se închide Tervin. Veți fi în continuare întrebați despre fiecare linie.",
   "hostRead.press": "De acord, citiți",
   "hostRead.back": "Arătați acest Mac",
   "hostRead.files": "Fișiere",
@@ -6737,6 +6741,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Panoul cu focus nu are un shell în rulare, deci nu există unde să se trimită o secvență.",
   "workflows.eachStepIsPutTo":
     "Fiecare pas este supus Tervin Rules, tastat la promptul panoului cu focus și trimis. Rularea se oprește la primul pas care nu reușește.",
+  "workflows.lineOnHost":
+    "Această linie vă este supusă, apoi este tastată în shell pe {host}. Tervin nu va vedea dacă a rulat.",
   "workflows.nothingWillBeSubmittedWhile":
     "Nimic nu va fi trimis cât altă secvență este încă în desfășurare.",
   "workflows.thisPaneCannotReportWhat":
@@ -6750,6 +6756,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "își așteaptă rândul",
   "workflows.everyStepThatRanLeft":
     "Fiecare pas care a rulat a lăsat un Block în acest panou, cu output-ul și codul lui de ieșire.",
+  "workflows.noBlockFromHost":
+    "Nimic de pe {host} nu îi spune lui Tervin ce a făcut o linie, deci nu există niciun Block și niciun cod de ieșire.",
   "workflows.cancellingStopsTheNextStep":
     "Anularea oprește trimiterea pasului următor. Un pas care rulează deja în panou nu este omorât.",
   "workflows.backToWorkflows": "Înapoi la workflow-uri",
@@ -7583,6 +7591,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "la pasul {what} din {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Refuzat înainte să fie trimis ceva",
   "runrecord.failedExit": "Eșuat{where}, cod de ieșire {exitCode} · {took}",
+  "runrecord.typedOnHost": "Tastat pe {host}, rularea nu a fost văzută",
+  "runrecord.maybeTypedOnHost": "Trimis la {host}, nu se știe dacă a fost tastat",
   "runrecord.stoppedWaiting": "Nu se mai așteaptă{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Refuzat{where}: mai multe linii de comandă",
   "runrecord.paneStoppedReporting": "Panoul nu mai raportează{where} · {took}",
@@ -7624,6 +7634,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# pas de după el nu a fost trimis} few {# pași de după el nu au fost trimiși} other {# de pași de după el nu au fost trimiși}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# pas a rulat} few {# pași au rulat} other {# de pași au rulat}}, și fiecare a reușit.",
+  "steprunner.typedOnHost":
+    "{name}: tastat în shell pe {host}. Tervin nu vede dacă a rulat; panoul arată asta.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: predat lui tmux pe {host}, care nu a spus dacă l-a tastat. Uitați-vă la panou înainte să îl rulați din nou.",
+  "steprunner.typed": "tastat, rularea nu a fost văzută",
+  "steprunner.maybeTyped": "trimis, nu se știe dacă a fost tastat",
+  "steprunner.oneStepOnHost":
+    "Shell-ul de pe {host} primește de la Tervin câte o linie pe rând, pentru că nimic de acolo nu îi spune lui Tervin când se termină un pas. Rulați singuri acești pași în shell.",
   "steprunner.wasNotStarted": "{name} nu a fost pornit. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} s-a oprit înainte de {where}: {reason} Nu s-a trimis nimic pentru el.{rest}",

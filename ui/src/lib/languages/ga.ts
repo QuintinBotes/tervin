@@ -1431,6 +1431,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Ní fhéadfadh Tervin é seo a stopadh, agus ní chuireann freagairt ar neamhní é.",
   "approval.action.label": "an líne a rithfear",
   "approval.action.claim": "mar a rithfidh sé: taispeántar athróg mar í féin, ní a luach riamh",
+  "approval.typedOn.label": "an líne atá le clóscríobh ar {host}",
+  "approval.typedOn.claim": "mar a chlóscríobhfar í: taispeántar athróg mar í féin, ní a luach riamh",
+  "approval.typedOn.onceOnly":
+    "Ní chlóscríobhtar líne do {host} ach ar do fhreagra anseo: uair amháin, díreach mar a thaispeántar í, nó gan í ar chor ar bith. Ní dhéantar rud buan ar bith aisti.",
   "approval.action.writtenOut": "Scríofa amach, gach carachtar dofheicthe ainmnithe:",
   "approval.external.who": "uirlis sheachtrach",
   "inbox.attach.sheetOnly":
@@ -3008,7 +3012,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Fillteán ansin",
   "hostRead.start": "Tosaíonn gach script le",
   "hostRead.agree":
-    "Níor seoladh rud ar bith fós. Trí Aontaigh a bhrú ligeann tú do gach brú anseo ceann acu seo a sheoladh chuig {host}, go dtí go ndúnann Tervin.",
+    "Níor seoladh rud ar bith fós. Trí Aontaigh a bhrú ligeann tú do gach brú anseo, agus do gach líne a iarrann tusa nó uirlis ar Tervin a chlóscríobh sa bhlaosc seo, ceann acu seo a sheoladh chuig {host}, go dtí go ndúnann Tervin. Fiafraítear díot fós faoi gach líne.",
   "hostRead.press": "Aontaigh agus léigh",
   "hostRead.back": "Taispeáin an Mac seo",
   "hostRead.files": "Comhaid",
@@ -6848,6 +6852,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Níl blaosc ag rith sa phána faoi fhócas, mar sin níl rud ar bith ann le seicheamh a sheoladh chuige.",
   "workflows.eachStepIsPutTo":
     "Cuirtear gach céim faoi bhráid Tervin Rules, clóscríobhtar ag leid an phána faoi fhócas í, agus seoltar í. Stopann an rith ag an gcéad chéim nach n-éiríonn léi.",
+  "workflows.lineOnHost":
+    "Cuirtear an líne seo os do chomhair, agus ansin clóscríobhtar í ag an mblaosc ar {host}. Ní fheicfidh Tervin ar rith sí.",
   "workflows.nothingWillBeSubmittedWhile": "Ní sheolfar rud ar bith fad atá seicheamh eile ar siúl fós.",
   "workflows.thisPaneCannotReportWhat":
     "Ní féidir leis an bpána seo a thuairisciú cad a rinne céim, mar sin ní sheolfar rud ar bith chuige.",
@@ -6860,6 +6866,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "ag fanacht lena sheal",
   "workflows.everyStepThatRanLeft":
     "D'fhág gach céim a rith Block sa phána seo, lena aschur agus a chód scoir.",
+  "workflows.noBlockFromHost":
+    "Ní insíonn rud ar bith ar {host} do Tervin cad a rinne líne, mar sin níl aon Block ná cód scoir ann.",
   "workflows.cancellingStopsTheNextStep":
     "Má chealaíonn tú, ní sheoltar an chéad chéim eile. Ní mharaítear céim atá ag rith sa phána cheana.",
   "workflows.backToWorkflows": "Ar ais go dtí na sreafaí oibre",
@@ -7699,6 +7707,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "ag céim {what} as {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Diúltaithe sular seoladh rud ar bith",
   "runrecord.failedExit": "Theip{where}, scoir {exitCode} · {took}",
+  "runrecord.typedOnHost": "Clóscríofa ar {host}, ní fhacthas ag rith é",
+  "runrecord.maybeTypedOnHost": "Seolta chuig {host}, ní fios ar clóscríobhadh é",
   "runrecord.stoppedWaiting": "Stopadh den fheitheamh{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Diúltaithe{where}: roinnt línte ordaithe",
   "runrecord.paneStoppedReporting": "Stop an pána de thuairisciú{where} · {took}",
@@ -7745,6 +7755,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Níor seoladh an # chéim ina dhiaidh.} two {Níor seoladh an # chéim ina dhiaidh.} few {Níor seoladh na # chéim ina dhiaidh.} many {Níor seoladh na # gcéim ina dhiaidh.} other {Níor seoladh na # céim ina dhiaidh.}}",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {rith # chéim} two {rith # chéim} few {rith # chéim} many {rith # gcéim} other {rith # céim}}, agus d'éirigh le gach ceann acu.",
+  "steprunner.typedOnHost":
+    "{name}: clóscríofa ag an mblaosc ar {host}. Ní fheiceann Tervin ar rith sé; taispeánann an pána é.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: tugtha do tmux ar {host}, nár dhúirt ar chlóscríobh sé é. Féach ar an bpána sula ritheann tú arís é.",
+  "steprunner.typed": "clóscríofa, ní fhacthas ag rith é",
+  "steprunner.maybeTyped": "seolta, ní fios ar clóscríobhadh é",
+  "steprunner.oneStepOnHost":
+    "Ní ghlacann an bhlaosc ar {host} ach líne amháin ag an am ó Tervin, mar ní insíonn rud ar bith ansin do Tervin cathain a chríochnaíonn céim. Rith na céimeanna seo sa bhlaosc tú féin.",
   "steprunner.wasNotStarted": "Níor tosaíodh {name}. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "Stop {name} roimh {where}: {reason} Níor seoladh rud ar bith di.{rest}",

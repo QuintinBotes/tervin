@@ -1401,6 +1401,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin ma setax iwaqqaf din, u li twieġeb ma jannullahiex.",
   "approval.action.label": "il-linja li se titħaddem",
   "approval.action.claim": "kif se titħaddem: varjabbli turi lilha nnifisha, qatt il-valur tagħha",
+  "approval.typedOn.label": "il-linja li għandha tiġi ttajpjata fuq {host}",
+  "approval.typedOn.claim": "kif se tiġi ttajpjata: varjabbli tidher kif inhi, qatt il-valur tagħha",
+  "approval.typedOn.onceOnly":
+    "Linja għal {host} tiġi ttajpjata biss fuq it-tweġiba tiegħek hawn: darba, eżattament kif tidher, jew xejn. Xejn permanenti ma jsir minnha.",
   "approval.action.writtenOut": "Miktuba sħiħa, b'kull karattru inviżibbli msemmi:",
   "approval.external.who": "għodda esterna",
   "inbox.attach.sheetOnly":
@@ -2938,7 +2942,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Fowlder hemm",
   "hostRead.start": "Kull script jibda bi",
   "hostRead.agree":
-    "Għad ma ntbagħat xejn. Billi tagħfas “Naqbel” tħalli kull għafsa hawn tibgħat wieħed minn dawn lil {host}, sakemm Tervin jagħlaq.",
+    "Għad ma ntbagħat xejn. Billi tagħfas “Naqbel” tħalli kull għafsa hawn, u kull linja li int jew għodda titolbu lil Tervin jittajpja f'dan ix-shell, tibgħat wieħed minn dawn lil {host}, sakemm Tervin jagħlaq. Xorta tiġi mistoqsi dwar kull linja.",
   "hostRead.press": "Aqbel u aqra",
   "hostRead.back": "Uri dan il-Mac",
   "hostRead.files": "Fajls",
@@ -6733,6 +6737,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Il-pannell fil-fokus m'għandu l-ebda shell għaddejja, għalhekk m'hemm xejn fejn tibgħat sekwenza.",
   "workflows.eachStepIsPutTo":
     "Kull pass jitressaq quddiem Tervin Rules, jiġi ttajpjat fil-prompt tal-pannell fil-fokus, u jintbagħat. Ir-run tieqaf fl-ewwel pass li ma jirnexxix.",
+  "workflows.lineOnHost":
+    "Din il-linja titressaq quddiemek, imbagħad tiġi ttajpjata fix-shell fuq {host}. Tervin mhux se jara jekk ħadmitx.",
   "workflows.nothingWillBeSubmittedWhile": "Xejn ma jintbagħat sakemm sekwenza oħra għadha għaddejja.",
   "workflows.thisPaneCannotReportWhat":
     "Dan il-pannell ma jistax jirrapporta x'għamel pass, għalhekk ma jintbagħat xejn lilu.",
@@ -6745,6 +6751,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "qed jistenna dawru",
   "workflows.everyStepThatRanLeft":
     "Kull pass li ħadem ħalla Block f'dan il-pannell, bl-output u l-kodiċi tal-ħruġ tiegħu.",
+  "workflows.noBlockFromHost":
+    "Xejn fuq {host} ma jgħid lil Tervin x'għamlet linja, għalhekk m'hemmx Block u m'hemmx kodiċi tal-ħruġ.",
   "workflows.cancellingStopsTheNextStep":
     "Li tikkanċella jwaqqaf il-pass li jmiss milli jintbagħat. Pass li diġà għaddej fil-pannell ma jinqatilx.",
   "workflows.backToWorkflows": "Lura għall-workflows",
@@ -7575,6 +7583,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "fil-pass {what} minn {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Rifjutat qabel ma ntbagħat xejn",
   "runrecord.failedExit": "Falla{where}, ħruġ {exitCode} · {took}",
+  "runrecord.typedOnHost": "Ittajpjat fuq {host}, ma dehrx jaħdem",
+  "runrecord.maybeTypedOnHost": "Mibgħut lil {host}, mhux magħruf jekk ġiex ittajpjat",
   "runrecord.stoppedWaiting": "Waqaf jistenna{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Rifjutat{where}: diversi linji ta' kmand",
   "runrecord.paneStoppedReporting": "Il-pannell waqaf jirrapporta{where} · {took}",
@@ -7625,6 +7635,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Il-pass wieħed warajh ma ntbagħatx} two {Iż-# passi warajh ma ntbagħtux} few {Il-# passi warajh ma ntbagħtux} many {Il-#-il pass warajh ma ntbagħtux} other {Il-# pass warajh ma ntbagħtux}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {pass wieħed ħadem} two {# passi ħadmu} few {# passi ħadmu} many {#-il pass ħadmu} other {# pass ħadmu}}, u kull wieħed irnexxa.",
+  "steprunner.typedOnHost":
+    "{name}: ittajpjat fix-shell fuq {host}. Tervin ma jarax jekk ħadimx; il-pannell jurih.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: mgħoddi lil tmux fuq {host}, li ma qalx jekk ittajpjahx. Ħares lejn il-pannell qabel terġa' tħaddmu.",
+  "steprunner.typed": "ittajpjat, ma dehrx jaħdem",
+  "steprunner.maybeTyped": "mibgħut, mhux magħruf jekk ġiex ittajpjat",
+  "steprunner.oneStepOnHost":
+    "Ix-shell fuq {host} jieħu linja waħda kull darba mingħand Tervin, għax xejn hemmhekk ma jgħid lil Tervin meta jispiċċa pass. Ħaddem dawn il-passi fix-shell int stess.",
   "steprunner.wasNotStarted": "{name} ma nbediex. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} waqaf qabel {where}: {reason} Ma ntbagħat xejn għalih.{rest}",

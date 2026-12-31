@@ -1385,6 +1385,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin не можеше да спре това и отговорът не го отменя.",
   "approval.action.label": "редът, който ще се изпълни",
   "approval.action.claim": "както ще се изпълни: променлива се показва като себе си, никога стойността ѝ",
+  "approval.typedOn.label": "редът за въвеждане на {host}",
+  "approval.typedOn.claim":
+    "както ще бъде въведен: променливата се показва като самата себе си, никога стойността ѝ",
+  "approval.typedOn.onceOnly":
+    "Ред за {host} се въвежда само при вашия отговор тук: веднъж, точно както е показан, или изобщо не. От него не се прави нищо постоянно.",
   "approval.action.writtenOut": "Изписано, с назован всеки невидим знак:",
   "approval.external.who": "външен инструмент",
   "inbox.attach.sheetOnly":
@@ -2901,7 +2906,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Папка там",
   "hostRead.start": "Всеки скрипт започва с",
   "hostRead.agree":
-    "Още нищо не е изпратено. С натискане на „Съгласие“ позволявате всяко натискане тук да изпраща един от тези към {host}, докато Tervin не се затвори.",
+    "Още нищо не е изпратено. С натискане на „Съгласие“ позволявате всяко натискане тук и всеки ред, за който вие или инструмент поискате Tervin да го въведе в този shell, да изпраща един от тези към {host}, докато Tervin не се затвори. За всеки ред пак ще бъдете питани.",
   "hostRead.press": "Съгласие и четене",
   "hostRead.back": "Показване на този Mac",
   "hostRead.files": "Файлове",
@@ -6634,6 +6639,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Панелът на фокус няма работещ shell, затова няма към какво да се изпрати последователност.",
   "workflows.eachStepIsPutTo":
     "Всяка стъпка се поставя пред Tervin Rules, написва се в подканата на панела на фокус и се изпраща. Изпълнението спира при първата стъпка, която не успее.",
+  "workflows.lineOnHost":
+    "Този ред ви се показва за решение, а после се въвежда в shell на {host}. Tervin няма да види дали е изпълнен.",
   "workflows.nothingWillBeSubmittedWhile":
     "Нищо няма да се изпрати, докато друга последователност още върви.",
   "workflows.thisPaneCannotReportWhat":
@@ -6647,6 +6654,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "чака реда си",
   "workflows.everyStepThatRanLeft":
     "Всяка изпълнена стъпка остави Block в този панел, с изхода и изходния си код.",
+  "workflows.noBlockFromHost":
+    "Нищо на {host} не казва на Tervin какво е направил един ред, затова няма Block и няма изходен код.",
   "workflows.cancellingStopsTheNextStep":
     "Отказът спира изпращането на следващата стъпка. Стъпка, която вече върви в панела, не се прекратява.",
   "workflows.backToWorkflows": "Назад към workflows",
@@ -7461,6 +7470,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "на стъпка {what} от {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Отказано, преди нещо да бъде изпратено",
   "runrecord.failedExit": "Неуспешно{where}, изходен код {exitCode} · {took}",
+  "runrecord.typedOnHost": "Въведено на {host}, изпълнението не е наблюдавано",
+  "runrecord.maybeTypedOnHost": "Изпратено към {host}, не се знае дали е въведено",
   "runrecord.stoppedWaiting": "Чакането е спряно{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Отказано{where}: няколко командни реда",
   "runrecord.paneStoppedReporting": "Панелът спря да съобщава{where} · {took}",
@@ -7501,6 +7512,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# стъпка след нея не беше изпратена} other {# стъпки след нея не бяха изпратени}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {изпълнена е # стъпка} other {изпълнени са # стъпки}} и всяка успя.",
+  "steprunner.typedOnHost":
+    "{name}: въведено в shell на {host}. Tervin не вижда дали е изпълнено; панелът го показва.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: предадено на tmux на {host}, който не каза дали го е въвел. Погледнете панела, преди да го изпълните отново.",
+  "steprunner.typed": "въведено, изпълнението не е наблюдавано",
+  "steprunner.maybeTyped": "изпратено, не се знае дали е въведено",
+  "steprunner.oneStepOnHost":
+    "Shell на {host} приема от Tervin по един ред наведнъж, защото нищо там не казва на Tervin кога приключва дадена стъпка. Изпълнете тези стъпки в shell сами.",
   "steprunner.wasNotStarted": "{name} не беше стартиран. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} спря преди {where}: {reason} Нищо не беше изпратено за нея.{rest}",

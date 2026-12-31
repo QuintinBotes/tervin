@@ -238,6 +238,15 @@ impl Asks {
         true
     }
 
+    /// The approved line of `id` was typed, or was not, and what is said of it.
+    pub(super) fn sent(&self, id: &str, said: String) {
+        self.settle(id, State::Sending, State::Sent, Some(said));
+    }
+
+    pub(super) fn not_sent(&self, id: &str, said: String) {
+        self.settle(id, State::Sending, State::NotSent, Some(said));
+    }
+
     /// Keep what the person attached for the Thread that asked, as the request is settled sent.
     fn hand_over(&self, id: &str, attached: Value, detail: String) -> bool {
         let mut table = self.table.lock();
@@ -499,6 +508,8 @@ pub(super) enum What {
         site: String,
         taken: crate::drive::Answered,
     },
+    /// A line for a shell kept on a host, typed only where it was asked for (spec 057).
+    Kept(Box<crate::remote::line::Place>),
     /// What the person's assistant proposed (#1034), done only while it is still that.
     Proposed {
         assistant: tervin_core::ThreadId,
@@ -734,6 +745,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             }
             return;
         }
+        What::Kept(place) => return super::kept::deliver(deps, id, d, place),
         What::Line { text, read } => (text, read),
         What::Act(act) => {
             if let Some(why) = deps.nonces.retired() {
@@ -859,7 +871,7 @@ fn deliver_act(
 }
 
 /// One `decided` row by Tervin itself, handing back its id.
-pub(super) fn decided(store: &Store, action: &str, verdict: &str, why: &str) -> Option<String> {
+pub(crate) fn decided(store: &Store, action: &str, verdict: &str, why: &str) -> Option<String> {
     store
         .append_audit(
             None,
@@ -942,6 +954,7 @@ mod tests {
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| crate::ctl::Launched::NotStarted(String::new())),
             agents: Default::default(),
+            kept: None,
             driver: Arc::new(|_, _| None),
             previews: Arc::new(crate::drive::Previews::new(
                 std::path::PathBuf::new(),

@@ -25,7 +25,7 @@
 //! here that does something rather than describes something. Two rows moved with it.
 //! [`dock`] and [`menu_bar`] followed, from 18.2a and 18.3, and each moved one more.
 //!
-//! Twenty-four rows against the mockup's nineteen, and the six differences are
+//! Twenty-five rows against the mockup's nineteen, and the seven differences are
 //! deliberate. "Shortcuts.app and URL scheme" is split, because the two have nothing in
 //! common but a line in a mockup: one is blocked by code signing for ever and the other
 //! is a bundle declaration with a security constraint attached to it, and a single
@@ -46,7 +46,8 @@
 //! "A program asks to notify you" answers no mockup switch either. It is spec 036's
 //! fourth notification switch, and it has a row because it is a switch: a preference
 //! with no row would have nowhere to be turned on and nowhere to state its limits.
-//! "A command asks for a password" (#976) is there for the same reason.
+//! "A command asks for a password" (#976) is there for the same reason, and "Quick terminal"
+//! (spec 035) because a window over other applications says here what nobody has seen it do.
 //!
 //! Later slices upgrade a row by building the thing and re-earning the level. None of
 //! them should add a control here without doing that first.
@@ -584,6 +585,16 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
              Tervin's own, and the Window menu will not merge two Tervin windows into one \
              tab bar. Tervin is one ordinary resizable window, which is all Stage Manager and \
              Split View need, but Tervin does not check that either of them worked.",
+        ),
+        MacosRow::caveated(
+            "quick_terminal",
+            "Quick terminal",
+            "One shell that opens over whatever is in front, on a key of its own.",
+            "Its key is off until you set it in Settings, Keyboard. Seen on a Mac: it opens on \
+             that key from another application and over one that fills the screen, and goes away on \
+             the same key or when you click elsewhere, with its shell still running. Not seen: a second \
+             screen, and whether macOS gives Tervin the key while another application is taking a \
+             password.",
         ),
         MacosRow::caveated(
             "finder_services",

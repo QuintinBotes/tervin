@@ -1385,6 +1385,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.action.label": "redak koji će se izvršiti",
   "approval.action.claim":
     "kako će se izvršiti: varijabla se prikazuje kao ona sama, nikad njezina vrijednost",
+  "approval.typedOn.label": "redak za upisivanje na {host}",
+  "approval.typedOn.claim":
+    "onako kako će biti upisan: varijabla se prikazuje kao ona sama, nikad njezina vrijednost",
+  "approval.typedOn.onceOnly":
+    "Redak za {host} upisuje se samo na vaš odgovor ovdje: jednom, točno kako je prikazan, ili nikako. Iz njega se ne stvara ništa trajno.",
   "approval.action.writtenOut": "Ispisano, sa svakim nevidljivim znakom imenovanim:",
   "approval.external.who": "vanjski alat",
   "inbox.attach.sheetOnly":
@@ -2887,7 +2892,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Mapa ondje",
   "hostRead.start": "Svaka skripta počinje s",
   "hostRead.agree":
-    "Još ništa nije poslano. Pritiskom na „Pristani i pročitaj“ dopuštate da svaki pritisak ovdje pošalje jednu od njih na {host}, dok se Tervin ne zatvori.",
+    "Još ništa nije poslano. Pritiskom na „Pristani i pročitaj“ dopuštate da svaki pritisak ovdje i svaki redak za koji vi ili alat zatražite da ga Tervin upiše u ovaj shell pošalje jednu od njih na {host}, dok se Tervin ne zatvori. Za svaki vas redak i dalje pita.",
   "hostRead.press": "Pristani i pročitaj",
   "hostRead.back": "Prikaži ovaj Mac",
   "hostRead.files": "Datoteke",
@@ -6617,6 +6622,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.theFocusedPaneHasNo": "U oknu u fokusu ne radi nijedan shell, pa nema kamo poslati niz.",
   "workflows.eachStepIsPutTo":
     "Svaki korak daje se na procjenu Tervin Rules, upisuje u prompt okna u fokusu i šalje. Izvršavanje staje na prvom koraku koji ne uspije.",
+  "workflows.lineOnHost":
+    "Ovaj vam se redak predočuje, a zatim upisuje u shell na {host}. Tervin neće vidjeti je li se izvršio.",
   "workflows.nothingWillBeSubmittedWhile": "Ništa se neće slati dok traje drugi niz.",
   "workflows.thisPaneCannotReportWhat":
     "Ovo okno ne može javiti što je korak učinio, pa mu se ništa neće slati.",
@@ -6629,6 +6636,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "čeka svoj red",
   "workflows.everyStepThatRanLeft":
     "Svaki izvršeni korak ostavio je Block u ovom oknu, s izlazom i izlaznim kodom.",
+  "workflows.noBlockFromHost":
+    "Ništa na {host} ne govori Tervinu što je redak učinio, pa nema Blocka ni izlaznog koda.",
   "workflows.cancellingStopsTheNextStep":
     "Odustajanje zaustavlja slanje sljedećeg koraka. Korak koji već radi u oknu ne prekida se.",
   "workflows.backToWorkflows": "Natrag na workflowe",
@@ -7442,6 +7451,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "na koraku {what} od {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Odbijeno prije nego što je išta poslano",
   "runrecord.failedExit": "Nije uspjelo{where}, izlazni kod {exitCode} · {took}",
+  "runrecord.typedOnHost": "Upisano na {host}, izvršavanje nije opaženo",
+  "runrecord.maybeTypedOnHost": "Poslano na {host}, nije poznato je li upisano",
   "runrecord.stoppedWaiting": "Čekanje prekinuto{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Odbijeno{where}: više naredbenih redaka",
   "runrecord.paneStoppedReporting": "Okno je prestalo javljati{where} · {took}",
@@ -7483,6 +7494,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# korak nakon njega nije poslan.} few {# koraka nakon njega nisu poslana.} other {# koraka nakon njega nije poslano.}}",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {izvršen je # korak} few {izvršena su # koraka} other {izvršeno je # koraka}}, i svaki je uspio.",
+  "steprunner.typedOnHost":
+    "{name}: upisano u shell na {host}. Tervin ne vidi je li se izvršilo; to prikazuje okno.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: predano tmuxu na {host}, koji nije rekao je li to upisao. Pogledajte okno prije nego što to ponovno pokrenete.",
+  "steprunner.typed": "upisano, izvršavanje nije opaženo",
+  "steprunner.maybeTyped": "poslano, nije poznato je li upisano",
+  "steprunner.oneStepOnHost":
+    "Shell na {host} prima od Tervina samo jedan redak odjednom, jer ondje ništa ne govori Tervinu kad korak završi. Te korake pokrenite u shellu sami.",
   "steprunner.wasNotStarted": "{name} nije pokrenut. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} stao je prije {where}: {reason} Za njega ništa nije poslano.{rest}",

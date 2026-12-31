@@ -1402,6 +1402,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin negalėjo to sustabdyti, ir atsakymas to neatšaukia.",
   "approval.action.label": "eilutė, kuri bus vykdoma",
   "approval.action.claim": "kaip bus vykdoma: kintamasis rodomas kaip jis pats, niekada ne jo reikšmė",
+  "approval.typedOn.label": "eilutė, kurią reikia surinkti serveryje {host}",
+  "approval.typedOn.claim": "tokia, kokia bus surinkta: kintamasis rodomas kaip pats, niekada ne jo reikšmė",
+  "approval.typedOn.onceOnly":
+    "Eilutė serveriui {host} surenkama tik gavus jūsų atsakymą čia: vieną kartą, tiksliai kaip parodyta, arba visai ne. Nuolatinė taisyklė iš jos nesukuriama.",
   "approval.action.writtenOut": "Išrašyta, įvardijant kiekvieną nematomą simbolį:",
   "approval.external.who": "išorinis įrankis",
   "inbox.attach.sheetOnly":
@@ -2921,7 +2925,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Aplankas ten",
   "hostRead.start": "Kiekvienas scenarijus prasideda",
   "hostRead.agree":
-    "Dar nieko neišsiųsta. Paspaudę „Sutinku“, leidžiate, kad kiekvienas paspaudimas čia siųstų vieną iš jų į {host}, kol Tervin neužsidarys.",
+    "Dar nieko neišsiųsta. Paspaudę „Sutinku“, leidžiate, kad kiekvienas paspaudimas čia ir kiekviena eilutė, kurią jūs ar įrankis prašote Tervin surinkti šiame shell, siųstų vieną iš jų į {host}, kol Tervin neužsidarys. Dėl kiekvienos eilutės jūsų vis tiek paklausiama.",
   "hostRead.press": "Sutinku, skaityti",
   "hostRead.back": "Rodyti šį Mac",
   "hostRead.files": "Failai",
@@ -6681,6 +6685,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Pasirinktame skydelyje neveikia joks shell, todėl nėra kam pateikti sekos.",
   "workflows.eachStepIsPutTo":
     "Kiekvienas žingsnis pateikiamas Tervin Rules, įvedamas pasirinkto skydelio raginime ir išsiunčiamas. Vykdymas sustoja ties pirmu nepavykusiu žingsniu.",
+  "workflows.lineOnHost":
+    "Ši eilutė pateikiama jums, tada surenkama shell serveryje {host}. Tervin nematys, ar ji buvo įvykdyta.",
   "workflows.nothingWillBeSubmittedWhile": "Kol vyksta kita seka, nieko nebus pateikta.",
   "workflows.thisPaneCannotReportWhat":
     "Šis skydelis negali pranešti, ką padarė žingsnis, todėl jam nieko nebus pateikta.",
@@ -6693,6 +6699,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "laukia savo eilės",
   "workflows.everyStepThatRanLeft":
     "Kiekvienas įvykdytas žingsnis šiame skydelyje paliko Block bloką su savo išvestimi ir išėjimo kodu.",
+  "workflows.noBlockFromHost":
+    "Serveryje {host} niekas nepasako Tervin, ką eilutė padarė, todėl nėra nei Block, nei išėjimo kodo.",
   "workflows.cancellingStopsTheNextStep":
     "Atšaukus, kitas žingsnis nebepateikiamas. Skydelyje jau vykdomas žingsnis nenutraukiamas.",
   "workflows.backToWorkflows": "Atgal į workflow",
@@ -7517,6 +7525,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "ties {what} žingsniu iš {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Atmesta prieš ką nors pateikiant",
   "runrecord.failedExit": "Nepavyko{where}, išėjimo kodas {exitCode} · {took}",
+  "runrecord.typedOnHost": "Surinkta serveryje {host}, vykdymas nematytas",
+  "runrecord.maybeTypedOnHost": "Išsiųsta į {host}, nežinoma, ar surinkta",
   "runrecord.stoppedWaiting": "Nustota laukti{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Atmesta{where}: kelios komandos eilutės",
   "runrecord.paneStoppedReporting": "Skydelis nustojo pranešti{where} · {took}",
@@ -7560,6 +7570,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Po jo ėjęs # žingsnis nepateiktas} few {Po jo ėję # žingsniai nepateikti} many {Po jo ėjusio # žingsnio nepateikta} other {Po jo ėjusių # žingsnių nepateikta}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: įvykdyta {n, plural, one {# žingsnis} few {# žingsniai} many {# žingsnio} other {# žingsnių}}, ir kiekvienas pavyko.",
+  "steprunner.typedOnHost":
+    "{name}: surinkta shell serveryje {host}. Tervin nemato, ar tai buvo įvykdyta; tai rodo skydelis.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: perduota tmux serveryje {host}, kuris nepasakė, ar ją surinko. Prieš paleisdami dar kartą, pažiūrėkite į skydelį.",
+  "steprunner.typed": "surinkta, vykdymas nematytas",
+  "steprunner.maybeTyped": "išsiųsta, nežinoma, ar surinkta",
+  "steprunner.oneStepOnHost":
+    "Shell serveryje {host} priima iš Tervin po vieną eilutę, nes niekas ten nepasako Tervin, kada žingsnis baigiasi. Įvykdykite šiuos žingsnius shell patys.",
   "steprunner.wasNotStarted": "{name} nepradėta. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} sustojo prieš {where}: {reason} Jam nieko nepateikta.{rest}",

@@ -1366,6 +1366,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin kunne ikke have stoppet dette, og at svare fortryder det ikke.",
   "approval.action.label": "den linje, der vil køre",
   "approval.action.claim": "som den vil køre: en variabel vises som sig selv, aldrig sin værdi",
+  "approval.typedOn.label": "linjen, der skal skrives på {host}",
+  "approval.typedOn.claim": "som den vil blive skrevet: en variabel vises som sig selv, aldrig sin værdi",
+  "approval.typedOn.onceOnly":
+    "En linje til {host} skrives kun på dit svar her: én gang, præcis som vist, eller slet ikke. Intet stående laves ud af den.",
   "approval.action.writtenOut": "Skrevet ud, hvert usynligt tegn navngivet:",
   "approval.external.who": "eksternt værktøj",
   "inbox.attach.sheetOnly":
@@ -2861,7 +2865,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Mappe dér",
   "hostRead.start": "Hvert script starter med",
   "hostRead.agree":
-    "Intet er sendt endnu. Ved at trykke på Accepter lader du hvert tryk her sende et af disse til {host}, indtil Tervin lukkes.",
+    "Intet er sendt endnu. Ved at trykke på Accepter lader du hvert tryk her, og hver linje, som du eller et værktøj beder Tervin om at skrive i denne shell, sende et af disse til {host}, indtil Tervin lukkes. Du bliver stadig spurgt om hver linje.",
   "hostRead.press": "Accepter og læs",
   "hostRead.back": "Vis denne Mac",
   "hostRead.files": "Filer",
@@ -6571,6 +6575,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Ruden med fokus har ingen shell, der kører, så der er intet at sende en sekvens til.",
   "workflows.eachStepIsPutTo":
     "Hvert trin forelægges Tervin Rules, skrives ved prompten i ruden med fokus og sendes. Kørslen stopper ved det første trin, der ikke lykkes.",
+  "workflows.lineOnHost":
+    "Denne linje forelægges dig og skrives derefter i shellen på {host}. Tervin vil ikke se, om den blev kørt.",
   "workflows.nothingWillBeSubmittedWhile": "Intet sendes, mens en anden sekvens stadig kører.",
   "workflows.thisPaneCannotReportWhat":
     "Denne rude kan ikke rapportere, hvad et trin gjorde, så intet sendes til den.",
@@ -6583,6 +6589,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "venter på sin tur",
   "workflows.everyStepThatRanLeft":
     "Hvert trin, der kørte, efterlod en Block i denne rude med dets output og exitkode.",
+  "workflows.noBlockFromHost":
+    "Intet på {host} fortæller Tervin, hvad en linje gjorde, så der er ingen Block og ingen exitkode.",
   "workflows.cancellingStopsTheNextStep":
     "At annullere stopper, at næste trin sendes. Et trin, der allerede kører i ruden, bliver ikke dræbt.",
   "workflows.backToWorkflows": "Tilbage til workflows",
@@ -7403,6 +7411,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "ved trin {what} af {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Afvist, før noget blev sendt",
   "runrecord.failedExit": "Mislykkedes{where}, exit {exitCode} · {took}",
+  "runrecord.typedOnHost": "Skrevet på {host}, ikke set køre",
+  "runrecord.maybeTypedOnHost": "Sendt til {host}, vides ikke at være skrevet",
   "runrecord.stoppedWaiting": "Holdt op med at vente{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Afvist{where}: flere kommandolinjer",
   "runrecord.paneStoppedReporting": "Ruden holdt op med at rapportere{where} · {took}",
@@ -7443,6 +7453,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Det # trin efter det blev} other {De # trin efter det blev}} ikke sendt.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# trin} other {# trin}} kørte, og hvert lykkedes.",
+  "steprunner.typedOnHost":
+    "{name}: skrevet i shellen på {host}. Tervin ser ikke, om det blev kørt; ruden viser det.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: givet til tmux på {host}, som ikke sagde, om den skrev det. Se på ruden, før du kører det igen.",
+  "steprunner.typed": "skrevet, ikke set køre",
+  "steprunner.maybeTyped": "sendt, vides ikke at være skrevet",
+  "steprunner.oneStepOnHost":
+    "Shellen på {host} tager imod én linje ad gangen fra Tervin, fordi intet dér fortæller Tervin, hvornår et trin slutter. Kør selv disse trin i shellen.",
   "steprunner.wasNotStarted": "{name} blev ikke startet. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} stoppede før {where}: {reason} Intet blev sendt for det.{rest}",

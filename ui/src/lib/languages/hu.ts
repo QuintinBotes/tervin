@@ -1376,6 +1376,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Ezt a Tervin nem tudta volna megállítani, és a válasz nem vonja vissza.",
   "approval.action.label": "a sor, amely futni fog",
   "approval.action.claim": "ahogy futni fog: a változó magaként látszik, soha nem az értéke",
+  "approval.typedOn.label": "a begépelendő sor itt: {host}",
+  "approval.typedOn.claim": "úgy, ahogy be lesz gépelve: a változó önmagaként látszik, az értéke soha",
+  "approval.typedOn.onceOnly":
+    "Az ide szánt sor: {host}, csak az itt adott válaszod után lesz begépelve: egyszer, pontosan a mutatott formában, vagy egyáltalán nem. Tartós szabály nem lesz belőle.",
   "approval.action.writtenOut": "Kiírva, minden láthatatlan karakter megnevezve:",
   "approval.external.who": "külső eszköz",
   "inbox.attach.sheetOnly":
@@ -2899,7 +2903,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Ottani mappa",
   "hostRead.start": "Minden szkript ezzel kezdődik",
   "hostRead.agree":
-    "Még semmi nem lett elküldve. Az Elfogadás gombbal engedélyezed, hogy itt minden gombnyomás egyet elküldjön ezek közül ide: {host}, amíg a Tervin be nem zárul.",
+    "Még semmi nem lett elküldve. Az Elfogadás gombbal engedélyezed, hogy itt minden gombnyomás, és minden sor, amelynek a begépelését te vagy egy eszköz kéri a Tervintől ebben a shellben, egyet elküldjön ezek közül ide: {host}, amíg a Tervin be nem zárul. Minden sorról továbbra is megkérdezünk.",
   "hostRead.press": "Elfogadás és olvasás",
   "hostRead.back": "Ennek a Macnek a mutatása",
   "hostRead.files": "Fájlok",
@@ -6663,6 +6667,8 @@ export const LINES: LanguageFile["LINES"] = {
     "A fókuszban lévő panelben nem fut shell, ezért nincs hová elküldeni a sorozatot.",
   "workflows.eachStepIsPutTo":
     "Minden lépés a Tervin Rules elé kerül, a fókuszban lévő panel promptjába gépelődik, és elküldődik. A futás az első sikertelen lépésnél megáll.",
+  "workflows.lineOnHost":
+    "Ezt a sort eléd tesszük, majd begépeljük a shellbe itt: {host}. A Tervin nem fogja látni, hogy lefutott-e.",
   "workflows.nothingWillBeSubmittedWhile": "Amíg egy másik sorozat még tart, semmi nem küldődik el.",
   "workflows.thisPaneCannotReportWhat":
     "Ez a panel nem tudja jelenteni, mit csinált egy lépés, ezért semmi nem küldődik bele.",
@@ -6675,6 +6681,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "a sorára vár",
   "workflows.everyStepThatRanLeft":
     "Minden lefutott lépés egy Blockot hagyott ebben a panelben, a kimenetével és a kilépési kódjával.",
+  "workflows.noBlockFromHost":
+    "Itt: {host}, semmi nem mondja meg a Tervinnek, mit csinált egy sor, ezért nincs Block és nincs kilépési kód.",
   "workflows.cancellingStopsTheNextStep":
     "A megszakítás megállítja a következő lépés elküldését. A panelben már futó lépést nem lövi ki.",
   "workflows.backToWorkflows": "Vissza a workflow-khoz",
@@ -7509,6 +7517,8 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "a(z) {what}. lépésnél, összesen {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Megtagadva, mielőtt bármit elküldtek volna",
   "runrecord.failedExit": "Sikertelen{where}, kilépési kód: {exitCode} · {took}",
+  "runrecord.typedOnHost": "Begépelve itt: {host}, a futása nem látható",
+  "runrecord.maybeTypedOnHost": "Elküldve ide: {host}, nem tudni, be lett-e gépelve",
   "runrecord.stoppedWaiting": "Nem várt tovább{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Megtagadva{where}: több parancssor",
   "runrecord.paneStoppedReporting": "A panel már nem jelent{where} · {took}",
@@ -7549,6 +7559,14 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Az utána következő # lépés nem küldődött el.} other {Az utána következő # lépés nem küldődött el.}}",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# lépés} other {# lépés}} lefutott, és mindegyik sikeres volt.",
+  "steprunner.typedOnHost":
+    "{name}: begépelve a shellbe itt: {host}. A Tervin nem látja, hogy lefutott-e; a panel mutatja.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: átadva a tmuxnak itt: {host}, amely nem mondta meg, hogy begépelte-e. Nézd meg a panelt, mielőtt újra futtatod.",
+  "steprunner.typed": "begépelve, a futása nem látható",
+  "steprunner.maybeTyped": "elküldve, nem tudni, be lett-e gépelve",
+  "steprunner.oneStepOnHost":
+    "A shell itt: {host}, egyszerre egy sort fogad a Tervintől, mert ott semmi nem mondja meg a Tervinnek, mikor ér véget egy lépés. Ezeket a lépéseket futtasd magad a shellben.",
   "steprunner.wasNotStarted": "A(z) {name} nem indult el. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "A(z) {name} megállt e előtt: {where}: {reason} Semmi nem küldődött el hozzá.{rest}",
