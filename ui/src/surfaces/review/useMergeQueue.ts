@@ -2,7 +2,18 @@ import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { isWardenStep } from "../../lib/useWarden";
 import { useHostRead } from "./useHostRead";
+
+/** Warden's own decision and reason, and under it the execution and the exits Tervin observed. */
+function warden(check: api.TaskGate) {
+  const [ran, ...rest] = check.output.split("\n\n");
+  return {
+    text: t("mergeQueue.warden", { said: check.said }),
+    sub: ran ? t("mergeQueue.warden.ran", { ran }) : t("mergeQueue.warden.not"),
+    output: rest.join("\n\n"),
+  };
+}
 
 /**
  * The merge queue section (spec 013 US2): what waits, behind what, and why one stopped.
@@ -66,8 +77,11 @@ export function useMergeQueue(reviews: unknown, shared: (a: string, b: string) =
       checks: row.checks.map((check) => ({
         key: check.position,
         failed: check.result !== "pass",
-        text: t("mergeQueue.check", { name: check.name, said: check.said }),
-        output: check.result === "pass" ? "" : check.output,
+        ...(isWardenStep(check) ? warden(check) : {
+          text: t("mergeQueue.check", { name: check.name, said: check.said }),
+          sub: null,
+          output: check.result === "pass" ? "" : check.output,
+        }),
       })),
       override: row.state !== "stopped" || at !== 0 || row.waits ? null
         : row.set !== null ? t("mergeQueue.stopped.set") : checks > 0 ? t(row.candidate ? "mergeQueue.stopped.candidate" : "mergeQueue.stopped.override") : null,

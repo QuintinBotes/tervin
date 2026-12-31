@@ -2,8 +2,9 @@
 //!
 //! The stand-in is a shell script found by absolute path, in a temporary directory, that
 //! writes down every argument, its standard input and its environment and replays an answer.
-//! **No test here runs the real `gh`**, so what these hold is what Tervin asks and what it
-//! does with an answer of that shape, not what GitHub answers.
+//! **No test here runs the real `gh`** but the last, which is skipped unless it is named an empty
+//! repository, so what the others hold is what Tervin asks and what it does with an answer of that
+//! shape, not what GitHub answers.
 
 #[path = "support/shown.rs"]
 mod shown;
@@ -1893,4 +1894,196 @@ async fn a_task_of_another_folder_of_the_repository_is_told_too() {
         .await
         .unwrap();
     assert_eq!(f.board.pull_request(&f.task.id).unwrap().unwrap().number, 7);
+}
+
+/// Live (T028, T029): the real `gh`, signed in as whoever runs this, against the repository
+/// `TERVIN_LIVE_GITHUB_REPO` names as `owner/name`. It must be **empty**, so a repository somebody
+/// uses is refused before anything is written, and it is left behind: deleting it needs a right
+/// `gh` does not ask for by itself.
+#[tokio::test]
+async fn a_real_gh_creates_reads_checks_and_threads_and_does_not_merge_without_approve() {
+    if std::env::var("TERVIN_LIVE_GITHUB").as_deref() != Ok("1") {
+        return;
+    }
+    let repo = std::env::var("TERVIN_LIVE_GITHUB_REPO").expect("the empty repository, owner/name");
+    let url = format!("https://github.com/{repo}.git");
+    let gh = |args: &[&str]| {
+        let out = Command::new("gh").args(args).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (
+            out.status.success(),
+            said,
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let signed = "credential.helper=!gh auth git-credential";
+    let push = |at: &Path, what: &str| git(at, &["-c", signed, "push", "-q", "origin", what]);
+
+    let mut f = Fixture::with_origin(Some(&url)).expect("git");
+    let root = f.root();
+    let checkout = PathBuf::from(f.task.worktree.clone().unwrap());
+    assert_eq!(
+        git(&root, &["-c", signed, "ls-remote", "origin"]),
+        "",
+        "{repo} is not empty, so nothing was sent to it"
+    );
+    let work_flow = |ends: &str| {
+        std::fs::create_dir_all(checkout.join(".github/workflows")).unwrap();
+        let text = format!(
+            "on: pull_request\npermissions: {{}}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 2\n    steps:\n      - run: echo the words of the check; exit {ends}\n"
+        );
+        std::fs::write(checkout.join(".github/workflows/check.yml"), text).unwrap();
+        git(&checkout, &["add", "."]);
+        git(&checkout, &["commit", "-q", "-m", "the check"]);
+        git(&checkout, &["rev-parse", "HEAD"])
+    };
+    push(&root, "main");
+    f.head = work_flow("1");
+    push(&checkout, BRANCH);
+
+    let live = PullRequests {
+        gh: Gh::find(),
+        ..f.requests()
+    };
+    let read = async || {
+        work::read_pull_request(&live, f.host(), &f.task.id)
+            .await
+            .unwrap()
+    };
+    let finished = async || {
+        for _ in 0..60 {
+            let pr = read().await.pull_request.expect("a pull request");
+            if pr
+                .checks
+                .iter()
+                .any(|c| c.bucket == "pass" || c.bucket == "fail")
+            {
+                return pr;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+        panic!("no check finished in five minutes");
+    };
+
+    let view = read().await;
+    assert!(
+        view.create.is_some(),
+        "{:?} {:?}",
+        view.absent,
+        view.problem
+    );
+    let sent = CreateDraft {
+        repo: repo.clone(),
+        ..draft()
+    };
+    let made = live.create(&f.task.id, &sent, &f.serial).await.unwrap();
+    assert_eq!(made.problem, None);
+    let pr = read().await.pull_request.expect("the one just opened");
+    assert_eq!((pr.url.as_str(), &pr.head), (made.url.as_str(), &f.head));
+    let n = pr.number.to_string();
+    let (_, body, _) = gh(&[
+        "pr", "view", &n, "--repo", &repo, "--json", "body", "--jq", ".body",
+    ]);
+    assert_eq!(body, sent.body.trim(), "the body arrived as it was typed");
+
+    // No verdict, no merge, and GitHub agrees that nothing was merged.
+    let ask = |head: &str| MergeShown {
+        repo: repo.clone(),
+        number: pr.number,
+        head: head.into(),
+        base: "main".into(),
+        orbit_override: None,
+    };
+    let state = || {
+        gh(&[
+            "pr", "view", &n, "--repo", &repo, "--json", "state", "--jq", ".state",
+        ])
+        .1
+    };
+    work::merge_pull_request(&live, f.host(), &f.task.id, &ask(&f.head))
+        .await
+        .unwrap_err();
+    assert_eq!(state(), "OPEN");
+
+    // T029: whether `pr view` can say that a thread is resolved. GraphQL can.
+    let (ok, _, words) = gh(&["pr", "view", &n, "--repo", &repo, "--json", "reviewThreads"]);
+    println!(
+        "gh pr view --json reviewThreads: {ok} {}",
+        words.lines().next().unwrap_or("")
+    );
+    println!("{}", gh(&["--version"]).1);
+    let (ok, _, words) = gh(&[
+        "api",
+        &format!("repos/{repo}/pulls/{n}/comments"),
+        "-f",
+        "body=This drops the last row.",
+        "-f",
+        "path=source",
+        "-F",
+        "line=1",
+        "-f",
+        "side=RIGHT",
+        "-f",
+        &format!("commit_id={}", f.head),
+    ]);
+    assert!(ok, "{words}");
+    let threads = read().await.pull_request.unwrap().threads;
+    assert_eq!(threads.len(), 1);
+    assert_eq!(
+        (
+            threads[0].path.as_str(),
+            threads[0].line,
+            threads[0].resolved
+        ),
+        ("source", Some(1), false)
+    );
+    assert_eq!(threads[0].comments[0].body, "This drops the last row.");
+    assert!(threads[0].comments[0].author.is_some() && threads[0].hunk.contains("+the change"));
+    let resolve = format!(
+        "query=mutation{{resolveReviewThread(input:{{threadId:\"{}\"}}){{thread{{isResolved}}}}}}",
+        threads[0].id
+    );
+    assert!(gh(&["api", "graphql", "-f", &resolve]).0);
+    assert!(read().await.pull_request.unwrap().threads[0].resolved);
+
+    // A failed check holds the merge even with an Approve on this commit.
+    let failed = finished().await;
+    assert_eq!(failed.checks[0].bucket, "fail", "{:?}", failed.checks);
+    let log = live
+        .check_log(&f.task.id, &failed.checks[0].link)
+        .await
+        .unwrap();
+    assert!(log.contains("the words of the check"), "{log}");
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    work::merge_pull_request(&live, f.host(), &f.task.id, &ask(&f.head))
+        .await
+        .unwrap_err();
+    assert_eq!(state(), "OPEN");
+
+    // A later commit is not the approved one. Approved again, it is merged.
+    let second = work_flow("0");
+    push(&checkout, BRANCH);
+    let mut pr = read().await.pull_request.unwrap();
+    for _ in 0..24 {
+        if pr.head == second && pr.checks.iter().any(|c| c.bucket == "pass") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        pr = read().await.pull_request.unwrap();
+    }
+    assert_eq!(
+        (pr.head.as_str(), pr.checks[0].bucket.as_str()),
+        (second.as_str(), "pass")
+    );
+    work::merge_pull_request(&live, f.host(), &f.task.id, &ask(&second))
+        .await
+        .unwrap_err();
+    assert_eq!(state(), "OPEN");
+    f.verdict(Verdict::Approve, Some(&second)).await.unwrap();
+    let merged = work::merge_pull_request(&live, f.host(), &f.task.id, &ask(&second))
+        .await
+        .unwrap();
+    assert!(merged.merged, "{:?}", merged.problem);
+    assert_eq!(state(), "MERGED");
+    assert_eq!(f.task_now().status, TaskStatus::Done);
 }

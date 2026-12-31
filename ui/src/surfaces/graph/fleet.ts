@@ -214,7 +214,7 @@ function toolCalls(
       ? t("graph.tool.held")
       : !end
       ? t("fleet.stillOpen")
-      : `${end.failed ? "failed" : "succeeded"}${end.ms === null ? "" : `, ${formatDuration(end.ms)}`}`;
+      : `${t(end.failed ? "blockStatus.failed" : "blockStatus.succeeded")}${end.ms === null ? "" : `, ${formatDuration(end.ms)}`}`;
     const tag = summary.split(/\s+/)[0] || (text(event.payload, "tool_name") ?? "tool");
     // Open on a working Thread, on the present, longer than the bound and than every call that
     // finished (T034). The ratio is named only where a finished span exists to divide by.

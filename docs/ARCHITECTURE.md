@@ -745,7 +745,13 @@ without opening its store: whether a criterion's key is in Warden's form (`<file
 checked and never hashed), where the CLI is by `scripts/warden.mjs`'s rule (`$WARDEN_CLI`, else the
 sibling checkout's built bin), and the Settings row `warden_probe` answers, which runs
 `node <cli> --version` only on a press. The pipeline's steps reach a Run's trace through the
-`run.json` the script writes beside its logs.
+`run.json` the script writes beside its logs. `spec_trace_warden` and `warden_coverage` run the
+CLI's own `coverage` over the project's store, also only on a press, and Tervin repeats its words
+and computes none. In the merge queue, a project whose checkout holds `scripts/warden.mjs` and
+`.warden/requirements.yaml` gets one more check after its own: `gates.rs` runs that script for the
+suites that need no window, then `warden gate` over what they reported. A BLOCK, a WARN that no
+tests ran and a suite that did not exit 0 stop the entry with the reason. It ingests into a copy of the
+project's store, so a branch that does not merge changes nothing there. No CLI and no store are said as such, never as a pass.
 
 **With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
 GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the
@@ -1230,6 +1236,13 @@ waiting. Version 5 was taken for the client's half of that claim, not for the wi
 app on a version 4 daemon would read every refusal as about the connection.
 `an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
 holds the refusal at the handshake.
+
+**The Codex session of a pane is read from the names of the files it has open** (#1006). Codex says none on the terminal, but the
+process holds `thread-writer-locks/<uuid>.lock`. `tervin-app/src/codex_panes.rs` looks each 15 seconds at the job in front
+of each pane, with `terminal_core::process::open_files`, and sends every window `pane://codex-sessions`. The window saves the answer
+with its layout, as `agentSession`, because after a crash there is no process to ask. Exactly one lock, in the Codex home a new shell
+would use, is a session; two, as after `/new`, are none (`the_one_session_a_panes_codex_has_open_is_known_and_two_are_not`).
+Nothing is read while "Reopen last session" is off, and never what a file holds.
 
 **An idle agent in a pane can be paused** (#1006), off by default (`pauseAgentsAfter`, minutes, 0 is never).
 `tervin-app/src/agent_pause.rs` decides and `terminal-core/src/job.rs` signals. It pauses only what
@@ -1881,15 +1894,23 @@ carry no running-total or local execution proof, so Usage leaves those reports a
 The window's cost sum and terminal readout use runtime-reported money. The ledger continues
 to seal its stored cost JSON bytes.
 
-### A Codex Thread can go on when Tervin closes, and nothing is answered meanwhile
+### A Codex or Claude Code Thread can go on when Tervin closes, and nothing is answered meanwhile
 
-Spec 056 (#911), for a Codex app-server Thread the person starts in the composer, in a worktree of its
+Spec 056 (#911), for a Codex app-server or Claude Code Thread the person starts in the composer, in a worktree of its
 own, under a profile whose `keep_on_quit` is on. It is off by default, and the capability `hold` is
-`Partial`: one real Codex turn was seen to do it for a minute, and none for hours. The process that holds the agent is
+`Partial`: one real Codex turn and one real Claude Code were seen to do it, each for a minute at most, and none for hours. The process that holds the agent is
 `agent-runtime/src/holder.rs`, its protocol and the window's end of it `hold.rs`, Codex's half
 `AgentSession::detach` and `hand_over` and `AgentRuntime::take_back`, and the app's half
 `tervin-app/src/holds.rs`.
 
+- **Claude Code is held the same way, and asks another way** (`agent-runtime/src/claude/held.rs`,
+  `specs/056-thread-survives-window/plan-claude.md`). It asks through Tervin's `PreToolUse` hook, a process per call, and the holder answers
+  nothing. So the hook's client waits: with no Tervin on its socket it looks again every half second for as long as the holder's lock is held
+  and its parent is the process that started it, for 25 hours at most, and refuses when that ends. Every tool call waits, not only those a person
+  is asked about, because the rules are in the window. Only `PreToolUse` waits; a `Stop` that did would keep the turn open. The client checks
+  the program that answers, since the socket's name is free meanwhile. At a take-back the socket is bound first, what was printed
+  is read, and only then is anything answered. `detach` refuses a session whose hook was never seen to fire. The agent is started with
+  `--session-id`, because the record needs its session before the first prompt.
 - `tervin --tervin-hold …` is one process per agent, in a session of its own, dispatched in `main.rs`
   before a window or database exists. It is the agent's parent, so an exit status is read and never
   guessed. It writes to the agent only what an owner sent, and holds no rules, so with no window
@@ -1939,8 +1960,8 @@ own, under a profile whose `keep_on_quit` is on. It is off by default, and the c
 
 ### An agent can be started with no window, and only where one could be left running
 
-`tervin-app/src/agent_cli.rs` is `tervin agent start|list|stop` (#1034), for Codex's app server alone,
-because nothing else can be held. `specs/cold-start-1034/plan.md` has the reasons.
+`tervin-app/src/agent_cli.rs` is `tervin agent start|list|stop` (#1034), for Codex's app server alone:
+Claude Code is let go only once its hook was seen to fire, and nothing else can be held. `specs/cold-start-1034/plan.md` has the reasons.
 
 - **It is the composer's launch, told to nobody.** `launch_thread` and `register_launched_thread` take
   `impl window::Tells`, which is the app's handle or `window::Nobody`. Then `holds::quit` lets the agent go as a
@@ -2016,6 +2037,29 @@ countdown) is sent on the person's first interaction with the card and never on 
 because Muse's schema defines it as "the user started interacting"; `thread_question_engaged` is
 the window's report of that, and `thread_answer_question` is a press. Both refuse for a runtime
 that asks nothing.
+
+### ACP 2 is one file beside the first version, and never claims a refusal held
+
+`agent-runtime/src/acp/v2.rs` reads version 2 of the protocol, at schema 2.0.0-beta.9. It shares the pipe,
+the envelopes and the session with version 1 and nothing else: the version is settled at `initialize`, an answer with
+another one ends the launch, and every message after it is routed by that one number, so nothing is read as one version
+under the other.
+
+Under version 2 the agent runs its own commands and writes its own files, and no message says what it did with an answer.
+So its requests go to the arbiter by a method of their own, `PermissionArbiter::decide_unconfirmed`, which keeps the
+request answerable (`interceptable`) and marks it `unconfirmed`. A refusal is reported as `Delivery::PassedOn`, never
+`Stopped`, which is what keeps it out of the Ledger's enforced Runs, and `permission.denied` carries the authority
+`tervin_unconfirmed`. The arbiter tells the adapter its rating before anybody can answer, so the timeline and the sheet
+cannot rate one request two ways, and the highest rating of everything the request names is the one that stands
+(`rules_engine::rate_request`). A question is read on the reader, in its place, because the next message may change its
+call or take it back; only the wait for an answer runs beside it. One that is not whole, is another session's or comes
+while 32 are open is refused and put to nobody. An agent that reports a refused call as running or done loses the bridge for the
+session.
+
+`tervin-app/src/acp_version.rs` holds which version a profile is asked for. `agent_acp_version` compares the whole profile the
+sheet was drawn from with the one in force and saves under the lock every other profile change takes; a window's own save
+cannot set the version, and a profile whose program changed goes back to 1. What a session showed is kept under
+`protocol.seen.<runtime id>` for each profile, program and version. It is history: no record raises a capability.
 
 ### The ACP registry is read, never installed
 
@@ -6449,7 +6493,9 @@ The rule: **test against the real thing, or say plainly that you did not.**
 - A real `sshd` for what a remote shell's marks do, which is open no Block: `session-manager/src/sshd_fixture.rs` stands one up on loopback
   with throwaway keys in a `TempDir`, feature-gated and killed on `Drop`, and a machine that cannot run
   it skips rather than failing.
-- A real Python ACP agent over a real pipe: 15 scenarios including permission denial.
+- A real Python ACP agent over a real pipe: 15 scenarios including permission denial. For ACP 2, an agent on the official
+  SDK (`agent-runtime/tests/fixtures/acp_v2_agent.mjs`), so its messages are not Tervin's own reading of the protocol; the
+  SDK is a devDependency pinned to one version, and the tests skip, saying so, without it or node.
 - A hand-written HTTP server with real chunked SSE for the model adapter, because a framework would tidy
   up exactly the awkward framing that breaks parsers.
 - The real `claude` CLI for the hook gate, behind `TERVIN_LIVE_CLAUDE=1`.

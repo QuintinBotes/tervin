@@ -141,6 +141,12 @@ asserted to leave no file.
    response before `idle`, which reads "inserted while the agent was working"; one after `idle` reads "held, then inserted". 030 US1.3 (Hold, nothing sent)
    and its ACP `Unsupported` hold for v1 only, which keeps the refusal at `:1062-1071`.
 
+**Amended 2026-12-30 (#843), read at schema 2.0.0-beta.9.** `plan.md` holds the reasons. Where a scenario above and this
+paragraph disagree, this paragraph is what was built. Scenario 5's rise to `Supported` after the first answer is withdrawn:
+under ACP 2 nothing in the protocol says a refused action did not happen, so `native_permission_bridge` stays `Partial` for
+every version 2 session, a refusal is recorded as passed on and never as stopped, and every surface says so. Every version 2
+request is answered once, by a person; a refusal is always sent as `cancelled`.
+
 ### User Story 3 - Settings draws each agent's protocol as observed (Priority: P2)
 
 **Independent Test**: `ui/src/surfaces/settings/settings.protocol.dom.test.tsx` renders Advanced › Agents from `agents_discovery` fixtures: never-run, v1
@@ -163,6 +169,11 @@ an observation.
    contract test (027 FR-010) was written against, pill Differs when they differ; Claude Code reads
    "stream-json, no negotiated version; Claude Code <version from system/init>" (`claude/normalize.rs:255`); `tervin mcp` (Bridge, `agents.tsx:610-680`) reads
    "Serves MCP 2026-07-28 and 2025-06-18; last client asked for <version>".
+
+**Amended 2026-12-30 (#843).** The switch has a command of its own, `agent_acp_version`, and `agents_save_profiles` cannot
+set the version: the person confirms the profile the sheet showed, and a profile that changed since is refused. A changed
+runtime, program, argument or environment goes back to version 1. The record is history only and raises no capability. The
+rows sit in a group of their own in Settings, and the test is `settings.acpversion.dom.test.tsx`.
 
 ### User Story 4 - `tervin mcp` speaks 2026-07-28 and asks the host's user before a proposal (Priority: P2)
 

@@ -9,7 +9,7 @@ import { describeError, inspectorVisible, useWorkspace, type BlockDiagnostics } 
 import { progressLabel, progressTitle } from "../../components/BlocksPanel";
 import { timeOf } from "../../lib/time";
 import { useMasked } from "../../lib/cover";
-import { t } from "../../lib/strings";
+import { t, type StringKey } from "../../lib/strings";
 import type { EmptyProps } from "../../design/tervin/Empty";
 import type { StateWord as PillState } from "../../design/tervin/shapes";
 
@@ -42,11 +42,11 @@ const SEVERITY_PILL: Record<api.Severity, PillState> = {
 };
 
 /** Info is a parser class, including notes and unknown words, and takes no plural. */
-export const SEVERITY_COUNT_WORD: Record<api.Severity, { one: string; many: string }> = {
-  error: { one: "error", many: "errors" },
-  warning: { one: "warning", many: "warnings" },
-  info: { one: "info", many: "info" },
-  hint: { one: "hint", many: "hints" },
+export const SEVERITY_COUNT_WORD: Record<api.Severity, { counted: StringKey; noun: StringKey }> = {
+  error: { counted: "count.errors", noun: "debug.dock.group.errors" },
+  warning: { counted: "count.warnings", noun: "debug.dock.group.warnings" },
+  info: { counted: "count.info", noun: "debug.dock.group.info" },
+  hint: { counted: "count.hints", noun: "debug.dock.group.hints" },
 };
 
 // No path is a different observation from a path the parser has not seen on disk.
@@ -318,13 +318,13 @@ export function useDebug() {
       : t("debug.dock.ports", { ports: ports.join(" · ") }),
     portsTitle: t("debug.dock.ports.why"),
     groups: groups.map((group) => {
-      const words = SEVERITY_COUNT_WORD[group.severity] ?? { one: group.severity, many: group.severity };
-      const word = group.rows.length === 1 ? words.one : words.many;
+      const words = SEVERITY_COUNT_WORD[group.severity] as { counted: StringKey; noun: StringKey } | undefined;
+      const n = group.rows.length;
       const expanded = open === group.severity;
       return {
         key: group.severity, expanded, glyph: expanded ? "▾" : "▸",
-        label: `${group.rows.length} ${word}`, pill: SEVERITY_PILL[group.severity] ?? "draft",
-        title: t(expanded ? "debug.dock.group.hide" : "debug.dock.group.show", { what: word }),
+        label: words ? t(words.counted, { n }) : `${n} ${group.severity}`, pill: SEVERITY_PILL[group.severity] ?? "draft",
+        title: t(expanded ? "debug.dock.group.hide" : "debug.dock.group.show", { what: words ? t(words.noun, { n }) : group.severity }),
         onToggle: () => setOpened(expanded ? null : group.severity),
         rows: group.rows.map(diagnosticView),
       };

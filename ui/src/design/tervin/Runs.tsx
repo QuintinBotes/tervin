@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useMasked } from "@/lib/cover";
 import { t } from "@/lib/strings";
 import { CoveredText } from "./Covered";
-import { GATE_LABEL, gateWasEnforceable, outcomeLabel, type Trace } from "@/lib/api";
+import { blockStatusWord, GATE_LABEL, gateWasEnforceable, outcomeLabel, type Trace } from "@/lib/api";
 import type { useRuns } from "@/surfaces/runs/useRuns";
 
 type Runs = ReturnType<typeof useRuns>;
@@ -343,7 +343,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
       {block ? (
         <>
           <p className={PRE}><CoveredText text={block.command} /></p>
-          <p className={MUTED}>{t("runs.blockExit", { id: block.id, status: block.status })}{" "}{block.exit_code ?? t("runs.notRecorded")} · {block.duration_ms !== null ? t("runs.ms", { durationMs: block.duration_ms }) : t("runs.durationNotRecorded")}</p>
+          <p className={MUTED}>{t("runs.blockExit", { id: block.id, status: blockStatusWord(block.status) })}{" "}{block.exit_code ?? t("runs.notRecorded")} · {block.duration_ms !== null ? t("runs.ms", { durationMs: block.duration_ms }) : t("runs.durationNotRecorded")}</p>
           <p className={MUTED}>{t("runs.storedInlineOutputOnlySpill", { totalBytes: block.output.total_bytes })}{block.output.truncated ? ` ${t("runs.outputWasTruncated")}` : ""}</p>
           <pre className={cn(PRE, "rounded-lg bg-terminal px-3 py-2 text-terminal-foreground")}><CoveredText text={inlineText(block.output.inline)} /></pre>
           <Recorded summary={t("runs.recordedBlockFields")} value={block} />

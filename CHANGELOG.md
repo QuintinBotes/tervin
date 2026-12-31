@@ -12,6 +12,24 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Warden's answers in Tervin
+
+- **Ask Warden** on a Spec's Traceability adds what the project's Warden store holds for each named test: passing, failed with its first
+  line, quarantined, not tested, or linked to no requirement, with the execution it came from. Usage has two sections more, Coverage by requirement and
+  Flaky tests. Tervin repeats Warden's words and works out none of them (#114).
+- In the merge queue, a project that has `scripts/warden.mjs` and `.warden/requirements.yaml` gets a Warden check after its own. BLOCK, a run with
+  no tests and a suite that failed stop the Task with the reason; another WARN goes on. It runs the Vitest and Cargo suites and not the end-to-end, agent and snapshot steps, and says so.
+- It needs a built Warden command-line tool with `coverage` and `gate`. Where there is none, Tervin says where it looked, and in the queue the Task stops.
+### ACP 2, for an agent you choose it for
+
+- Settings, Agents has a row for each ACP agent with the protocol version it is asked for and what a session at that version showed. **Request ACP 2**
+  asks for version 2 after a sheet that says what your approvals are then worth. Version 1 stays the default and works as it did (#843).
+- Under version 2 the agent runs its own commands and writes its own files. It asks and waits, but nothing confirms that a refusal
+  stopped anything, so the approval sheet says "not confirmed", only you can say yes, and a refusal is recorded as passed on.
+- An agent that goes on after a refusal is named in a warning, and that session is no longer drawn as having a gate.
+- An ACP agent is drawn as gated by Tervin only after a session of it opened at version 1.
+- ACP 2 is not final, and no vendor's agent has been seen speaking it with Tervin. It was tested with an agent on the official SDK.
+
 ### Muse Code as an agent
 
 - Settings, Agent tools offers a Muse Code profile where `muse` is installed. Its Threads ask Tervin, and one refused shell command was seen
@@ -23,6 +41,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - A resumed Muse session that opens in another folder than its Thread's is ended before a prompt is sent.
 - A Board Task can run on it. A Role that may not edit is not held to that, because Muse edits files in the checkout without asking.
 - It is not offered in a container or on another machine.
+
+### Codex is offered again after a restart
+
+- A pane that had Codex open offers `codex resume` with its session after Tervin restarts, as it does for Claude Code. It is typed at the prompt only
+  when you press it, and never run. Only where exactly one session was open in that Codex: after `/new` there are two, and nothing is offered (#1006).
 
 ### Another hook that changes a command
 
@@ -78,6 +101,14 @@ marked superseded. Each entry below says what a person who used one of them does
   neither place until Reconnect has asked the machine. The copy here is kept, marked Moved, and not started again.
 - Both sides need the same version of Claude Code. Ignored files such as `.env` stay here. There is no move back yet; Fetch
   brings the work.
+
+### A Claude Code Thread can go on when Tervin closes
+
+- "Keep running when Tervin closes" in Settings, Agent tools is there for Claude Code profiles too, on 2.1.295 or later. It is off until you turn it
+  on, and holds for a new Thread you start in a worktree of its own (#911). It was seen with one real Claude Code for half a minute, not for hours.
+- **With Tervin closed Claude Code waits at its next tool call**, also at one your rules allow. Codex goes on inside its sandbox; Claude Code asks
+  Tervin about every call, so it gets less far. When you open Tervin the waiting calls meet your rules, and it goes on.
+- A Claude Code that has not made a tool call yet when you quit ends with Tervin, as before. `tervin agent start` still takes Codex alone.
 
 ### Start a Codex agent with Tervin closed
 

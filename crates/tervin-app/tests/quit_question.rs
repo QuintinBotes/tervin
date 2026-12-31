@@ -54,7 +54,26 @@ fn main() {
         run("unsaved text, then shutdown"),
         ["asked", "still running"]
     );
-    println!("quit_question: 8 passed");
+    // In libtest's form, which is what reads a `cargo test` log: a binary that started and reported
+    // no result is a log Warden refuses. Reached only where every assertion above held.
+    let held = [
+        "a_cancelled_quit_leaves_tervin_running_and_a_confirmed_one_ends_it",
+        "a_shutdown_is_not_asked_about_even_while_the_question_is_open",
+        "a_second_quit_while_the_question_is_open_does_not_quit",
+        "a_key_can_cancel_and_none_can_quit",
+        "with_nothing_running_quit_just_quits",
+        "ending_the_terminals_is_offered_only_where_some_go_on_and_has_no_key",
+        "a_shutdown_waits_only_where_unsaved_text_would_be_lost",
+        "and_so_it_does_while_the_question_about_that_text_is_open",
+    ];
+    println!("\nrunning {} tests", held.len());
+    for name in held {
+        println!("test {name} ... ok");
+    }
+    println!(
+        "\ntest result: ok. {} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n",
+        held.len()
+    );
 }
 
 #[cfg(target_os = "macos")]

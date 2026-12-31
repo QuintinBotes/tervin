@@ -32,7 +32,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tmux.host.live": "{session} itt: {host}, lapokként nyitva",
   "tmux.host.lost": "Csatold újra a Kapcsolatok között, a gazdagép melletti tmux gombbal.",
   "tmux.notTyped":
-    "A Tervin nem tudja megerősíteni, hogy amit egy rejtett promptnál írtál be itt: {session}, megérkezett: {reason}. Nem küldte el újra, és az utána közvetlenül beírtakat sem küldte el. A sor törléséhez nyomd meg a Control-U-t, majd írd be újra.",
+    "A Tervin nem tudja megerősíteni, hogy megérkezett, amit egy rejtett promptnál írtál be itt: {session}. Ok: {reason}. Nem küldte el újra, és az utána közvetlenül beírtakat sem küldte el. A sor törléséhez nyomd meg a Control-U-t, majd írd be újra.",
   "tmux.ended":
     "A Tervin semmit nem zárt le a munkamenetben. Ha a tmux még futtatja, csatold újra a Kapcsolatok között.",
   "place.tab": "{tab}. lap, {pane}. panel",
@@ -116,7 +116,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notice.folderColour": "A mappa színe nem lett elmentve, ezért semmi nem változott: {reason}",
   "app.tabClose.confirm": "{n, plural, one {Lap bezárása} other {# lap bezárása}}",
   "app.tabClose.unobserved":
-    "Nem volt megfigyelhető, hogy fut-e még valami {n, plural, one {ezen a lapon} other {ezeken a lapokon}}.",
+    "Nincs megfigyelve, hogy fut-e még valami {n, plural, one {ezen a lapon} other {ezeken a lapokon}}.",
   "sideTab.search": "Lapok keresése",
   "sideTab.shown": "{shown} / {n} lap",
   "sideTab.hiddenWaiting": "{n, plural, one {# nem látható lap vár rád} other {# nem látható lap vár rád}}",
@@ -187,11 +187,11 @@ export const LINES: LanguageFile["LINES"] = {
   "broadcast.added.one": "Hozzáadva a szétküldéshez: {names}. Amit bármelyik tagba beírsz, ide is eljut.",
   "broadcast.added.many": "Hozzáadva a szétküldéshez: {names}. Amit bármelyik tagba beírsz, ezekbe is eljut.",
   "broadcast.leftOut.files":
-    "{n, plural, one {1 fájlt mutató panel kimaradt} other {# fájlt mutató panel kimaradt}}: {names}.",
+    "{n, plural, one {Kimaradt 1 panel, amely fájlt mutat} other {Kimaradt # panel, amely fájlt mutat}}: {names}.",
   "broadcast.leftOut.talks":
-    "{n, plural, one {1 beszélgetést mutató panel kimaradt} other {# beszélgetést mutató panel kimaradt}}: {names}.",
+    "{n, plural, one {Kimaradt 1 panel, amely beszélgetést mutat} other {Kimaradt # panel, amely beszélgetést mutat}}: {names}.",
   "broadcast.leftOut.pages":
-    "{n, plural, one {1 weboldalt mutató panel kimaradt} other {# weboldalt mutató panel kimaradt}}: {names}.",
+    "{n, plural, one {Kimaradt 1 panel, amely weboldalt mutat} other {Kimaradt # panel, amely weboldalt mutat}}: {names}.",
   "broadcast.leftOut.unseen":
     "{n, plural, one {1 nem látható panel kimaradt} other {# nem látható panel kimaradt}}: {names}.",
   "broadcast.otherTabs": "Másik lapon lévő panelhez keress a palettán erre: „Szétküldés ide is”.",
@@ -252,8 +252,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.view.specs": "Specek",
   "board.view.label": "Mit mutat a Board",
   "board.handoff.tests":
-    "Átadás kész: ide: {role}, mert a tesztek átmentek a(z) {block} Blockban ekkor: {time}",
-  "board.handoff.ended": "Átadás kész: ide: {role}, mert a Thread utolsó köre véget ért ekkor: {time}",
+    "Átadás kész, címzett: {role}, mert a tesztek átmentek a(z) {block} Blockban ekkor: {time}",
+  "board.handoff.ended": "Átadás kész, címzett: {role}, mert a Thread utolsó köre véget ért ekkor: {time}",
   "board.handoff.launch": "Átadás indítása",
   "launch.runsOn": "Ezen fut: {runtime} {version}, itt: {path}",
   "launch.handoff.title": "A Task átadása",
@@ -323,12 +323,12 @@ export const LINES: LanguageFile["LINES"] = {
   "judge.unread":
     "A(z) {letter} sáv branch-ét nem lehetett beolvasni, ezért nem tudni, hogy azóta változott-e.",
   "criterion.passed":
-    "{text}: a(z) {test} teszt sikerét itt megfigyelte, ebben: {command}, ekkor: {time}. A későbbi módosításokat nem veti össze vele.",
+    "{text}: a(z) {test} teszt itt megfigyelten sikeres volt, ebben: {command}, ekkor: {time}. A későbbi módosítások nincsenek összevetve vele.",
   "criterion.failed":
-    "{text}: a(z) {test} teszt sikertelenségét itt megfigyelte, ebben: {command}, ekkor: {time}. A későbbi módosításokat nem veti össze vele.",
+    "{text}: a(z) {test} teszt itt megfigyelten sikertelen volt, ebben: {command}, ekkor: {time}. A későbbi módosítások nincsenek összevetve vele.",
   "criterion.notSeen":
     "{text}: a legújabb itteni tesztkimenetben nem látszott eredmény ehhez a teszthez: {test}",
-  "criterion.noTest": "{text}: nem nevez meg tesztet, ezért semmit nem keresett",
+  "criterion.noTest": "{text}: nem nevez meg tesztet, ezért semmit nem kerestek",
   "partner.review": "Partneri review",
   "partner.hand": "Átadás partnernek",
   "partner.title.review": "Partneri review a stack-partneren keresztül",
@@ -374,7 +374,7 @@ export const LINES: LanguageFile["LINES"] = {
     "A stack-doctor beolvassa a Claude-konfigurációdat, a git-konfigurációdat és a PATH-ot. A saját leírása szerint semmit nem módosít; ezt a Tervin nem ellenőrizte.",
   "settings.stack.per": "a stack-doctor szerint, stack {version}",
   "settings.stack.exit": "kilépési kód: {code}, megfigyelt",
-  "settings.stack.noExit": "a Tervin időkorlátjánál leállítva; kilépési állapot nem volt megfigyelhető",
+  "settings.stack.noExit": "a Tervin időkorlátjánál leállítva; kilépési állapotot nem figyeltek meg",
   "settings.stack.fill": "Panel kitöltése",
   "settings.stack.partners": "Partnerek",
   "settings.stack.partial": "beállítva és engedélyezve, a Tervinből még nem megfigyelt",
@@ -526,7 +526,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.result.row": "SCF-futás és eredmény",
   "scf.result.title": "{key} az SCF-nek",
   "scf.result.what":
-    "A Küldés az SCF-nek ezeket a commitokat és az itt felsoroltakat küldi el. Az SCF maga ellenőrzi és szállítja ki őket. A Visszaadás sikertelenként zárja le a futást az SCF-ben, nem küld el munkát, és az a worktreeben marad.",
+    "A Küldés az SCF-nek ezeket a commitokat és az itt felsoroltakat küldi el. Az SCF maga ellenőrzi és szállítja ki őket. A Visszaadás sikertelenként zárja le a futást az SCF-ben, nem küld el munkát, és az a worktree-ben marad.",
   "scf.result.commits": "Commitok",
   "scf.result.range": "{n} a(z) {base} óta, {branch} néven küldve",
   "scf.result.each": "Minden commit a saját változtatásával megy, azzal is, amit egy későbbi visszavont",
@@ -536,7 +536,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.result.model": "Modell",
   "scf.result.isolation": "Elszigetelés",
   "scf.result.tools": "Használt eszközök",
-  "scf.result.notObserved": "Nem volt megfigyelhető, ezért nem állítja",
+  "scf.result.notObserved": "Nincs megfigyelve, ezért nincs állítva",
   "scf.result.notText": "Nem szöveg.",
   "scf.result.ask": "SCF lekérdezése",
   "scf.result.giveBack": "Visszaadás",
@@ -565,7 +565,7 @@ export const LINES: LanguageFile["LINES"] = {
   "grill.asked.gone": "Egy azóta törölt Task grillezése kérdezte",
   "grill.recommends": "Ezt javasolja: {option}: {reason}",
   "grill.evidence": "Ezt nevezi meg: {evidence}",
-  "grill.proof": "A válasz a Task egy nem teljesült kritériuma is lesz.",
+  "grill.proof": "A válasz a Task egy nem teljesült feltétele is lesz.",
   "grill.unread":
     "Nem minden itteni kérdést lehetett úgy beolvasni, ahogy feltették, ezért a válaszlehetőségei nem látszanak.",
   "orbit.run": "Futtatás Orbittal",
@@ -610,7 +610,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.question.recorded": "Az orbit rögzítette, azonosító: {id}.",
   "orbit.trace": "A(z) {id} nyomvonala, ahogy az orbit jelentette",
   "orbit.criterion": "{text} · orbit: {status}, {n, plural, one {# artefaktum} other {# artefaktum}}",
-  "orbit.own": "Az Orbit {n, plural, one {# saját kritériumot} other {# saját kritériumot}} adott hozzá",
+  "orbit.own": "Az Orbit {n, plural, one {# saját feltételt} other {# saját feltételt}} adott hozzá",
   "orbit.range": "Módosítások a(z) {range} tartományban",
   "orbit.cut":
     "A Jóváhagyás és merge létrehozza a(z) {branch} branchet az Orbit jelöltjénél ({candidate}), squash-olja ide: {target}, és törli ezt a branchet. Ha egy másik jóváhagyás vár, vagy a(z) {target} azóta továbblépett, a merge-sorban vár, saját checkoutban.",
@@ -715,6 +715,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.toast.storedCommand.type": "Beírás",
   "app.toast.resumeAgent":
     "A Tervin újraindulása előtt egy Claude Code-munkamenet látszott itt: „{title}”. A Beírás az azt folytató parancsot teszi a panel promptjához. Returnt nem küld vele; a shelled billentyűkiosztása érvényes. A futtatása tokeneket fogyaszthat. A parancs: {command}",
+  "app.toast.resumeCodex":
+    "A Tervin újraindulása előtt a Codexnek nyitott munkamenete volt itt: „{title}”. A Beírás az azt folytató parancsot teszi a panel promptjához. Returnt nem küld vele; a shelled billentyűkiosztása érvényes. A futtatása tokeneket fogyaszthat. A parancs: {command}",
   "app.toast.heldCommand":
     "Ez olyan paranccsal lett megnyitva, amely agentet indíthat: „{title}”, ezért a Tervin nem indította el magától. A Beírás a panel promptjához teszi. Returnt nem küld vele; a shelled billentyűkiosztása érvényes. A futtatása tokeneket fogyaszthat. A parancs: {command}",
   "app.notice.noThreadToInterrupt": "Nincs kijelölt Thread, így nincs megszakítható kör.",
@@ -1326,6 +1328,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Ehhez a Blockhoz nem rögzült gazdagép. A Tervin nem tudja, melyik gépen futott, és nem feltételezi, hogy ezen.",
   "gate.stoppable": "megállítható",
   "gate.unstoppable": "nem állítható meg",
+  "gate.unconfirmed": "nincs megerősítve",
+  "gate.unconfirmed.why":
+    "Az agent megvárja a válaszodat, aztán maga cselekszik. A Tervin továbbadja a megtagadást, és semmi nem erősíti meg, hogy az bármit megállított.",
   "inbox.label": "Rád váró döntések",
   "inbox.count": "{n, plural, one {# döntés vár rád} other {# döntés vár rád}}",
   "inbox.order": "aszerint rendezve, hogy mit érintenek",
@@ -1402,6 +1407,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.refusedVia.audit": "Audit",
   "approval.defer.held":
     "Semmi nem dőlt el. A kérés függőben marad, a művelet pedig blokkolva; itt válaszolsz rá: {where}.",
+  "approval.defer.waits":
+    "Semmi nem dőlt el. A kérés függőben marad, és az agent vár; itt válaszolsz rá: {where}.",
   "approval.defer.observed":
     "Semmi nem dőlt el. A kérés függőben marad, és átkerül ide: {where}. A Tervin ezt a műveletet egyik esetben sem tudta volna megállítani.",
   "approval.defer.label": "Válasz itt: {where}",
@@ -1419,7 +1426,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.workspace.why": "Csak pontosan erre a műveletre érvényes, hasonlókra nem",
   "approval.dontRun": "Ne fusson",
   "approval.recordRefusal": "Megtagadás rögzítése",
-  "approval.alwaysDeny": "Mindig utasítsd el",
+  "approval.alwaysDeny": "Ezt mindig elutasítom",
   "approval.alwaysDeny.why":
     "Elutasítja ezt, és felvesz egy szabályt, amely mostantól elutasítja ezt a sort, akárhogy tagolják, és bárki kéri. A Beállításokban eltávolíthatod.",
   "approval.alwaysDeny.name": "Mindig elutasítva egy jóváhagyásból",
@@ -1522,10 +1529,10 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.pinned.none": "Még nincs agent Thread.",
   "agents.stop.why": "A folyamatban lévő kör leállítása. A munkamenet nyitva marad.",
   "agents.reviewChanges": "Módosítások átnézése",
-  "agents.reviewChanges.why": "A Tervin saját worktreet adott ennek az agentnek; a Review azt olvassa.",
+  "agents.reviewChanges.why": "A Tervin saját worktree-t adott ennek az agentnek; a Review azt olvassa.",
   "agents.terminal": "Terminál megnyitása",
   "agents.terminal.why":
-    "Saját shelled ennek az agentnek a worktreejében. Amit ott futtatsz, a tiéd, és nem számít az agenthez.",
+    "Saját shelled ennek az agentnek a worktree-jében. Amit ott futtatsz, a tiéd, és nem számít az agenthez.",
   "agents.outside": "Nem a Tervin indította",
   "agents.outside.note":
     "A Tervin látja ennek az agentnek a parancsait, de nem tudja szüneteltetni vagy leállítani őket.",
@@ -1599,7 +1606,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.profile.none": "Nincs beállított agentprofil",
   "thread.share": "A projektkönyvtár megosztása",
   "thread.share.why":
-    "Egy Thread alapból saját git-worktreet kap, így az agentek nem nyúlnak egymás fájljaiba. A megosztás arra a könyvtárra irányítja, amelyben dolgozol, ahol a nem commitolt munka van.",
+    "Egy Thread alapból saját git-worktree-t kap, így az agentek nem nyúlnak egymás fájljaiba. A megosztás arra a könyvtárra irányítja, amelyben dolgozol, ahol a nem commitolt munka van.",
   "thread.appliesToNext": " A következő Threadre vonatkozik, nem a futóra.",
   "thread.vim.why": "Escape a normál módhoz, i a beíráshoz",
   "thread.vim.normal": "NORMAL",
@@ -1677,12 +1684,12 @@ export const LINES: LanguageFile["LINES"] = {
     "{runtime} nem jelentett munkamenet-azonosítót ehhez a Threadhez, ezért nincs mit folytatni.",
   "threads.resume.done":
     "A Tervin újraindította ezt: „{title}” az elmentett munkamenet-azonosítójával, és nem küldött neki promptot. Hogy a runtime-ja visszavette-e a munkamenetet, az a válaszából derül ki.",
-  "threads.kebab.fork": "Elágaztatás új worktreebe",
+  "threads.kebab.fork": "Elágaztatás új worktree-be",
   "threads.fork.ask":
-    "Elágaztatod? Az új Thread megkapja a beszélgetés másolatát és saját worktreet, az itteni utolsó commitnál elágazva. A nem commitolt módosítások nem mennek át. Prompt nem megy, és a Tervin ebben a Threadben semmit nem módosít.",
+    "Elágaztatod? Az új Thread megkapja a beszélgetés másolatát és saját worktree-t, az itteni utolsó commitnál elágazva. A nem commitolt módosítások nem mennek át. Prompt nem megy, és a Tervin ebben a Threadben semmit nem módosít.",
   "threads.fork.confirm": "Elágaztatás",
   "threads.fork.done":
-    "Elágazás indult innen: „{title}”, saját worktreeben. A nem commitolt módosítások nem mentek át, és prompt nem lett elküldve.",
+    "Elágazás indult innen: „{title}”, saját worktree-ben. A nem commitolt módosítások nem mentek át, és prompt nem lett elküldve.",
   "threads.fork.from": "Elágazás innen: „{title}”",
   "threads.fork.fromForgotten": "Elágazás egy Threadből, amely ebben az ablakban nem szerepel",
   "threads.fork.off": "Az elágaztatás nem elérhető: {why}",
@@ -1762,19 +1769,19 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.mode.refused.why":
     "A Tervin nem kínál olyan módot, amely minden engedélyellenőrzést egyszerre kikapcsol, mert az a termék, amely azt mondja, hogy a műveleteid átnézhetők, nem adhat egy kattintást is, amely megszünteti az átnézést.",
   "thread.end": "Thread befejezése",
-  "thread.end.why": "Leállítja ezt a munkamenetet, és eldönti, mi történjen a worktreejével",
-  "thread.end.confirm": "Befejezed? A worktreeben lévő nem commitolt munka megmarad.",
+  "thread.end.why": "Leállítja ezt a munkamenetet, és eldönti, mi történjen a worktree-jével",
+  "thread.end.confirm": "Befejezed? A worktree-ben lévő nem commitolt munka megmarad.",
   "thread.end.ending": "Befejezés…",
   "thread.end.cancel": "Mégse",
-  "thread.worktree.none": "A Thread véget ért. Nem volt saját worktreeje, így semmi nem lett eltávolítva.",
+  "thread.worktree.none": "A Thread véget ért. Nem volt saját worktree-je, így semmi nem lett eltávolítva.",
   "thread.worktree.removed":
-    "A Thread véget ért. A worktreeje tiszta volt, ezért ez és a branch eltűnt: {path}, {branch}.",
+    "A Thread véget ért. A worktree-je tiszta volt, ezért ez és a branch eltűnt: {path}, {branch}.",
   "thread.worktree.branchKept":
     "A Thread véget ért. Eltávolítva: {path}; a(z) {branch} branch megmaradt, mert a git nem törölte ({reason}).",
   "thread.worktree.kept":
-    "A Thread véget ért. A worktreeje ({path}) egészben megmaradt a(z) {branch} branchen: {reason}",
+    "A Thread véget ért. A worktree-je ({path}) egészben megmaradt a(z) {branch} branchen: {reason}",
   "thread.worktree.keptDirty":
-    "A Thread véget ért. A worktreeje ({path}) egészben megmaradt a(z) {branch} branchen, {n, plural, one {# nem commitolt fájllal} other {# nem commitolt fájllal}}: {reason}",
+    "A Thread véget ért. A worktree-je ({path}) egészben megmaradt a(z) {branch} branchen, {n, plural, one {# nem commitolt fájllal} other {# nem commitolt fájllal}}: {reason}",
   "thread.refusedBy.rules": "a Tervin Rules megállította",
   "thread.refusedBy.role": "a Role szerint, amely alatt dolgozott, megtagadva",
   "thread.refusedBy.runtime": "a rajta dolgozó runtime megtagadta",
@@ -1793,7 +1800,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.briefing.tests":
     "Tesztfutások: {observed} a Tervin megfigyelése szerint, {reported} az agent jelentése szerint.",
   "thread.briefing.testsForeign":
-    "Tesztfutások: {observed} a Tervin megfigyelése szerint, {reported} az agent jelentése szerint, {foreign} más eszköz futtatta, és a csomagjában hozta.",
+    "Tesztfutások: {observed} a Tervin megfigyelése szerint, {reported} az agent jelentése szerint, {foreign} pedig más eszköz által futtatott, annak csomagjában hozott.",
   "thread.briefing.refusals":
     "{n, plural, one {Egy műveletet megállítottak, és az eligazítással együtt utazik:} other {# műveletet megállítottak, és az eligazítással együtt utaznak:}}",
   "thread.briefing.refusalsRefused":
@@ -1828,7 +1835,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.event.receipt.unedited": "a Tervin által összeállított és szerkesztetlenül átadott csomag",
   "handoff.title": "Átadás",
   "handoff.text": "A csomag, pontosan úgy, ahogy elmegy",
-  "handoff.target": "Kinek küldje",
+  "handoff.target": "Címzett",
   "handoff.target.launch": "Új Thread itt: {name}",
   "handoff.target.thread": "{title}, már fut",
   "handoff.ask": "Kérés a következőtől",
@@ -1857,7 +1864,7 @@ export const LINES: LanguageFile["LINES"] = {
   "handoff.estimate": "körülbelül {n} token a 2000-ből",
   "handoff.estimate.cut": "körülbelül {n} token a 2000-ből; kivágva: {cuts}",
   "handoff.over":
-    "körülbelül {n} tokennel a plafon felett; a megtagadások, a tesztek, a hozott előzmények, a kimaradtak és a következő kérése soha nincs kivágva",
+    "körülbelül {n} tokennel a plafon felett; a megtagadások, a tesztek, a hozott előzmények, a kimaradtak és a következőhöz intézett kérés soha nincs kivágva",
   "handoff.newThread": "egy új Thread",
   "handoff.thatThread": "az a Thread",
   "handoff.sent.unedited":
@@ -1970,6 +1977,10 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "{reporting} {n, plural, one {parancsból} other {parancsból}}, amely jelentett ilyet, {n} alapján kiolvasva",
   "debug.dock.group.show": "Mutasd: {what}",
+  "debug.dock.group.errors": "{n, plural, one {hiba} other {hibák}}",
+  "debug.dock.group.warnings": "{n, plural, one {figyelmeztetés} other {figyelmeztetések}}",
+  "debug.dock.group.info": "{n, plural, one {információ} other {információk}}",
+  "debug.dock.group.hints": "{n, plural, one {tipp} other {tippek}}",
   "debug.dock.group.hide": "Rejtsd el: {what}",
   "debug.diagnostic.open":
     "{path} megnyitása a Review-ban. A Review a fájl diffjét mutatja, nem a(z) {line}. sort.",
@@ -1999,7 +2010,7 @@ export const LINES: LanguageFile["LINES"] = {
   "windowMove.typedSince":
     "Ami áthelyezés közben ide lett beírva: {path}, ebben az ablakban megmarad. Nyisd meg itt a fájlt, hogy lásd.",
   "windowMove.sending":
-    "Ennek a Threadnek üzenet van úton vagy visszatartva, és ez az ablak küldi. Akkor helyezd át a panelt, amikor elment.",
+    "Egy ennek a Threadnek szóló üzenet úton van vagy vissza van tartva, és ez az ablak küldi el. Akkor helyezd át a panelt, ha már elment.",
   "windowMove.typedThere":
     "Annak az ablaknak saját, el nem küldött üzenete van ennek a Threadnek. Előbb küldd el vagy töröld az egyiket.",
   "windowMove.attached":
@@ -2041,7 +2052,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keptSignIns.what":
     "Mi marad meg: a lejárati dátummal rendelkező sütik és az, amit a webhelyek az oldalon tárolnak. Az a webhely, amelyik másképp őrzi a bejelentkezését, minden alkalommal újra megkérdez.",
   "keptSignIns.where":
-    "Hol: egyetlen titkosított fájlban ezen a Macen, amelynek a kulcsa a Keychainedben van. Semmit nem veszünk át a Safariból vagy más böngészőből.",
+    "Hol: egyetlen titkosított fájlban ezen a Macen, amelynek a kulcsa a Kulcskarikádon van. Semmit nem veszünk át a Safariból vagy más böngészőből.",
   "keptSignIns.agents":
     "Az agentek nem használhatják ezt az ablakot, és a Tervin nem közli velük, hogy létezik.",
   "keptSignIns.programs":
@@ -2055,11 +2066,11 @@ export const LINES: LanguageFile["LINES"] = {
   "keptSignIns.forget.sure": "Igen, minden elfelejtése",
   "keptSignIns.settings": "A bejelentkezéseket megőrző ablak",
   "keptSignIns.settings.hint":
-    "A parancspalettán a „Weboldal megnyitása bejelentkezve maradással” nyitja meg. A sütik és az, amit a webhelyek tárolnak, egyetlen titkosított fájlban vannak, amelynek a kulcsa a Keychainedben van. Az agentek nem használhatják az ablakot.",
+    "A parancspalettán a „Weboldal megnyitása bejelentkezve maradással” nyitja meg. A sütik és az, amit a webhelyek tárolnak, egyetlen titkosított fájlban vannak, amelynek a kulcsa a Kulcskarikádon van. Az agentek nem használhatják az ablakot.",
   "keptSignIns.settings.kept": "Ezen a Macen megőrizve",
   "keptSignIns.settings.none": "Semmi nincs megőrizve.",
   "keptSignIns.settings.broken":
-    "A kulcs a Keychainedben van, a fájlja viszont eltűnt, ezért semmi nem nyitható meg.",
+    "A kulcs a Kulcskarikádon van, a fájlja viszont eltűnt, ezért semmi nem nyitható meg.",
   "keptSignIns.settings.last": "Utolsó használat: {when}. 30 nap használat nélkül törlődik.",
   "keptSignIns.settings.sites": "Webhelyek, amelyekhez van megőrzött adat: {sites}",
   "keptSignIns.settings.notYet":
@@ -2262,17 +2273,24 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.left.deep": "ami {n, plural, one {# mappában} other {# mappában}} van 24 szint mélyen",
   "search.text.left.lines": "{n, plural, one {# 64 KB-nál hosszabb sor} other {# 64 KB-nál hosszabb sor}}",
   "search.text.filtered":
-    "Nem keresett: egy fájl szövege semmit nem mond arról, ki, hol vagy mikor írta. Beállítva: {named} ({n, plural, one {szűrő} other {szűrő}}). Töröld, hogy újra keressen a fájlokban.",
+    "Nem történt keresés: egy fájl szövege semmit nem mond arról, ki, hol vagy mikor írta. Beállítva: {named} ({n, plural, one {szűrő} other {szűrő}}). Töröld, hogy újra keressen a fájlokban.",
+  "search.set.project": "projekt",
+  "search.set.branch": "branch",
+  "search.set.host": "gazdagép",
+  "search.set.date": "dátum",
+  "search.set.status": "állapot",
+  "search.set.tag": "címke",
+  "search.set.errors": "hibák",
   "search.scrollback.bound":
     "{panes, plural, one {# panelben keresve} other {# panelben keresve}}, a legújabb sor elöl, panelenként legfeljebb {rows} egyező sorral. Egy meg nem nyitott lapnak nincs terminálja, amelyben keresni lehetne. {find}",
   "search.scrollback.secret":
-    "{n, plural, one {# panel olyan bemenetet olvas, amelyet nem jelenít meg, például jelszót, ezért} other {# panel olyan bemenetet olvas, amelyet nem jelenít meg, például jelszót, ezért}} nem keresett benne.",
+    "{n, plural, one {# panel olyan bemenetet olvas, amelyet nem jelenít meg, például jelszót, ezért} other {# panel olyan bemenetet olvas, amelyet nem jelenít meg, például jelszót, ezért}} ott nem történt keresés.",
   "search.scrollback.inPart":
-    "{n, plural, one {# hosszú parancsban} other {# hosszú parancsban}} csak részben keresett. A Blockok keresése a kimenetükben keres.",
+    "{n, plural, one {# hosszú parancsban} other {# hosszú parancsban}} csak részleges volt a keresés. Amit kiírtak, azt a Blockok között keresheted.",
   "search.scrollback.regex":
-    "Nem keresett: a nyitott terminálokban csak sima szöveget keres, mert egy reguláris kifejezés megakaszthatná az ablakot. {find}",
+    "Nem történt keresés: a nyitott terminálokban csak sima szöveget keres, mert egy reguláris kifejezés megakaszthatná az ablakot. {find}",
   "search.scrollback.filtered":
-    "Nem keresett: egy panel szöveget tartalmaz, és semmit arról, honnan jött (se branch, se gép, se kilépési állapot, se agent). Beállítva: {named} ({n, plural, one {szűrő} other {szűrő}}). Töröld, hogy újra keressen a nyitott panelekben.",
+    "Nem történt keresés: egy panel szöveget tartalmaz, és semmit arról, honnan jött (se branch, se gép, se kilépési állapot, se agent). Beállítva: {named} ({n, plural, one {szűrő} other {szűrő}}). Töröld, hogy újra keressen a nyitott panelekben.",
   "search.scrollback.heading": "Scrollback a panelekben",
   "search.scrollback.none":
     "Még egyetlen panelnek sincs terminálja, így nincs scrollback, amelyben keresni lehetne. Az a lap, amely még sosem volt a képernyőn, nem indított shellt.",
@@ -2291,7 +2309,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keys.filter": "Szűrés művelet vagy billentyű szerint",
   "keys.filter.label": "Billentyűparancsok szűrése",
   "keys.line": "Ahol egy billentyűleütésre semmi nem felel, a sor megmondja, miért.",
-  "keys.notBound": "Nincs kötve",
+  "keys.notBound": "Nincs hozzárendelve",
   "keys.unbound":
     "A Beállítások Billentyűzet részében nincs hozzárendelve. Az alapértékhez állítsd vissza ott a sort.",
   "keys.unreadable":
@@ -2336,7 +2354,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Egy szöveg sem egyezik, {n, plural, one {# nyitott fájlban} other {# nyitott fájlban}}.",
   "explorer.search.content.empty":
     "Nincs nyitott fájl, így nincs szöveg, amelyben keresni lehetne. Egy fájl megnyitása ide teszi.",
-  "explorer.search.content.refused": "{name} fájlban nem keresett. {reason}",
+  "explorer.search.content.refused": "Nem történt keresés itt: {name}. {reason}",
   "explorer.search.content.line": "{line}. sor",
   "explorer.search.content.more":
     "{n, plural, one {még # találat ebben a fájlban} other {még # találat ebben a fájlban}}",
@@ -2345,7 +2363,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pane.paste.elsewhere": "Semmi nem lett beillesztve: a panel máshol volt, mire a vágólapot beolvasta.",
   "pane.paste.refused":
     "A vágólapot nem lehetett beolvasni, így semmi nem lett beillesztve. A Command-V beilleszti.",
-  "pane.copy.joined": "Másolás egyesített sorokkal",
+  "pane.copy.joined": "Másolás összefűzött sorokkal",
   "pane.copy.joined.done":
     "{n, plural, one {Másolva, # sortörés kivéve.} other {Másolva, # sortörés kivéve.}}",
   "pane.copy.joined.none":
@@ -2358,7 +2376,7 @@ export const LINES: LanguageFile["LINES"] = {
   "cover.copy.body":
     "Amit másolsz vagy mentesz, a képernyőn takart értéket tartalmaz, vagy olyan sort, amelyet a saját mintáid még nem olvastak be. Úgy íródik ki, ahogy a program kiírta, ahol más programok is olvashatják.",
   "cover.copy.yes": "Másolás",
-  "cover.copy.no": "Ne másolja",
+  "cover.copy.no": "Nem másolom",
   "cover.pattern.invalid":
     "A(z) {pattern} minta nem olyan reguláris kifejezés, amelyet a Tervin el tud olvasni, ezért semmit nem takar el.",
   "cover.pattern.stopped":
@@ -2605,7 +2623,7 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.language.none.why":
     "A Tervinnek nincs nyelvtana ehhez a fájltípushoz, ezért nincs színezve. A fájl egyik esetben sem változik.",
   "viewer.language.why":
-    "{name} nyelvként elemezve, amelyet a fájl neve alapján választott. A színezés ez az elemzés, mást semmit nem ellenőrzött.",
+    "{name} nyelvként elemezve, a fájl neve alapján kiválasztva. A színezés ez az elemzés, mást semmit nem ellenőrzött.",
   "viewer.footer.editor":
     "A nem mentett szerkesztés megmarad, amíg más fájlokat nézel, és amíg ez a panel zárva van, és a fájllal együtt visszajön. A színezés elemzés: a fájl neve egy rögzített táblázatból választ egy nyelvtant, a táblázatban nem szereplő név nem kap színt, és a Tervin nem ellenőrzi, hogy a fájl lefordul-e. Amit az általad bekapcsolt nyelvi szerver mond, az a fenti sávban van.",
   "viewer.footer.editor.press": "Semmi nem íródik ki, amíg meg nem nyomod a Mentés gombot.",
@@ -2617,8 +2635,8 @@ export const LINES: LanguageFile["LINES"] = {
     "A kép, amelyet ez a szöveg rajzol. Benne szkript nem fut, és amit megnevez, az nem lesz letöltve.",
   "viewer.footer.pdf":
     "Minden oldal képként rajzolódik ki. A hivatkozások, jegyzetek és űrlapmezők nem rajzolódnak ki, a fájlból semmi nem fut, és a szövege itt nem jelölhető ki.",
-  "viewer.footer.rendered.edit": "a nem mentett szerkesztésedből",
-  "viewer.footer.rendered.file": "a fájl saját szövegéből",
+  "viewer.footer.rendered.edit": "a nem mentett szerkesztésed",
+  "viewer.footer.rendered.file": "a fájl saját szövege",
   "viewer.footer.rendered":
     "Forrás: {from}. A HTML leírva látszik, nem kirajzolva, a képek megnevezve, nem letöltve, és egy hivatkozás a Tervinen keresztül nyílik meg (a böngésződben, a szerkesztődben vagy itt), soha nem ebben az ablakban.",
   "viewer.footer.plain":
@@ -2972,7 +2990,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keptShell.connected": "kapcsolódva",
   "keptShell.heard": "utoljára hírt adott: {at}",
   "keptShell.unconfirmed": "A Tervin nem tudta megerősíteni, hogy létrejött",
-  "keptShell.missing": "már nem volt itt: {host}, amikor lekérdezte ({at}); kilépést nem figyeltek meg",
+  "keptShell.missing": "a lekérdezéskor ({at}) már nem volt itt: {host}; kilépést nem figyeltek meg",
   "keptShell.end": "Shell befejezése itt: {host}",
   "keptShell.end.sure": "A shell és a benne futók befejezése",
   "keptShell.keep": "Megtartás",
@@ -3108,7 +3126,7 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.muse.failed": "A Muse modelljeit nem sikerült beolvasni: {error}",
   "settings.nav.isolation": "Elszigetelési alapértékek",
   "settings.nav.isolation.line":
-    "Mit válaszolt a docker, melyik szintről és image-ből indul itt egy indítás, és egy ellenőrzés, amely csak gombnyomásra indít konténereket.",
+    "Mit válaszolt a docker, melyik szintről és képből indul itt egy indítás, és egy ellenőrzés, amely csak gombnyomásra indít konténereket.",
   "settings.nav.integrations": "Integrációk",
   "settings.nav.integrations.line":
     "Válassz környezeti változókat, és teszteld a GitHubhoz, a Slackhez és hét hibakövetőhöz való kapcsolatot.",
@@ -3184,7 +3202,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ennek a Macnek a saját hangerejéhez képest. A macOS nem ad a Tervinnek hangerőt az alapértelmezett hangjához.",
   "notices.mutes": "Némított projektek",
   "notices.mutes.line":
-    "A projekt mappájából vagy Git-worktreejeiből nincs macOS-banner, hang vagy ugrálás. Ami rád vár, a Tervinben továbbra is látszik, a Slack pedig a saját kapcsolói szerint megy. Ezen a Macen tárolva, soha nem a projektben.",
+    "A projekt mappájából vagy Git-worktree-jeiből nincs macOS-banner, hang vagy ugrálás. Ami rád vár, a Tervinben továbbra is látszik, a Slack pedig a saját kapcsolói szerint megy. Ezen a Macen tárolva, soha nem a projektben.",
   "notices.mutes.none": "Egyetlen projekt sincs némítva.",
   "notices.mutes.add": "{project} némítása",
   "notices.mutes.remove": "Némítás feloldása",
@@ -3490,15 +3508,13 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Az új branch neve. Még nem létezhet.",
   "template.base": "A branch, amelyről indul. Üresen a most kivett commit.",
   "template.pickFolder": "Mappa választása…",
-  "template.worktree.makes": "A Megnyitás Git-worktreet készít itt:",
-  "template.worktree.on": "az új branchen:",
-  "template.worktree.from": "innen indulva:",
+  "template.worktree.whole":
+    "A Megnyitás Git-worktree-t készít itt: {path}, az új {branch} branchen, innen indulva: {base} ({commit}). A Tervin soha nem törli.",
   "template.worktree.head": "a most kivett commit",
-  "template.worktree.stays": "A Tervin soha nem törli.",
   "template.worktree.leftUnopened":
     "A worktree elkészült itt: {path}, és még megvan. Semmi nem nyílt meg benne, és parancs sem futott, mert az átnézését bezárták, vagy előbb megváltozott a projekt.",
   "template.worktree.elsewhere":
-    "Parancs nem futott. Az új worktreeben a(z) {path} más mappára mutat, mint amit láttál. Minden parancs fel lesz kínálva a termináljában.",
+    "Parancs nem futott. Az új worktree-ben a(z) {path} más mappára mutat, mint amit láttál. Minden parancs fel lesz kínálva a termináljában.",
   "template.offered": "Nem futott le. A termináljában van felkínálva, és te nyomod meg a Returnt.",
   "template.noShell": "A shellje nem indult el.",
   "template.worktree.dirs":
@@ -3612,6 +3628,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.addAnAcpAgent": "ACP-agent hozzáadása",
   "settings.label.agentProfiles": "Agentprofilok",
   "settings.label.keepRunning": "Tovább fut, amikor a Tervin bezárul",
+  "settings.label.acpVersion": "ACP-verzió",
   "settings.label.secretAddress": "Titkok helyi címen keresztül",
   "settings.label.mcpFile": "MCP-szerverek ACP-agenteknek",
   "settings.label.routingRules": "A saját útválasztási szabályaid",
@@ -3712,11 +3729,11 @@ export const LINES: LanguageFile["LINES"] = {
     "A hook, amely a beírtakat Blockokká alakítja, és hogy mely itteni shellek tartalmazzák.",
   "settings.label.variables": "Változókészletek",
   "settings.section.variables":
-    "Elnevezett változókészletek, amelyekkel terminállapot nyithatsz, a titkok a Kulcskarikádon.",
+    "Elnevezett változókészletek, amelyekkel terminált futtató lapot nyithatsz, a titkok a Kulcskarikádon.",
   "settings.variables.hint":
     "Nyiss meg egyet innen vagy a parancspalettáról. Azt indítja, amit az Új terminál, az alapértelmezett terminálprofilodat, a készlettel együtt. A róla leválasztott panel nem kapja meg a készletet.",
   "settings.variables.whoReads":
-    "Az azon a lapon futtatott minden program olvashatja mindezt, a titkokat is, és a más programjaid lekérdezhetik, amíg fut. Az ezek egyikét kiíró parancs a panel kimenetébe teszi, amelyet a Tervin rögzít. A változók a variables.toml fájlban maradnak, ahogy beírod őket. A titok a Kulcskarikádon van, és soha többé nem jelenik meg.",
+    "Az azon a lapon futtatott minden program olvashatja mindezt, a titkokat is, és más programjaid is lekérdezhetik, amíg fut. Az ezek egyikét kiíró parancs a panel kimenetébe teszi, amelyet a Tervin rögzít. A változók a variables.toml fájlban maradnak, ahogy beírod őket. A titok a Kulcskarikádon van, és soha többé nem jelenik meg.",
   "settings.variables.new": "Új készlet",
   "settings.variables.name": "Név",
   "settings.variables.plain": "Változók, soronként NÉV=érték. Jelszavakhoz nem: ezek fájlban vannak",
@@ -3864,7 +3881,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.retention.route":
     "Bezárja a Beállításokat, és megnyitja az Előzményeket, ahol az időablak a ritkított átiratok mellett állítható.",
   "settings.seal.hint":
-    "Megnevezi az első sort, amely nem egyezik az előtte lévővel, vagy az utolsó sort, amely nem a rögzített vég. A manipuláció észrevehető, de nem aláírt: ami írni tudja ezt az adatbázist, minden sorát újra is pecsételheti.",
+    "Megnevezi az első sort, amely nem egyezik az előtte lévővel, vagy az utolsó sort, amely nem a rögzített vég. A manipuláció kimutatható, aláírás viszont nincs: ami írni tudja ezt az adatbázist, minden sorát újra is pecsételheti.",
   "settings.seal.unread": "A bejárás nem fejeződött be: {reason}. A pecsétről semmi nem változott.",
   "settings.export.hint":
     "Nincs mód a Ledger egészének exportálására; egy nyomvonal a Runokban másolható Markdownként vagy aláíratlan in-toto állításként. A pecsét a manipulációt észrevehetővé teszi, és a „bizonyíték” az az egy szó, amellyel nem írható le.",
@@ -3952,7 +3969,7 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.level.plan": "csak tervez",
   "settings.label.checks": "Ellenőrzések",
   "settings.checks.hint":
-    "Ebben a sorrendben futnak egy Task worktreejében, valahányszor az agentje végez, az első sikertelenig. A Rules minden parancsot előbb elolvas, és amelyiknek jóváhagyás kell, az rád vár.",
+    "Ebben a sorrendben futnak egy Task worktree-jében, valahányszor az agentje végez, az első sikertelenig. A Rules minden parancsot előbb elolvas, és amelyiknek jóváhagyás kell, az rád vár.",
   "settings.checks.noproject":
     "A nyitott projekt még nincs beolvasva, ezért az ellenőrzései sem olvashatók be.",
   "settings.roleForm.instructions":
@@ -3971,7 +3988,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roles.unassign":
     "A törlése leveszi ezekről: {live, plural, one {# Task a boardon} other {# Task a boardon}} és {archived, plural, one {# archivált Task} other {# archivált Task}}. Mindegyik megtartja a branchét, állapotát és előzményeit.",
   "settings.roles.unassigned":
-    "{name} törölve. Levette ezekről: {live, plural, one {# Task a boardon} other {# Task a boardon}} és {archived, plural, one {# archivált Task} other {# archivált Task}}.",
+    "{name} törölve. Lekerült ezekről: {live, plural, one {# Task a boardon} other {# Task a boardon}} és {archived, plural, one {# archivált Task} other {# archivált Task}}.",
   "settings.roles.recount":
     "A lista {live} darabot mondott a boardon és {archived} archiváltat; ezek azok, amelyeket a törlés számolt.",
   "settings.roles.unbound":
@@ -4023,13 +4040,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.ctlMode.sameUser.why":
     "A Tervin minden általad futtatott programnak válaszol, bárhol ezen a Macen, ahogy e választás előtt, az új lapot és a workflow futtatását is beleértve. Az ő nevében csak egy sidecar és az általa indított programok cselekedhetnek.",
   "settings.agentTeams.why":
-    "Alapból ki van kapcsolva. Bekapcsolva az új panelben a promptnál indított claude azt kapja, hogy tmuxon belül fut, és megkapja a Tervin helyettesítőjét, így egy agentcsapat minden tagja felosztásként nyílik meg, legfeljebb négy. Minden tagot te hagysz jóvá az indulása előtt, egyszer-egyszer, akármit engednek a szabályaid. Bármely más tmux-hívás a saját tmuxodat futtatja. A Claude Code csak akkor nyit paneleket, ha a beállításaiban az agentcsapatok be vannak kapcsolva, és a teammateMode auto. Amíg ez be van kapcsolva, a képei, értesítései és másolásai tmuxhoz vannak csomagolva, és lehet, hogy nem érik el a Tervint. A másik gépen vagy konténerben lévő shell ebből semmit nem kap.",
+    "Alapból ki van kapcsolva. Bekapcsolva az új panelben a promptnál elindított claude azt a tájékoztatást kapja, hogy tmuxon belül fut, és megkapja a Tervin helyettesítőjét, így egy agentcsapat minden tagja felosztásként nyílik meg, legfeljebb négy. Minden tagot te hagysz jóvá az indulása előtt, egyszer-egyszer, akármit engednek a szabályaid. Bármely más tmux-hívás a saját tmuxodat futtatja. A Claude Code csak akkor nyit paneleket, ha a beállításaiban az agentcsapatok be vannak kapcsolva, és a teammateMode auto. Amíg ez be van kapcsolva, a képei, értesítései és másolásai tmuxhoz vannak csomagolva, és lehet, hogy nem érik el a Tervint. A másik gépen vagy konténerben lévő shell ebből semmit nem kap.",
   "settings.agentTeams.needs":
     "A külső vezérlés ki van kapcsolva, ezért a claude a saját ablakában tartja a csapatát, amíg be nem kapcsolod.",
   "settings.mcpServer.hint":
     "Alapból ki van kapcsolva. Bekapcsolva a `tervin mcp` parancsot futtató agent elolvashatja, mi futott ezen a gépen, mit csinált utoljára egy-egy agent Thread, és ellenőrizheti, hogy a Ledger pecsétjei még egyeznek. Semmit nem csinál a gépeden, és klienstől nem vezet út shellhez. Nem küld parancskimenetet, fájltartalmat és környezetet, és minden válasz külső eszközként rögzül a Ledgerben, soha nem a te neveden.",
   "settings.knowledge.hint":
-    "Alapból ki van kapcsolva, és csak amíg a fenti szerver be van kapcsolva. Bekapcsolva a `tervin mcp` parancsot futtató agent javasolhat jegyzetet a projektjéről, és elolvashatja az általad jóváhagyott jegyzeteket. A Tervinen keresztül nem hagyhat jóvá: azt te teszed meg a Diagnosztikában, és agent nem lát jegyzetet, amíg meg nem tetted. A Worktreeben indított agent a te neveden fut, és a Tervin saját fájljaiban jóváhagyottnak jelölhetne egyet, ezért ez az ígéret a Konténerben vagy gVisorban futó agentekkel szemben áll, amíg a projekthez elmentett egyetlen csatolás sem éri el a Tervin adatmappáját. Fájltartalmat nem küld, és minden válasz külső eszközként rögzül a Ledgerben, soha nem a te neveden.",
+    "Alapból ki van kapcsolva, és csak amíg a fenti szerver be van kapcsolva. Bekapcsolva a `tervin mcp` parancsot futtató agent javasolhat jegyzetet a projektjéről, és elolvashatja az általad jóváhagyott jegyzeteket. A Tervinen keresztül nem hagyhat jóvá: azt te teszed meg a Diagnosztikában, és agent nem lát jegyzetet, amíg meg nem tetted. A Worktree-ben indított agent a te neveden fut, és a Tervin saját fájljaiban jóváhagyottnak jelölhetne egyet, ezért ez az ígéret a Konténerben vagy gVisorban futó agentekkel szemben áll, amíg a projekthez elmentett egyetlen csatolás sem éri el a Tervin adatmappáját. Fájltartalmat nem küld, és minden válasz külső eszközként rögzül a Ledgerben, soha nem a te neveden.",
   "settings.passages.hint":
     "Alapból ki van kapcsolva, és csak amíg a fenti mindkét kapcsoló be van kapcsolva. Bekapcsolva a `tervin mcp` parancsot futtató agent kereshet egy olyan projekt szövegében, amelynél a Diagnosztikában bekapcsoltad a keresést, és megkapja a talált sorokat: alkalmanként legfeljebb egy fájl 20 részletét, ahogy az utolsó indexeléskor voltak. Ez fájltartalom, amely annak az agentnek megy, amelyik a szervert futtatja, ezért külön kapcsolója van. Kikapcsolva a keresés szöveg nélkül válaszol. Minden keresés külső eszközként rögzül a Ledgerben, a szavaival és azzal, hány részlet ment el.",
   "settings.completions.key":
@@ -4060,19 +4077,46 @@ export const LINES: LanguageFile["LINES"] = {
     "A shell-aliasaidból és konfigurációs könyvtáraidból olvasva; semmit nem vesz át automatikusan.",
   "settings.agentProfiles.hint":
     "Egy profil telepítésenként vagy fiókonként, és teljesen meghatározza, melyik fiók fut: a shell-aliasok nem érvényesek, a környezetben lévő CLAUDE_CONFIG_DIR pedig törlődik, soha nem öröklődik.",
+  "settings.acpVersion.hint":
+    "A Tervin ACP 1-et kér az agenttől, hacsak itt nem kérsz ACP 2-t. Minden sor azt mondja, amit egy itteni munkamenet mutatott, és semmit, amíg egy sem nyílt meg.",
+  "settings.acpVersion.unverified": "Nincs ellenőrizve",
+  "settings.acpVersion.none": "ACP {version} kérése. Ezzel a verzióval még nem rögzült munkamenet.",
+  "settings.acpVersion.opened":
+    "ACP {version} kérése. Munkamenet utoljára ekkor nyílt meg: {date}, és semmire nem érkezett válasz, amit kérdezett.",
+  "settings.acpVersion.answered":
+    "ACP {version} kérése. Munkamenet utoljára ekkor nyílt meg: {date}, és az agent egy kérdésére először ekkor érkezett válasz: {answered}.",
+  "settings.acpVersion.request": "ACP {version} kérése",
+  "settings.acpVersion.requestFor": "ACP {version} kérése ehhez: {name}",
+  "settings.acpVersion.covers":
+    "A jóváhagyásaid ekkor csak arra terjednek ki, amiről az agent kérdez. Megvárja a válaszodat, és a Tervin továbbadja azt. Semmi nem erősíti meg, hogy egy megtagadás bármit megállított.",
+  "settings.acpVersion.differs":
+    "ACP 1 alatt az agent átadhatja a parancsait és a fájlmódosításait a Tervinnek, és ezek megtagadása megállítja őket. ACP 2 alatt az agent maga futtatja a parancsait, és maga írja a fájljait.",
+  "settings.acpVersion.once":
+    "Minden igen a tiéd, és egyszer számít. Az a szabály, amely engedélyez valamit, nem válaszol helyetted; amelyik elutasít, az továbbra is.",
+  "settings.acpVersion.unasked":
+    "Amit az agent kérdés nélkül tesz, az megfigyeltként jelenik meg, miután az agent jelentette.",
+  "settings.acpVersion.otherwise":
+    "Ha más verzióval válaszol, a Tervin a munkamenet indítása előtt lezárja a kapcsolatot, és nem próbálja újra.",
+  "settings.acpVersion.limits":
+    "Az ACP 2 nem végleges, és még nem figyelték meg, hogy a Tervin bármelyik gyártó agentjével használta volna. A futó munkamenet megtartja a verzióját. A rutinok nem indítják ezt a profilt, amíg ACP 2-t kér.",
+  "settings.acpVersion.program":
+    "Ez az alábbi programra érvényes. Ha a Beállításokban módosítod a programot, az argumentumait vagy a környezetét, visszaáll ACP 1-re. Az útvonal nélküli nevet minden munkamenet indulásakor újra megkeresi.",
+  "settings.acpVersion.keep": "Marad az ACP 1",
   "settings.keepRunning.hint":
-    "Ki van kapcsolva, amíg be nem kapcsolod. Egy saját worktreeben indított új Codex Thread ezután a Tervinből való kilépés után is tovább fut, amíg újra meg nem nyitod, vagy el nem telik egy nap. Minden más Thread a Tervinnel együtt ér véget, ahogy most.",
+    "Ki van kapcsolva, amíg be nem kapcsolod. Ezután egy saját worktree-ben indított új Codex- vagy Claude Code-Thread a Tervinből való kilépésed után is tovább fut, amíg újra meg nem nyitod a Tervint, vagy el nem telik egy nap. Minden más Thread a Tervinnel együtt ér véget.",
   "settings.keepRunning.asks":
     "Amíg a Tervin be van zárva, semmire nem válaszol: amit az agent kérdez, vár, és a Tervin megnyitásakor eléd kerül. Amit a Codex kérdés nélkül csinál, felügyelet nélkül folytatódik: a sandboxa által engedett parancsok és a saját MCP-szervereid eszközei, amelyek azon a sandboxon kívül futnak.",
+  "settings.keepRunning.claude":
+    "A Claude Code a következő eszközhívásánál vár, olyannál is, amelyet a szabályaid engedélyeznek, mert a szabályaid a Tervinben vannak. Az éppen futtatott eszköz és az, amit éppen ír, tovább fut. Ha a kilépésedkor még egy eszközhívásról sem kérdezte a Tervint, vagy nem válaszolt valamire, amit a Tervin küldött neki, a Tervinnel együtt ér véget.",
   "settings.keepRunning.risk":
     "A kockázat: a nevedben futó bármely program lehet, hogy eléri az agentet, amíg a Tervin be van zárva, és jóváhagyhatja, amit kér. A Tervin ellenőrzései ezt megnehezítik, de nem akadályozzák meg.",
   "settings.keepRunning.limits":
-    "A Tervin még nem látta, hogy ezt egy valódi Codex-körrel vagy egy telepített alkalmazás frissítésén át megtenné. Az e helyére tett újabb Tervin folytatja az agenttel. A másik mappában lévő nem tudja folytatni, sem leállítani. Ne nyiss meg régebbit, amíg egy agent meg van tartva: lehet, hogy csak leállítani tudja, vagy nem is tud róla.",
+    "Ezt a Tervinnél egy valódi Codexszel és egy valódi Claude Code-dal figyelték meg, mindkettővel legfeljebb egy percig. Órákon át, vagy egy telepített alkalmazás frissítésén keresztül még nem figyelték meg. Az az újabb Tervin, amely ennek a helyére kerül, folytatja az agenttel. Egy másik mappában lévő sem folytatni nem tudja vele, sem leállítani. Ne nyiss meg régebbi Tervint, amíg egy agent tovább fut: lehet, hogy az csak leállítani tudja, vagy nem tud arról, hogy ott van.",
   "settings.keepRunning.switch": "{name} fusson tovább, amikor a Tervin bezárul",
   "settings.keepRunning.secret":
     "Ez a profil egy helyi címen keresztül használ titkot, és az a cím a Tervinnel együtt bezárul.",
   "settings.keepRunning.none":
-    "Egyik agentprofilod sem tartható meg: erre csak a Codex képes, az app-serverén keresztül.",
+    "Egyetlen agentprofilod sem futhat tovább: csak a Codex, az app-serverén keresztül, és a Claude Code képes rá.",
   "settings.secretAddress.hint":
     "Lehetővé teszi, hogy egy agent titokkal olvasson egy webhelyről úgy, hogy a Tervin nem adja át neki a titkot. Minden titok egy webhelyhez tartozik. Ki van kapcsolva, amíg itt be nem állítasz egyet.",
   "settings.secretAddress.route":
@@ -4186,7 +4230,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcp.registry.words": "Keresés erre, ha akarod",
   "settings.mcp.registry.read": "A jegyzék beolvasása",
   "settings.mcp.registry.reading": "A jegyzék beolvasása…",
-  "settings.mcp.registry.head": "{n, plural, one {Egy szerver} other {# szerver}}, ahogy felsorolta itt:",
+  "settings.mcp.registry.head":
+    "{n, plural, one {Egy szerver} other {# szerver}}, ahogy itt fel van sorolva:",
   "settings.mcp.registry.more": "A jegyzékben több van ennél az oldalnál. Keress a szűkítéshez.",
   "settings.mcp.registry.noWay":
     "Itt nincs semmi, amit a Tervin egy programként vagy címként fel tudna írni.",
@@ -4485,13 +4530,13 @@ export const LINES: LanguageFile["LINES"] = {
   "recipe.read": "Recept beolvasása",
   "recipe.reading": "A recept beolvasása a Proofmeshedből…",
   "recipe.lead":
-    "Az agent ezt készítette elő, hogy a Proofmesh egyszer lefuttassa a pillanatkép fájljainak egy másolatában. A jóváhagyás mindegyikét leköti:",
+    "Az agent ezt készítette elő, hogy a Proofmesh egyszer lefuttassa a pillanatkép fájljainak egy másolatában. A jóváhagyás mindezre vonatkozik:",
   "recipe.expires": "A Proofmesh eddig tartja: {at}.",
   "recipe.state": "A Proofmesh szerint ez a recept {state}, ezért itt nem hagyható jóvá.",
   "recipe.run": "Jóváhagyás és futtatás",
   "recipe.running": "Jóváhagyás és futtatás…",
   "recipe.asYou":
-    "Mindkét parancs a tiéd: a Tervin Rules mindkettőről megkérdeződik, és mindkettő a te sorod a Ledgerben.",
+    "Mindkét parancs a tiéd: mindkettőről megkérdezik a Tervin Rulest, és mindkettő a te sorod a Ledgerben.",
   "recipe.unsandboxed":
     "A Tervin konténer nélkül futtatja: a Proofmesh ekkor csak az idejét és a kimenetét korlátozza. A parancs sima folyamatként fut ezen a Macen, a fájljaiddal és hálózatoddal, akármit mond a kötés.",
   "review.deletion.used":
@@ -4507,7 +4552,7 @@ export const LINES: LanguageFile["LINES"] = {
   "impact.list.inferred": "(névegyezés alapján)",
   "impact.list.limits": "Amit a saját állítása szerint nem lát",
   "impact.mainCheckout":
-    "A Proofmesh a projekt fő checkoutját olvassa, soha nem egy agent saját worktreejét, és olvashatott senki által nem commitolt módosításokat; csak ezt a fájlt vetette össze. Semmit nem változtat azon, amit a Tervin Rules dönt.",
+    "A Proofmesh a projekt fő checkoutját olvassa, soha nem egy agent saját worktree-jét, és olvashatott senki által nem commitolt módosításokat; csak ezt a fájlt vetette össze. Semmit nem változtat azon, amit a Tervin Rules dönt.",
   "unknot.map": "az unknot {version} szerint, {commit} commitnál",
   "unknot.noCommit": "ismeretlen commit",
   "unknot.stale": "elavult: a térkép {mapped}, a HEAD {head} commitnál; az `unknot map` frissíti",
@@ -4535,9 +4580,9 @@ export const LINES: LanguageFile["LINES"] = {
   "unknot.architecture": "Architektúra az Unknot szerint",
   "unknot.hubs": "Hubok {type} fan-in szerint",
   "unknot.cycleLink": " → ",
-  "unknot.cycles": "Körök",
-  "unknot.cycleCut": "Az Unknot rövidre vágta ezt a körlistát.",
-  "unknot.none": "Nem jelentett",
+  "unknot.cycles": "Ciklusok",
+  "unknot.cycleCut": "Az Unknot rövidre vágta a ciklusok listáját.",
+  "unknot.none": "Egyet sem jelentett",
   "unknot.diagnose": "Az unknot diagnose futtatása (futást rögzít a .unknot/ könyvtárban)",
   "unknot.ran": "Utolsó diagnózis: {time}",
   "unknot.finding": "{id} · {kind} · {risk} · prioritás {priority}, {source}",
@@ -4584,7 +4629,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tokenLimit.field": "Tokenek",
   "tokenLimit.hint":
     "Ennyi tokennél a Task agentje megáll és megkérdez. Minden token számít, amelyet a runtime-ja jelent, a gyorsítótárazottak is, és az az agent, amely egyet sem jelent, soha nem áll le. Hagyd üresen, ha nincs korlát.",
-  "tokenLimit.notANumber": "Nullánál nagyobb egész szám, például 50 000.",
+  "tokenLimit.notANumber": "Nullánál nagyobb egész szám, például 50,000.",
   "tokenLimit.save": "Mentés",
   "tokenLimit.raise": "Korlát emelése",
   "tokenLimit.raise.above": "Állítsd a már felhasznált {used} fölé.",
@@ -4605,7 +4650,7 @@ export const LINES: LanguageFile["LINES"] = {
   "paneHead.zoomed": "Nagyítva · {n} rejtve",
   "paneHead.zoomed.waiting": "{n} várakozik",
   "paneHead.zoomed.why":
-    "Ez a panel kitölti a lapját. {n, plural, one {A másik panel} other {A másik # panel}} rejtve van és fut tovább; a Panel nagyítása újra megmutatja őket.",
+    "Ez a panel kitölti a lapját. {n, plural, one {A másik panel} other {A másik # panel}} rejtve van és fut tovább; a Panel nagyítása ismét megmutatja.",
   "paneHead.rename": "Kattints duplán a panel átnevezéséhez.",
   "paneHead.runsIn.python": "py {name}",
   "paneHead.runsIn.python.why":
@@ -4773,7 +4818,7 @@ export const LINES: LanguageFile["LINES"] = {
   "decisions.gate.enforced_deny": "Megtagadva",
   "decisions.gate.enforced_unanswered": "Megválaszolatlan",
   "decisions.gate.observed": "Megfigyelt",
-  "decisions.gate.ungated": "Nem kérdezte",
+  "decisions.gate.ungated": "Nem volt megkérdezve",
   "decisions.gate.unreadable": "Nem olvasható",
   "glyph.connected": "Kapcsolódva",
   "glyph.ownedHere": "Ez az ablak birtokolja",
@@ -4826,6 +4871,9 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "{lane}. Arena-sáv, te választottad. {then}",
   "mergeQueue.check": "{name}: {said}, ahogy a Tervin megfigyelte.",
+  "mergeQueue.warden": "warden: {said}",
+  "mergeQueue.warden.ran": "{ran}. A sor nem futtatja az e2e, agent és snapshot lépéseket.",
+  "mergeQueue.warden.not": "A sor nem futtatja az e2e, agent és snapshot lépéseket.",
   "mergeQueue.with": "Együtt mergelődik ezzel: {key}; mind vagy egyik sem.",
   "mergeQueue.waits": "Jóváhagyva. A készlete többi tagjára vár: {keys}.",
   "mergeQueue.stopped.set":
@@ -4950,7 +4998,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.search.mode.ftsWhy": "Szavak alapján: {reason}",
   "diagnostics.requests": "Kérések",
   "diagnostics.requests.line":
-    "Amit maga a Tervin küldött el erről a Macről a megnyitása óta. Csak a memóriában van, és eltűnik, amikor a Tervin kilép. A méretek csak a törzsé, fejlécek és titkosítás nélkül, az elküldött akkor számít, amikor egy válasz elkezdődik. Az a kérés, amelyet a szerver ugyanazon a gazdagépen átirányít, egy sor.",
+    "Amit maga a Tervin küldött el erről a Macről a megnyitása óta. Csak a memóriában van, és eltűnik, amikor a Tervin kilép. A méretek csak a törzsé, fejlécek és titkosítás nélkül, az elküldött adatot akkor számolja, amikor egy válasz elkezdődik. Az a kérés, amelyet a szerver ugyanazon a gazdagépen átirányít, egy sor.",
   "diagnostics.requests.unseen":
     "Nincs ebben a listában: amit az agentek, a shellek és a Tervin által kérdezett programok maguktól küldenek, a névfeloldások, a böngészőben megnyitott hivatkozások, és a terminálba gépelt tervin parancs. Ami ezen a Macen marad, kimarad.",
   "diagnostics.requests.filter": "Kérések mutatása ehhez",
@@ -5058,12 +5106,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.builtUnrecorded": "olyan commitnál épült, amelyet nem rögzített",
   "graph.code.written": "írva: {when}",
   "graph.code.head": "HEAD: {sha}",
-  "graph.code.headUnobserved": "a HEAD ebben az ablakban nem volt megfigyelhető",
+  "graph.code.headUnobserved": "a HEAD ebben az ablakban nem lett megfigyelve",
   "graph.code.noModuleEdges":
     "Sem a Cargo, sem a package.json nem tudja, melyik modul melyiket használja. Modulélek egy más eszköz által írt gráffájlból jönnek.",
   "graph.code.overlay.label": "Threadek ezen a térképen",
   "graph.code.overlay.node":
-    "{name}, {n, plural, one {# Thread} other {# Thread}}. Minden fájlt az agent által használt útvonal alapján helyez el.",
+    "{name}, {n, plural, one {# Thread} other {# Thread}}. Minden fájl az agent által használt útvonal alapján van elhelyezve.",
   "graph.code.overlay.thread": "{title} ({runtime}): {did}",
   "graph.code.overlay.count": "{verb}: {n, plural, one {# fájl} other {# fájl}}",
   "graph.code.overlay.file": "{verb}: {path}, {time}",
@@ -5309,7 +5357,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# Task nem rögzít projektet, és nincs megszámolva: nem} other {# Task nem rögzít projektet, és nincsenek megszámolva: nem}} sorolható projektbe.",
   "usage.routines": "Mit csináltak a rutinok",
   "usage.routines.about":
-    "Az indulás vagy kimaradás dátuma szerint. Abból, amit elindított, hogy mennyi vár rád vagy lett sikertelen, most olvassa be, és egy kérés nem marad meg újraindítás után.",
+    "Az indulás vagy kimaradás dátuma szerint. Hogy az elindítottak közül mennyi vár rád vagy lett sikertelen, azt most olvassa be, és egy kérés nem marad meg újraindítás után.",
   "usage.routines.none": "Ebben az időablakban egyetlen rutin sem indult.",
   "usage.routines.some":
     "{n, plural, one {# rutin} other {# rutin}} indult vagy hagyott ki dátumot ebben az időablakban.",
@@ -5319,6 +5367,21 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# indulásnak} other {# indulásnak}} nincs rögzített vége, és {n, plural, one {nincs} other {nincsenek}} indulásnak számolva.",
   "usage.routines.unread":
     "{n, plural, one {# elindított Threadet} other {# elindított Threadet}} nem lehetett beolvasni, ezért nem ismert, hogy {n, plural, one {vár-e vagy sikertelen lett-e} other {várnak-e vagy sikertelenek lettek-e}}.",
+  "warden.ask": "Warden megkérdezése",
+  "warden.asking": "A Warden megkérdezése…",
+  "warden.asks": "Ezt futtatja: {cli}, ezen a tárolón: {store}.",
+  "warden.asked": "Ahogy a {cli} válaszolt ebből: {store}.",
+  "warden.noStore": "Nincs Warden-tároló itt: {store}. A `node scripts/warden.mjs` készít egyet.",
+  "warden.openRun": "A Run megnyitása",
+  "warden.coverage": "Lefedettség követelményenként, a Warden szerint",
+  "warden.coverage.none": "A tárolóban nincs követelmény.",
+  "warden.unlinked": "A tároló egyetlen végrehajtása sem tartalmazza: {keys}",
+  "warden.latest": "utoljára ez válaszolt: {execution}",
+  "warden.flaky": "Ingadozó tesztek, a Warden szerint",
+  "warden.flaky.none": "A Warden a tárolóban egyetlen tesztet sem nevez ingadozónak.",
+  "warden.flaky.flaky": "Ingadozó",
+  "warden.flaky.quarantined": "Karanténban",
+  "warden.flaky.events": "{n, plural, one {# karanténesemény} other {# karanténesemény}}",
   "usage.notDrawn": "Még nincs kirajzolva",
   "usage.notDrawn.days": "Költség és tokenek naponta",
   "usage.notDrawn.days.why":
@@ -5337,8 +5400,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Használat",
   "app.diagnostics": "Diagnosztika",
   "app.settings": "Beállítások",
-  "app.thisShellEnds": "Ez a shell véget ér:",
-  "app.theseShellsEnd": "Ezek a shellek véget érnek:",
+  "app.shellsEnd": "{n, plural, one {Ez a shell véget ér:} other {Ezek a shellek véget érnek:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Mégse",
   "app.closePane": "Panel bezárása",
   "app.replaceTab": "Lap cseréje",
@@ -5390,14 +5453,15 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Ki kérdezett",
   "approvalSheet.itReaches": "Elér",
   "approvalSheet.stoppable": "Megállítható",
+  "approvalSheet.stoppable.yes": "igen",
+  "approvalSheet.stoppable.no": "nem",
   "approvalSheet.afterwards": "Utólag",
   "approvalSheet.tervinCannotUndoItYour":
     "A Tervin nem tudja visszavonni. A válaszod az auditnaplóba kerül, a Beállítások Szabályok része alatt.",
   "approvalSheet.workingDirectory": "Munkakönyvtár",
   "approvalSheet.host": "Gazdagép",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Bármit választasz, a döntésedként az auditnaplóba kerül, és a Beállítások felsorolja, amit nem tudott beírni. Az engedélyezés pontosan ezt a műveletet engedélyezi, mást nem: az igen erre:",
-  "approvalSheet.isNeverAYesTo": "soha nem igen erre:",
+  "approvalSheet.yourDecisionIsLogged":
+    "Bármit választasz, a döntésedként az auditnaplóba kerül, és a Beállítások felsorolja, amit nem tudott beírni. Az engedélyezés pontosan ezt a műveletet engedélyezi, mást nem: az igen erre: {asked} soha nem igen erre: {other}.",
   "approvalSheet.tervinDidNotWorkThis": "A Tervin ezt nem számolta ki: ez a kérés nem parancssor.",
   "approvalSheet.tervinCouldNotTellThe":
     "A Tervin nem tudta megmondani. A sor behelyettesítésekből áll, ezért hogy hová irányul, a futáskor dől el.",
@@ -5405,7 +5469,6 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "A Thread által kapott repómásolaton kívüli útvonalak.",
   "approvalSheet.pathsInsideTheCopyOf": "A Thread által kapott repómásolaton belüli útvonalak.",
   "blocksPanel.running": "Fut",
-  "blocksPanel.commands": "{n} parancs",
   "blocksPanel.noBlocksMatchThisFilter":
     "Egyetlen Block sem egyezik ezzel a szűrővel. Töröld a fenti keresőmezőt, vagy kapcsold ki a mellette lévő címkéket; bármelyik tarthatja üresen ezt a listát.",
   "blocksPanel.noBlocksYet": "Még nincs Block.",
@@ -5461,7 +5524,7 @@ export const LINES: LanguageFile["LINES"] = {
     "A program tevékenységet jelent, mennyiséget nem, ezért nem mutatható százalék",
   "codeBlock.thisFenceIsNotClosed":
     "Ez a kódblokk nincs lezárva a fájlban, ezért minden utána következő kódként látszik.",
-  "commandHistory.moreLines": "{n, plural, one {… még # sor} other {… még # sor}}",
+  "commandHistory.moreLines": "… {n, plural, one {még # sor} other {még # sor}}",
   "commandHistory.thereIsNoPaneTo": "Nincs panel, ahová parancsot lehetne küldeni.",
   "commandHistory.theFocusedPaneHasNo":
     "A fókuszban lévő panelnek nincs ebből az ablakból elérhető shellje, így semmi nem lett beírva.",
@@ -5473,7 +5536,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandHistory.noCommandYouHaveRun": "Egyetlen futtatott parancsod sem egyezik erre: „{query}”.",
   "commandHistory.commandsAppearHereAsYou":
     "A parancsok itt jelennek meg, ahogy futtatod őket, minden panelből és projektből.",
-  "commandHistory.closeBelow": "Bezárás lent",
+  "commandHistory.closeBelow": "A lenti Bezárás",
   "commandHistory.returnsToThePane": "visszatér a panelhez.",
   "commandHistory.commandHistoryResults": "Parancselőzmények találatai",
   "commandHistory.thisFailedTheLastTime": "Ez a legutóbbi futtatáskor sikertelen volt",
@@ -5490,7 +5553,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.show": "Mutatás",
   "commandPalette.approve": "jóváhagyás: {needs}",
   "commandPalette.answer": "Válasz: {needs}",
-  "commandPalette.answer2": "Válasz neki: {agent}: {needs}",
+  "commandPalette.answer2": "Válasz ({agent}): {needs}",
   "commandPalette.sleepyMode": "Sleepy Mode",
   "commandPalette.couldNotStartSleepyMode": "A Sleepy Mode nem indult el.",
   "commandPalette.openPreview": "Előnézet megnyitása",
@@ -5635,7 +5698,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ a mozgáshoz, ↵ a beszúráshoz. Az elfogadás a hiányzó karaktereket írja a prompthoz. Returnt nem küld velük; a shelled billentyűkiosztása érvényes.",
   "completionMenu.close": "Bezárás",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} parancs",
   "completionMenu.wholeLine": "egész sor",
   "completionMenu.tervinRulesCouldNotRead": "A Tervin Rules nem tudta beolvasni ezt a sort: {failed}",
   "completionMenu.aliasExpanded": "Alias kifejtve",
@@ -5685,9 +5747,9 @@ export const LINES: LanguageFile["LINES"] = {
   "connectionsPanel.stanzaWithA": "blokk egy",
   "connectionsPanel.underItAppearsHereTervin":
     "bejegyzéssel itt jelenik meg; a Tervin olvassa ezt a fájlt, és soha nem írja, ezért ott vegyél fel egyet, és",
-  "connectionsPanel.below": "alább: lent.",
+  "connectionsPanel.below": "lent.",
   "connectionsPanel.attached": "csatolva",
-  "connectionsPanel.attachAsTabs": "Csatlakozás lapokként",
+  "connectionsPanel.attachAsTabs": "Csatolás lapokként",
   "connectionsPanel.detach": "Leválasztás",
   "connectionsPanel.defaultDistribution": "alapértelmezett disztribúció",
   "connectionsPanel.secretsAreNeverShownTervin":
@@ -5699,14 +5761,18 @@ export const LINES: LanguageFile["LINES"] = {
     "lent rögzíti a lapokat és paneleket, amelyekben vagy, és legközelebb ugyanígy nyílik meg.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Itt semmi nyitott nem nyitható újra, így nincs mit elmenteni. Az agentet futtató panel nem indítható újra; a Threadje az Előzményekben van.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} elmenthető.",
   "connectionsPanel.launch": "Indítás",
   "connectionsPanel.save": "Mentés",
   "connectionsPanel.cancel": "Mégse",
   "connectionsPanel.commandFor": "Parancs ehhez: {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Az itt elmentett parancs az összeállítás megnyitásakor annak a panelnek a promptjára íródik, utána áll a kurzor. A Tervin nem küldi el.",
-  "connectionsPanel.in": "{p} itt: {t}",
+  "connectionsPanel.runsCommands": "futtatja: {commands}",
+  "connectionsPanel.typesCommands": "beírja: {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# panel} other {# panel}} {tabs, plural, one {# lapon} other {# lapon}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "{panes, plural, one {# panel} other {# panel}} {tabs, plural, one {# lapon} other {# lapon}} elmenthető.",
   "connectionsPanel.runs": "Ez fut: {preview}",
   "connectionsPanel.startsIn": "Itt indul",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5720,7 +5786,7 @@ export const LINES: LanguageFile["LINES"] = {
   "connectionsPanel.aMultiplexedConnectionToIs": "Már nyitva van egy multiplexelt kapcsolat ide: {alias}",
   "connectionsPanel.connected": "kapcsolódva",
   "connectionsPanel.msToConnect": "{connectMs} ms a csatlakozásig",
-  "connectionsPanel.refused": "elutasítva",
+  "connectionsPanel.refused": "megtagadva",
   "connectionsPanel.noAnswer": "nincs válasz",
   "connectionsPanel.unknownName": "ismeretlen név",
   "connectionsPanel.notCheckable": "nem ellenőrizhető",
@@ -5750,8 +5816,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "A Tervin nem tudta kideríteni, mely végpontok futnak, ezért még nem lehet kérdezni.",
   "describeCommand.lookAgain": "Újra megnéz",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Egyetlen modellvégpont sem válaszol, ezért nincs kit kérdezni, és semmi nem megy el. Indíts helyi szervert, például LM Studiót vagy Ollamát, vagy adj hozzá végpontot itt: Beállítások, Agentek:",
+  "describeCommand.noEndpointOpenSettings":
+    "Egyetlen modellvégpont sem válaszol, ezért nincs kit kérdezni, és semmi nem megy el. Indíts helyi szervert, például LM Studiót vagy Ollamát, vagy adj hozzá végpontot itt: Beállítások, Agentek: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Beállítások a parancspalettán",
   "describeCommand.answeredBy": "Válaszolt",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5774,7 +5840,7 @@ export const LINES: LanguageFile["LINES"] = {
   "directoryJump.directoryQuery": "Könyvtárkeresés",
   "directoryJump.noDirectoryYouHaveVisited": "A meglátogatott könyvtárak egyike sem egyezik erre: „{query}”.",
   "directoryJump.directoriesAppearHereAsYou": "A könyvtárak itt jelennek meg, ahogy beléjük lépsz cd-vel.",
-  "directoryJump.closeBelow": "Bezárás lent",
+  "directoryJump.closeBelow": "A lenti Bezárás",
   "directoryJump.returnsToThePane": "visszatér a panelhez.",
   "directoryJump.directories": "Könyvtárak",
   "directoryJump.thisDirectoryNoLongerExists": "Ez a könyvtár már nincs meg",
@@ -5825,14 +5891,14 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.efforts": "Erőfeszítések",
   "launchModal.conversationalThisRuntimeWritesNo": "Beszélgetős: ez a runtime nem ír fájlokat.",
   "launchModal.permissionMode": "· engedélymód: {permissionMode}",
-  "launchModal.everyCheckHeld": "minden ellenőrzés tartott",
+  "launchModal.everyCheckHeld": "minden ellenőrzés sikeres volt",
   "launchModal.observedAtThrough": "{level}, megfigyelve: {evidence}, ezen keresztül: {destination}",
   "launchModal.configuredNotYetObserved": "beállítva, még nem megfigyelt: {note}",
   "launchModal.configuredNotYetObserved2": "beállítva, még nem megfigyelt",
   "launchModal.image": "Image",
   "launchModal.docker": "Docker",
   "launchModal.network": "Hálózat",
-  "launchModal.agentInTheImage": "Agent az image-ben",
+  "launchModal.agentInTheImage": "Agent a képben",
   "launchModal.whichPrinted": ", amely ezt írta ki: {agentInImage}",
   "launchModal.git": "Git",
   "launchModal.gate": "Kapu",
@@ -5849,7 +5915,7 @@ export const LINES: LanguageFile["LINES"] = {
     "A prompt megváltozott, miután ez az előnézet kirajzolódott. Olvasd újra indítás előtt.",
   "launchModal.theRolesToolsChangedAfter":
     "A Role eszközei megváltoztak, miután ez az előnézet kirajzolódott. Olvasd újra indítás előtt.",
-  "launchModal.startArenaRun": "Arena futás indítása",
+  "launchModal.startArenaRun": "Arénafutás indítása",
   "launchModal.startAgentRun": "Agentfutás indítása",
   "launchModal.readPreviewAgain": "Előnézet újraolvasása",
   "launchModal.startingTheReviewedLaunchAttempt": "Az átnézett indítási kísérlet indítása…",
@@ -5868,6 +5934,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Válassz alap branchet",
   "launchModal.localBranches": "Helyi branchek",
   "launchModal.branch": "Branch",
+  "launchModal.branchLine": "Branch: {branch}",
   "launchModal.whereItRuns": "Hol fut",
   "launchModal.thisMachine2": "Ez a gép",
   "launchModal.hostsInYourSshConfig": "Az ssh-konfigurációd gazdagépei",
@@ -5879,13 +5946,13 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.mounts": "Csatolások: {mounts}",
   "launchModal.codeGraph": "Kódgráf",
   "launchModal.giveThisAgentProofmeshsCode":
-    "Adja ennek az agentnek a Proofmesh kódgráf-eszközeit (csak olvasás, helyi)",
+    "Adj ennek az agentnek Proofmesh kódgráf-eszközöket (csak olvasás, helyi)",
   "launchModal.adds": "Hozzáadja: {adds}",
   "launchModal.baseCommit": "Alap commit",
   "launchModal.worktree": "Worktree",
   "launchModal.mounts2": "Csatolások",
   "launchModal.none": "Nincs",
-  "launchModal.writesInTheWorktree": "Írás a worktreeben",
+  "launchModal.writesInTheWorktree": "Írás a worktree-ben",
   "launchModal.costBasis": "Költségalap",
   "launchModal.mergeApproval": "Merge-jóváhagyás",
   "launchModal.host": "Gazdagép",
@@ -5967,12 +6034,13 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.readingThisProjectsNotebooks": "A projekt notebookjainak beolvasása…",
   "notebook.thisProjectHasNoNotebooks": "Ennek a projektnek nincsenek notebookjai.",
   "notebook.newNotebook": "Új notebook",
-  "notebook.belowWritesOneAMarkdown": "alul ír egyet: egy markdown fájlt itt:",
+  "notebook.belowWritesOneAMarkdown": "lent létrehoz egyet: egy markdown fájlt itt:",
   "notebook.committedToTheRepositoryHolding":
     ", a repositoryba commitolva, szöveggel és egyenként futó parancscellákkal.",
   "notebook.commands": "{n, plural, one {# parancs} other {# parancs}}",
-  "notebook.runs": "{n, plural, one {# futás} other {# futás}}",
-  "notebook.recorded": "rögzítve",
+  "notebook.runsInList": "{n, plural, one {# futás} other {# futás}} rögzítve",
+  "notebook.runsDropped":
+    "{n, plural, one {# régebbi futáshivatkozás} other {# régebbi futáshivatkozás}} eldobva: egy notebook cellánként a legutóbbi néhányat tartja meg. Maguk a Blockok továbbra is az előzményekben vannak.",
   "notebook.discoveryStoppedAtItsCap":
     "A felderítés a korlátjánál megállt, ezért ez csak egy része annak, ami ott van.",
   "notebook.newNotebookName": "Új notebook neve",
@@ -5983,10 +6051,6 @@ export const LINES: LanguageFile["LINES"] = {
     "„{name}” még nem fejeződött be. A Tervin egyszerre egy sorozatot követ.",
   "notebook.theFocusedPaneHasNo":
     "A fókuszban lévő panelben nem fut shell, így nincs mibe parancsot beküldeni.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# régebbi futáshivatkozás} other {# régebbi futáshivatkozás}}",
-  "notebook.droppedANotebookKeepsThe":
-    "eldobva: egy notebook cellánként a legutóbbi néhányat tartja meg. Maguk a Blockok továbbra is az előzményekben vannak.",
   "notebook.line": "{line}. sor: {detail}",
   "notebook.thisNotebookIsEmpty": "Ez a notebook üres.",
   "notebook.edit": "Szerkesztés",
@@ -5995,7 +6059,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.thisNotebookHasNotBeen2":
     "Ez a notebook még nincs kiírva. Az export a fájlról készül, ezért előbb mentsd el.",
   "notebook.exportToAFile": "Exportálás fájlba",
-  "notebook.includeWhatEachRunPrinted": "Vegye bele, amit az egyes futások kiírtak",
+  "notebook.includeWhatEachRunPrinted": "Vedd bele, amit az egyes futások kiírtak",
   "notebook.exportWritesTheMarkdownWhere":
     "Az Export oda írja ezen a gépen a markdownt, ahová mutatsz. Semmi nem megy sehova.",
   "notebook.thisPutsWhatEachRun":
@@ -6031,7 +6095,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "A folyamat kilépett. A(z) {closeChord} bezárja ezt a panelt.",
   "paneTree.processExited": "A folyamat kilépett.",
   "paneTree.resizePanes": "Panelek átméretezése",
-  "partnerSheet.reported": "{command}: {passed} eredményt jelentett",
+  "partnerSheet.reportedPassed": "{command}: sikeresnek jelentve",
+  "partnerSheet.reportedFailed": "{command}: sikertelennek jelentve",
   "pasteHistory.thereIsNoPaneTo": "Nincs panel, amelybe be lehetne illeszteni.",
   "pasteHistory.pasteHistory": "Beillesztési előzmények",
   "pasteHistory.searchWhatYouCopiedOr": "Keresés abban, amit itt másoltál vagy beillesztettél",
@@ -6044,7 +6109,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Semmi, amit itt másoltál vagy beillesztettél, nem egyezik ezzel: „{query}”.",
   "pasteHistory.whatYouCopyOrPaste":
     "Itt jelenik meg, amit a Tervinen belül másolsz vagy beillesztesz. A más alkalmazásban másoltak nem: a Tervin nem tudja olvasni a rendszer vágólapját, és nem is figyeli.",
-  "pasteHistory.closeBelow": "Lenti bezárása",
+  "pasteHistory.closeBelow": "A lenti Bezárás",
   "pasteHistory.returnsToThePane": "visszatér a panelre.",
   "pasteHistory.pasteHistoryEntries": "Beillesztési előzmények bejegyzései",
   "pasteHistory.enterPastesItAtThe":
@@ -6087,6 +6152,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "innen: {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· ezzel a névvel a Tervinben már van egy",
   "projectInstructions.ignoredIsPresent": "figyelmen kívül hagyva, mert van {beside}",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "beolvasva",
+  "projectInstructions.ignored": "figyelmen kívül hagyva",
   "projectInstructions.readAfterWorkspaceTrust": "a workspace megbízása után olvassa",
   "projectInstructions.inForce": "érvényben",
   "projectInstructions.afterTrust": "megbízás után",
@@ -6117,7 +6185,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.keptTheLastDaysOf":
     "Az agent-előzmények utolsó {days} napja megmaradt, és {n} régebbi esemény törölve. Az ennél régebbi audit-bejegyzések a háttérben törlődnek. A Blockokhoz nem nyúlt.",
   "promptHistory.agentHistoryAndTheAudit":
-    "Az agent-előzmények és az audit napló határozatlan ideig megmarad.",
+    "Az agent-előzmények és az auditnapló határozatlan ideig megmarad.",
   "promptHistory.agentHistoryIsKeptFor":
     "Az agent-előzmények {days} napig maradnak meg, és egyik sem volt elég régi a törléshez. Az ennél régebbi audit-bejegyzések a háttérben törlődnek.",
   "promptHistory.prompts": "Promptok",
@@ -6125,6 +6193,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.noMatches": "Nincs találat",
   "promptHistory.nothingRecordedYet": "Még semmi nincs rögzítve",
   "promptHistory.results": "{n, plural, one {# találat} other {# találat}}",
+  "promptHistory.you": "te",
   "promptHistory.searchWhatYouAskedAnd": "Keresés abban, amit kérdeztél, és amit az agentek válaszoltak",
   "promptHistory.searchPrompts": "Keresés a promptokban",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6141,12 +6210,11 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.tervinCouldNotReadHow":
     "A Tervin nem tudta kiolvasni, meddig maradnak meg az agent-előzmények, ezért lent egyik időszak sincs megjelölve. Olyan beállítás alapján, amelyet nem tud kiolvasni, semmi nem törlődik. {retentionUnread}",
   "promptHistory.keepAgentHistoryFor": "Az agent-előzmények megőrzése",
-  "promptHistory.neverDeleteAgentHistoryOr":
-    "Soha ne törölje az agent-előzményeket vagy az audit-bejegyzéseket",
+  "promptHistory.neverDeleteAgentHistoryOr": "Az agent-előzmények és auditbejegyzések soha ne törlődjenek",
   "promptHistory.deleteAgentEventsAndAudit":
     "A(z) {days} napnál régebbi agent-események és audit-bejegyzések törlése",
   "promptHistory.thisCoversAgentHistorySaved":
-    "Ez az agent-előzményekre, a mentett panelkimenetre és az audit naplóra vonatkozik. A parancsok és a blockjaikban rögzített kimenet megmarad.",
+    "Ez az agent-előzményekre, a mentett panelkimenetre és az auditnaplóra vonatkozik. A parancsok és a blockjaikban rögzített kimenet megmarad.",
   "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: a pillanatkép frissességének kiolvasása.",
   "proofmeshFresh.stopKeepingItFresh": "Frissen tartás leállítása",
   "proofmeshFresh.keepItFresh": "Frissen tartás",
@@ -6159,19 +6227,19 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Keresés a mentett parancsokban",
   "savedCommands.searchSavedCommands2": "Keresés a mentett parancsokban",
   "savedCommands.nothingSavedMatches": "Egy mentett sem egyezik ezzel: „{query}”.",
-  "savedCommands.nothingSavedYet": "Még semmi nincs mentve.",
-  "savedCommands.belowWritesOneWithThe": "alább ír egyet, a változó részeket elnevezve:",
+  "savedCommands.nothingYetSaveOne":
+    "Még semmi nincs mentve. A lenti {control} gomb létrehoz egyet, a változó részeket elnevezve: {example}.",
   "savedCommands.toFill": "{n} kitöltendő",
   "savedCommands.forgetThisCommand": "Parancs elfelejtése",
   "savedCommands.forget": "Elfelejtés",
   "savedCommands.enterFillsThePromptWith":
-    "Az Enter begépelt szövegként tölti ki a promptot a paranccsal. Return nem megy vele; a shelled billentyűbeállításai érvényesek.",
+    "Az Enter begépelt szövegként tölti ki a promptot a paranccsal. Return nem megy vele; a shelled billentyűkiosztása érvényes.",
   "savedCommands.close": "Bezárás",
   "savedCommands.thisIsWhatWillBe": "Ez fog begépelődni",
   "savedCommands.notFilledInOneWith":
     "Nincs kitöltve: {unfilled}. Amelyiknek van alapértéke, az azzal küldődik; amelyiknek nincs, az a helyőrzőjeként, ahogy le van írva.",
   "savedCommands.itIsTypedIntoThe":
-    "Return nélkül gépelődik a panelbe; a shelled billentyűbeállításai érvényesek.",
+    "Return nélkül gépelődik a panelbe; a shelled billentyűkiosztása érvényes.",
   "savedCommands.back": "Vissza",
   "savedCommands.typeIntoThePane": "Begépelés a panelbe",
   "savedCommands.name": "Név",
@@ -6181,9 +6249,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Nincs kitöltendő rész; egyenesen a panelbe kerül.",
   "savedCommands.youWillBeAskedFor": "Ezeket fogja kérni: {unique}",
   "savedCommands.save": "Mentés",
-  "savedPrompts.noPromptIsKeptYet": "Még nincs eltett prompt.",
+  "savedPrompts.nothingYetKeepOne":
+    "Még nincs eltett prompt. A lenti {control} gomb létrehoz egyet, a változó részeket elnevezve: {example}.",
   "savedPrompts.keepAPrompt": "Prompt eltétele",
-  "savedPrompts.belowWritesOneWithThe": "alább ír egyet, a változó részeket elnevezve:",
   "searchOverlay.n1LongCommand": "1 hosszú parancs",
   "searchOverlay.longCommands": "{inPart} hosszú parancs",
   "searchOverlay.searchedInPart": ", {result} részben átvizsgálva",
@@ -6192,7 +6260,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.inCommands": "{commands} parancsban",
   "searchOverlay.andOnScreen": "{commands} és a képernyőn",
   "searchOverlay.regularExpression": "Reguláris kifejezés",
-  "searchOverlay.findInScrollback": "Keresés a visszagörgethető kimenetben",
+  "searchOverlay.findInScrollback": "Keresés a scrollbackben",
   "searchOverlay.findInTerminal": "Keresés a terminálban",
   "searchOverlay.noPane": "nincs panel",
   "searchOverlay.matchCase": "Kis- és nagybetű megkülönböztetése",
@@ -6209,7 +6277,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.blocksResumeAtItsShells":
     "A Blockok a shell következő promptjánál folytatódnak; a már folyamatban lévő parancs nincs rögzítve.",
   "terminalPane.aCommandStartedInThis":
-    "Ebben a panelben egy parancs indult úgy, hogy előtte nem volt prompt-vége jel. A Blockok továbbra is rögzülnek; a mező nem tudja megrajzolni őket, és a begépelt sor nem olvasható ki.",
+    "Ebben a panelben egy parancs indult úgy, hogy előtte nem volt prompt-vége jel. A Blockok továbbra is rögzülnek; a terminálfelület nem tudja megrajzolni őket, és a begépelt sor nem olvasható ki.",
   "terminalPane.aPromptWasDrawnHere":
     "Itt kirajzolódott egy prompt, és a kimenet úgy következett, hogy köztük sem prompt-vége, sem parancsjel nem volt. Ebben a panelben semmi nem rögzül Blockként.",
   "terminalPane.theShellAtThisPrompt":
@@ -6225,15 +6293,15 @@ export const LINES: LanguageFile["LINES"] = {
     "A jelölő mód nem érhető el, amíg teljes képernyős program fut: ott nem rajzolhatók ki a címkék.",
   "terminalPane.noLinkPathOrHash": "Ebben a panelben nincs a képernyőn link, útvonal vagy hash.",
   "terminalPane.thisPaneHasNoTerminal2":
-    "Ebben a panelben még nincs terminál, így nincs visszagörgethető kimenet, amelyben mozogni lehetne.",
+    "Ebben a panelben még nincs terminál, így nincs scrollback, amelyben mozogni lehetne.",
   "terminalPane.viModeScrollbackIsNot":
-    "A vi módú visszagörgetés nem érhető el, amíg teljes képernyős program fut: a váltott képernyő nem tart meg visszagörgethető kimenetet.",
+    "A vi módú scrollback nem érhető el, amíg teljes képernyős program fut: a váltott képernyő nem tart meg scrollbacket.",
   "terminalPane.theseRowsWereNotCaptured": "ezek a sorok nem lettek rögzítve",
   "terminalPane.thisShell": "ehhez a shellhez",
   "terminalPane.commandsInThisPaneWill":
     "Az ebben a panelben futó parancsok nem rögzülnek Blockként: a Tervinnek nincs shell hookja {shell} számára.",
   "terminalPane.lostTheConnectionToThe":
-    "Megszakadt a kapcsolat a panelfelügyelővel: {reason} Minden általa tartott panel jelzi ezt, és felajánlja, hogy megkeresi a munkamenetét; semmit nem jelentett kilépettnek, mert kilépést nem figyelt meg.",
+    "Megszakadt a kapcsolat a panelfelügyelővel: {reason} Minden általa tartott panel jelzi ezt, és felajánlja, hogy megkeresi a munkamenetét; semmi nem lett kilépettként jelentve, mert kilépést nem figyeltek meg.",
   "terminalPane.interactiveSession": "interaktív munkamenet",
   "terminalPane.localPty": "helyi pty",
   "terminalPane.tmuxCcOverSsh": "tmux -CC SSH-n keresztül",
@@ -6256,9 +6324,10 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "A(z) {runtimeId} fut ebben a panelben. Ez megnyitja a Tervin feljegyzését róla: „{title}”.",
   "terminalPane.noBranch": "nincs branch",
+  "terminalPane.mode": "Mód: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Olyan bevitelt olvas, amelyet nem ír vissza: a képernyő nincs mentve, a szétküldés visszatartva, a beillesztés nem marad meg",
-  "terminalPane.searchScrollback": "Keresés a visszagörgethető kimenetben",
+  "terminalPane.searchScrollback": "Keresés a scrollbackben",
   "terminalPane.noMatchFor": "Nincs találat erre: „{missed}”",
   "terminalPane.hjklMoveWBWords":
     "hjkl mozgás · w b szavak · gg G végek · / keresés · n következő · v V kijelölés · y másolás · Esc kilépés",
@@ -6316,7 +6385,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.opensWithYourDefaultApplication":
     "A fájlhoz tartozó alapértelmezett alkalmazással nyílik meg.",
   "terminalPane.open": "Megnyitás",
-  "themeEditor.defaultTextInTheWell": "A mező alapértelmezett szövege",
+  "themeEditor.defaultTextInTheWell": "A terminálfelület alapértelmezett szövege",
   "themeEditor.cursor": "Kurzor",
   "themeEditor.copy": "{name} másolata",
   "themeEditor.thisIsNotAPalette": "Ez még nem paletta.",
@@ -6349,12 +6418,12 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.previewTerminal": "Előnézet · {name} terminál",
   "themeEditor.oneColourIsNotA": "Egy szín még nem hex érték, ezért ez az utolsó teljes paletta.",
   "themeEditor.contrastCannotBeMeasuredUntil": "A kontraszt nem mérhető, amíg minden szín nem hex érték.",
-  "themeEditor.whatTheWellIsRead": "amin keresztül a mező olvasható, ahol a WCAG AA {aa}:1",
+  "themeEditor.whatTheWellIsRead": "amin keresztül a terminálfelület olvasható, ahol a WCAG AA {aa}:1",
   "themeEditor.aProgramsOwnOutputUnreadable": "egy program saját kimenete, {aaLarge}:1 alatt olvashatatlan",
   "themeEditor.contrast": "Kontraszt",
   "themeEditor.aWarningNotABlock": "Figyelmeztetés, nem tiltás: a paletta így is, úgy is mentődik.",
   "themeEditor.ansiBlackIsExactlyThe":
-    "az ansi fekete pontosan a mező színe, így ha egy program blokkot tölt vele, semmi nem látszik",
+    "az ansi fekete pontosan a terminálfelület színe, így ha egy program blokkot tölt vele, semmi nem látszik",
   "themeEditor.measuredOnTheTerminalThe":
     "{name} · {ratio} · {ratio2} · a(z) {name2} terminálon mérve, amely érvényben van",
   "themeEditor.paletteSlotsOnTheTerminal":
@@ -6362,12 +6431,12 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "ansi fekete · {ratio} · kitöltés, nem szövegszín, ezért megmérve, de fent nem számolva",
   "themeEditor.swatch": "{key} színminta",
-  "threadPanel.noThreadOpenDescribeA":
-    "Nincs nyitott Thread. Írj le egy feladatot az alábbi üzenetmezőben, és küldd el ezzel:",
+  "threadPanel.noThreadOpenSendOne":
+    "Nincs nyitott Thread. Írj le egy feladatot az alábbi üzenetmezőben, és küldd el ezzel: {control}.",
   "threadPanel.theSendButton": "a Küldés gombbal",
   "threadPanel.nothingHasHappenedOnThis": "Ezen a Threaden még semmi nem történt.",
   "threadPanel.typesThisAtTheFocused":
-    "Ezt gépeli be a fókuszban lévő panel promptjába. Return nem megy vele; a shelled billentyűbeállításai érvényesek.",
+    "Ezt gépeli be a fókuszban lévő panel promptjába. Return nem megy vele; a shelled billentyűkiosztása érvényes.",
   "threadPanel.plan": "Terv",
   "threadPanel.resume": "Folytatás",
   "threadPanel.tools": "Eszközök",
@@ -6450,7 +6519,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.thisProjectHasNoCommitted": "Ennek a projektnek nincsenek commitolt triggerei. Ezek egy",
   "triggers.inTheRepositoryWhichTervin":
     "fájlban vannak a repositoryban, amelyet a Tervin olvas, de soha nem ír.",
-  "triggers.openTheProjectDirectory": "A projekt mappájának megnyitása",
+  "triggers.openTheProjectDirectory": "A projektkönyvtár megnyitása",
   "triggers.showsWhereItGoes": "megmutatja, hová kerül.",
   "triggers.offInTheFile": "a fájlban kikapcsolva",
   "triggers.runs": "Futtatja: {command}",
@@ -6470,7 +6539,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Elmúlt nap",
   "universalSearch.pastWeek": "Elmúlt hét",
   "universalSearch.pastMonth": "Elmúlt hónap",
-  "universalSearch.and": "{controls} és {last}",
   "universalSearch.theFiltersCouldNotBe":
     "A(z) {named} {n, plural, one {szűrő} other {szűrők}} nem épült fel: {reasons} {n, plural, one {Azért hiányzik} other {Azért hiányoznak}} innen, mert egy olvasás sikertelen volt, nem azért, mert nincs miből választani.",
   "universalSearch.blocks": "Blockok",
@@ -6499,7 +6567,7 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.blocksPromptsFileNamesAnd":
     "{failure} A Blockokban, promptokban, fájlnevekben és commitokban nem keresett.",
   "universalSearch.enterTypesACommandAt":
-    "Az Enter a fókuszban lévő panel promptjába gépeli a parancsot. Return nem megy vele; a shelled billentyűbeállításai érvényesek. Egy prompt a Threadjét nyitja meg; a visszagörgethető kimenet egy sora a panelt, amelyben van, egy fájl sora pedig ott nyitja meg a fájlt.",
+    "Az Enter a fókuszban lévő panel promptjába gépeli a parancsot. Return nem megy vele; a shelled billentyűkiosztása érvényes. Egy prompt a Threadjét nyitja meg; a scrollback egy sora a panelt, amelyben van, egy fájl sora pedig ott nyitja meg a fájlt.",
   "universalSearch.searching": "Keresés…",
   "universalSearch.onlyWhatSThreadsRan":
     "Csak az, amit {agent} Threadjei futtattak. A sima panelben begépelt parancsnak nincs Threadje, ezért akkor sincs itt, ha egyezik.",
@@ -6507,12 +6575,11 @@ export const LINES: LanguageFile["LINES"] = {
     "Ezek mögött nincs tábla, tehát ez nem ugyanaz a válasz, mint a „nincs találat”.",
   "universalSearch.undrawn":
     "Ez a forrás {n, plural, one {# találatot} other {# találatot}} jelentett, és ez a build nem tudta {n, plural, one {kirajzolni} other {kirajzolni őket}}.",
-  "universalSearch.notSearched": "nem keresett",
+  "universalSearch.notSearched": "nincs átkeresve",
   "universalSearch.matches": "{n, plural, one {# találat} other {# találat}}",
   "universalSearch.soFar": "eddig {counted}",
   "universalSearch.theMostAskedFor": "{counted} · a legtöbb, amit kérni lehet",
   "universalSearch.aPaneThatHasClosed": "egy bezárt panel",
-  "universalSearch.and2": "{set} és {last}",
   "universalSearch.open": "megnyitás",
   "webPage.webPage": "weboldal: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6523,7 +6590,7 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.n3OrACardOn": "(⌘3) vagy egy kártya itt:",
   "welcome.board": "Board",
   "welcome.n2AnAgentStartedThere":
-    "(⌘2). Az ott indított agent a Tervin Rules alatt fut, saját git worktree-ben, hacsak nem a projekt mappáját választod.",
+    "(⌘2). Az ott indított agent a Tervin Rules alatt fut, saját git worktree-ben, hacsak nem a projektkönyvtárat választod.",
   "welcome.anAgentYouTypeInto": "Az az agent, amelyet magad gépelsz be egy panelbe, például",
   "welcome.isRecordedAsAThread":
     ", Threadként rögzül, de nincs kapu mögött: a Tervin látja, mit csinál, de nem tudja megállítani.",
@@ -6558,7 +6625,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ennek a projektnek a .tervin/ mappája megváltozott, mióta engedélyezték, ezért semmi nem indítható belőle, amíg újra el nem olvasták.",
   "workflows.thisProjectsTervinIsNot":
     "Ennek a projektnek a .tervin/ mappája nincs engedélyezve, ezért semmi nem indítható belőle, amíg el nem olvasták a parancssorokat.",
-  "workflows.openProjectDirectory": "Projekt mappájának megnyitása",
+  "workflows.openProjectDirectory": "Projektkönyvtár megnyitása",
   "workflows.discoveryStoppedAtItsCap":
     "A feltárás elérte a korlátot, ezért ez csak egy része annak, ami ott van, nem az egész.",
   "workflows.aWorkflowRunsInThe":
@@ -6688,7 +6755,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.anAgentIsOnThis":
     "Egy agent dolgozik ezen a Taskon egy olyan Threadben, amely nincs ennél az ablaknál.",
   "board.taskActions": "Task-műveletek",
-  "board.role": "Szerep: {name}",
+  "board.role": "Role: {name}",
   "board.spec": "Spec",
   "board.reconnect": "Újracsatlakozás",
   "board.fetchBranch": "Branch lekérése",
@@ -6724,8 +6791,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Vár",
   "graph.noPackagesOnThisMap": "Nincs csomag ezen a térképen",
   "graph.noAgentsRunning": "Nem fut agent",
-  "graph.threads": "Threadek",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} rögzített átadás",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# csomag} other {# csomag}}, {dependencies, plural, one {# függőség} other {# függőség}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} other {# Thread}}, {handoffs, plural, one {# rögzített átadás} other {# rögzített átadás}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# Role} other {# Role}}, {handoffs, plural, one {# rögzített átadás} other {# rögzített átadás}}",
   "history.history": "Előzmények",
   "history.aboutTheseResults": "Ezekről a találatokról",
   "history.slowestHere": "Itt a leglassabbak",
@@ -6739,14 +6810,14 @@ export const LINES: LanguageFile["LINES"] = {
   "picker.filterModels": "Modellek szűrése",
   "previewGrantSheet.letAnAgentDriveThis": "Engedd, hogy egy agent vezérelje ezt az előnézetet",
   "previewGrantSheet.startOpensANewWindow":
-    "A Start új ablakot nyit ezen az oldalon a választott Thread számára. Semmit nem tart meg, és sehová nincs bejelentkezve. Az agent kattinthat, gépelhet, és más oldalakra mehet itt:",
+    "Az Indítás új ablakot nyit ezen az oldalon a választott Thread számára. Semmit nem tart meg, és sehová nincs bejelentkezve. Az agent kattinthat, gépelhet, és más oldalakra mehet itt:",
   "previewGrantSheet.thePageCanSendWhat":
     ". Az oldal elküldheti arra a címre, amit az agent gépel. Az itteni vagy az ablak saját sávjában lévő Leállítás befejezi a munkamenetet, és bezárja.",
   "previewGrantSheet.chooseARunningThread": "Válassz egy futó Threadet",
   "previewGrantSheet.noThreadIsRunning": "Nem fut Thread.",
   "previewGrantSheet.refuse": "Megtagadás",
   "previewGrantSheet.starting": "Indítás…",
-  "previewGrantSheet.start": "Start",
+  "previewGrantSheet.start": "Indítás",
   "review.changeSet": "Változáskészlet",
   "review.per": "{reviewer} szerint, {where}{severity}: {text} {cut}{state}.",
   "review.changeSets": "Változáskészletek",
@@ -6769,7 +6840,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.writeTheCommentFirst": "Előbb írd meg a megjegyzést",
   "review.addComment": "Megjegyzés hozzáadása",
   "review.remove": "Eltávolítás",
-  "review.includeItWhenSending": "Küldje el ezt is",
+  "review.includeItWhenSending": "Vedd be a küldésbe",
   "reviewCommit.whatGitPrinted": "Amit a git kiírt",
   "reviewCommit.copyOfTheRepo": "A repo példánya",
   "reviewCommit.copiesOfTheRepo": "A repo példányai",
@@ -6855,7 +6926,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refreshRuns": "Futások frissítése",
   "runs.verifyChain": "Lánc ellenőrzése",
   "runs.tamperEvidentNotSignedAnything":
-    "Manipuláció ellen látható, de nincs aláírva. Bármi, ami írni tudja ezt az adatbázist, a sorait is újrapecsételheti.",
+    "A manipuláció kimutatható, aláírás viszont nincs. Bármi, ami írni tudja ezt az adatbázist, a sorait is újrapecsételheti.",
   "runs.walkingTheChain": "A lánc bejárása…",
   "runs.readingRuns": "Futások beolvasása...",
   "runs.selectARunToRead": "Válassz egy futást a nyomvonalának elolvasásához.",
@@ -6868,7 +6939,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.duration": "Időtartam",
   "runs.task": "Task: {task}",
   "runs.thisBuildCannotReadThis": "Ez a build nem tudja olvasni ezt a kaput.",
-  "runs.tervinCouldStopThisAction": "A Tervin megállíthatta volna ezt a műveletet.",
+  "runs.tervinCouldStopThisAction": "A Tervinnek módja volt megállítani ezt a műveletet.",
   "runs.thisWasNotAnEnforceable": "Ez nem volt kikényszeríthető kapu.",
   "runs.olderRuns": "Régebbi futások",
   "runs.readingTheSelectedTrace": "A kiválasztott nyomvonal beolvasása...",
@@ -6876,7 +6947,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.copyAsInTotoStatement": "Másolás in-toto nyilatkozatként",
   "runs.copyingTheSelectedTrace": "A kiválasztott nyomvonal másolása…",
   "runs.theStoredInlineOutputCould": "A tárolt beágyazott kimenetet nem sikerült dekódolni.",
-  "runs.checkpoints": "Ellenőrzőpontok",
+  "runs.checkpoints": "Checkpointok",
   "runs.openInReview": "Megnyitás a Review-ban",
   "runs.after": "{command} után",
   "runs.replay": "Visszajátszás",
@@ -6897,12 +6968,12 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.run2": "Futás: {id}",
   "runs.tervinObservedThisActionAnd": "A Tervin megfigyelte ezt a műveletet, és nem tudta megállítani.",
   "runs.thisBuildCannotReadThe": "Ez a build nem tudja olvasni az ebben a sorban rögzített kaput.",
-  "runs.noGateWasAsked": "Nem volt kapu.",
+  "runs.noGateWasAsked": "Egyetlen kaput sem kérdeztek meg.",
   "runs.ended": "Befejeződött",
   "runs.exitCode": "Kilépési kód",
   "runs.noExitCodeWasRecorded": "Nem rögzült kilépési kód.",
-  "runs.role": "Szerep",
-  "runs.noRoleWasRecordedOn": "Ennél a futásnál nem rögzült szerep.",
+  "runs.role": "Role",
+  "runs.noRoleWasRecordedOn": "Ennél a futásnál nem rögzült Role.",
   "runs.task2": "Task",
   "runs.noTaskWasRecordedOn": "Ennél a futásnál nem rögzült Task. A Boardról indítás rögzít egyet.",
   "runs.noSpecWasRecordedOn":
@@ -6954,6 +7025,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Kilépés a csoportból",
   "tabMenu.closeTab": "Lap bezárása",
   "timeline.approvalRequested": "jóváhagyás kérve",
+  "timeline.completed": "befejezve",
   "timeline.at": "{kind} itt: {at}",
   "timeline.playhead": "Lejátszófej",
   "timeline.pause": "Szünet",
@@ -6984,6 +7056,10 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "A fájl a(z) {slot} helyet 0 és 1 közötti vörös, zöld és kék összetevő nélkül adja meg.",
   "themefile.thatIterm2ColourSchemeHas": "Ebből az iTerm2-színsémából hiányzik: {missing}.",
+  "themefile.importedFromIterm2":
+    "Importálva egy iTerm2-színsémából, amely ehhez készült: {background}.{read}",
+  "themefile.coloursAreGivenIn": "A színei ebben vannak megadva: {spaces}, és sRGB-ként olvassa őket.",
+  "themefile.carriedTransparency": "Átlátszóságot tartalmazott, ami egy palettában nincs: {names}.",
   "themes.dark": "Sötét",
   "themes.light": "Világos",
   "themes.aStoredTheme": "egy tárolt téma",
@@ -7020,7 +7096,7 @@ export const LINES: LanguageFile["LINES"] = {
   "api.refusedByAGate": "Egy kapu megtagadta",
   "api.heldAndNobodyAnswered": "Visszatartva, és senki nem válaszolt",
   "api.observedNotGated": "Megfigyelt, nem volt kapu mögött",
-  "api.nothingAsked": "Semmit nem kérdezett",
+  "api.nothingAsked": "Semmit nem kérdeztek",
   "api.aGateThisBuildCannot": "Kapu, amelyet ez a build nem tud olvasni",
   "api.succeeded": "Sikeres",
   "api.failed": "Sikertelen",
@@ -7095,14 +7171,14 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.itIsNotAnOpacity": "Ez nem átlátszósági érték.",
   "ghostty.dimmedByTheMostTervin": "{dim}%-kal halványítva, ez a legtöbb, amit a Tervin enged.",
   "ghostty.itIsNotASize": "Ez nem méret.",
-  "ghostty.itIsNotANumber": "Ez nem sorszám.",
+  "ghostty.itIsNotANumber": "Ez nem érvényes sormennyiség.",
   "ghostty.itIsNotAContrast": "Ez nem kontrasztarány.",
   "ghostty.itIsNotANumber2": "Ez nem pontban megadott szám, sem kettő.",
   "ghostty.theLeftAndTheRight": "a bal és a jobb",
   "ghostty.theTopAndTheBottom": "a felső és az alsó",
   "ghostty.usedAsForBothTervin": "{space} mindkettőhöz: a Tervinnek egy száma van ehhez: {sides}.",
   "ghostty.tervinDrawsABlockA": "A Tervin blokkot, vonalat vagy aláhúzást rajzol.",
-  "ghostty.itIsNotTrueOr": "Ez sem nem igaz, sem nem hamis.",
+  "ghostty.itIsNotTrueOr": "Ez nem igaz/hamis érték.",
   "ghostty.line": "{config}, {line}. sor",
   "ghostty.thisLine": "Ez a sor",
   "ghostty.notUsed": "Nincs használva: {problem}.",
@@ -7172,7 +7248,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.moveDividerUp": "Elválasztó felfelé",
   "keymap.moveDividerDown": "Elválasztó lefelé",
   "keymap.undoLayoutChange": "Elrendezésváltozás visszavonása",
-  "keymap.redoLayoutChange": "Elrendezésváltozás megismétlése",
+  "keymap.redoLayoutChange": "Elrendezésváltozás újra",
   "keymap.evenOutPanes": "Panelek egyenlővé tétele",
   "keymap.focusWaitingPane": "Fókusz a várakozó panelre",
   "keymap.swapPaneWithNext": "Panel cseréje a következővel",
@@ -7188,9 +7264,9 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.dockPaneRight": "Panel dokkolása jobbra",
   "keymap.dockPaneBottom": "Panel dokkolása alulra",
   "keymap.focusFloatingOrDocked": "Fókusz a lebegő vagy dokkolt panelre",
-  "keymap.newSpace": "Új térköz",
-  "keymap.nextSpace": "Következő térköz",
-  "keymap.previousSpace": "Előző térköz",
+  "keymap.newSpace": "Új tér",
+  "keymap.nextSpace": "Következő tér",
+  "keymap.previousSpace": "Előző tér",
   "keymap.newTabInThisSplit": "Új lap ebben a felosztásban",
   "keymap.joinAnotherSplitsTabs": "Másik felosztás lapjainak csatlakoztatása",
   "keymap.leaveThisSplitsTabs": "Kilépés ennek a felosztásnak a lapjaiból",
@@ -7212,15 +7288,15 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.findInTerminal": "Keresés a terminálban",
   "keymap.searchEverywhere": "Keresés mindenhol",
   "keymap.savedCommands": "Mentett parancsok",
-  "keymap.jumpToADirectory": "Ugrás egy mappára",
+  "keymap.jumpToADirectory": "Ugrás könyvtárba",
   "keymap.commandHistory": "Parancselőzmények",
   "keymap.describeACommand": "Parancs leírása",
   "keymap.dictateOrStop": "Diktálás, vagy leállítás",
   "keymap.pasteHistory": "Beillesztési előzmények",
   "keymap.findNext": "Következő találat",
   "keymap.findPrevious": "Előző találat",
-  "keymap.keyboardReference": "Billentyűparancs-referencia",
-  "keymap.closeOverlay": "Átfedő ablak bezárása",
+  "keymap.keyboardReference": "Billentyűreferencia",
+  "keymap.closeOverlay": "Rátét bezárása",
   "keymap.pinTheAgentsPanel": "Agentek panel rögzítése",
   "keymap.toggleFileExplorer": "Fájlböngésző ki- és bekapcsolása",
   "keymap.hideOrShowTabStrip": "Lapsáv elrejtése vagy megjelenítése",
@@ -7253,7 +7329,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.resetFontSize": "Betűméret visszaállítása",
   "keymap.completeThisCommand": "A parancs kiegészítése",
   "keymap.broadcastInputToThisTab": "Bevitel szétküldése erre a lapra",
-  "keymap.viModeScrollback": "Vi módú visszagörgetés",
+  "keymap.viModeScrollback": "Vi módú scrollback",
   "keymap.hintLinksPathsAndHashes": "Linkek, útvonalak és hashek jelölése",
   "keymap.takeSuggestedWord": "Javasolt szó átvétele",
   "keymap.ignoreThisSuggestion": "E javaslat figyelmen kívül hagyása",
@@ -7262,7 +7338,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.previousBookmark": "Előző könyvjelző",
   "keymap.nextBookmark": "Következő könyvjelző",
   "keymap.aSpaceAtEitherEnd":
-    "A valamelyik végén lévő szóköz a billentyű címkéjében láthatatlan lenne. Ahol a szélén szóköz kell, írj \\x20-at, hogy a sor megmutassa, mit küld.",
+    "A valamelyik végén lévő szóköz a kötés feliratában láthatatlan lenne. Ahol a szélén szóköz kell, írj \\x20-at, hogy a sor megmutassa, mit küld.",
   "keymap.xNeedsTwoHexDigits": "A \\x-hez két hex számjegy kell, például \\x1b.",
   "keymap.xIsPastTheOne":
     "A \\x{hex} kívül esik azon az egybájtos tartományon (00–7F), amelyet ez az escape lefed. E feletti kódponthoz írj \\uXXXX-et, vagy magát a karaktert.",
@@ -7287,7 +7363,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.killsTheLine": "törli a sort",
   "keymap.deletesTheWordBeforeThe": "törli a kurzor előtti szót",
   "keymap.suspendsTheRunningCommand": "felfüggeszti a futó parancsot",
-  "keymap.anOverlayIsAField": "egy átfedő ablak olyan mező, amely alatt lista van",
+  "keymap.anOverlayIsAField": "egy rátét olyan mező, amely alatt lista van",
   "keymap.theComposerIsABox": "az üzenetmező egy doboz, amelybe promptot gépelsz",
   "keymap.aChordWithNoModifier":
     "A módosítóbillentyű nélküli kombináció sima gépelés, és {field}: a billentyű ezt a műveletet hajtaná végre, ahelyett hogy a mezőbe jutna. {advice}",
@@ -7299,7 +7375,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "A „{keys}” nem érvényes billentyűkombináció vagy kombinációsorozat.",
   "layouts.theTerminalProfileIsNo":
     "A(z) {profileId} terminálprofil már nincs a terminals.toml fájlban, ezért a(z) „{name}” elrendezésben a(z) {titles} a témája és betűtípusa nélkül nyílik meg. Amit futtatnak, azt ez nem érinti: a parancs, a mappa és a környezet a konfigurációval együtt mentődött.",
-  "layouts.and": "{quoted} és {quoted2}",
   "layouts.aControlCharacterWhichA": "egy vezérlőkaraktert, amelyet a sorszerkesztő billentyűként olvas",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "egy kétirányú formázó karaktert, amely megváltoztatja, milyen sorrendben rajzolódik ki a parancs",
@@ -7320,7 +7395,7 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.thisLayoutDefinesMoreThan":
     "Ez az elrendezés {mAXCOMMITTEDPANES} panelnél többet ({n}) határoz meg, ezért semmi nem nyílik meg belőle: az áttekintés minden panelt felsorol, és ilyen hosszú listát senki nem olvas el.",
   "layouts.paneOfThisLayoutHas":
-    "Ennek az elrendezésnek a(z) {index}. paneljának nincs azonosítója, ezért semmi nem nyílik meg belőle.",
+    "Ennek az elrendezésnek a(z) {index}. paneljének nincs azonosítója, ezért semmi nem nyílik meg belőle.",
   "layouts.thisLayoutDefinesThePane": "Ez az elrendezés a következő panelt",
   "layouts.moreThanOnceSoNothing":
     "többször is meghatározza, ezért semmi nem nyílik meg belőle: az áttekintés nem tudná megmondani, melyik meghatározás lenne.",
@@ -7345,7 +7420,7 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.putsPanesBehindOneAnother":
     "egy felosztásban egymás mögé teszi a paneleket, ezért nem minden itt felsorolt panel látszik, amikor megnyílik.",
   "layouts.hasASplitWhoseWritten":
-    "olyan felosztást tartalmaz, amelynek leírt arányai nem egy-egy pozitív számok minden részhez, ezért az egyenlő arányokban rendeződik el.",
+    "olyan felosztást tartalmaz, amelynek leírt arányai nem egy-egy pozitív szám minden részhez, ezért az egyenlő arányokban rendeződik el.",
   "layouts.hasATitleHoldingA":
     "a címe itt escape-ként kirajzolt kódpontot tartalmaz, ezért Shell címmel nyílik meg.",
   "layouts.thePane": "A következő panel",
@@ -7379,13 +7454,13 @@ export const LINES: LanguageFile["LINES"] = {
   "markdown.thisLinksDestinationContainsControl": "Ennek a linknek a célja vezérlőkaraktereket tartalmaz.",
   "markdown.thisLinkStartsWithAnd": "Ez a link //-rel kezdődik, és útvonal helyett gazdagépet nevez meg.",
   "markdown.isNotASchemeTervin": "A(z) {name}: nem olyan séma, amelyet a Tervin megnyit.",
-  "overlap.youInYourProjectDirectory": "te, a projektmappádban",
+  "overlap.youInYourProjectDirectory": "te, a projektkönyvtáradban",
   "overlap.anAgent": "egy agent",
   "overlap.on": "{by} itt: {taskKey}",
-  "overlap.yourProjectDirectory": "A projektmappád",
+  "overlap.yourProjectDirectory": "A projektkönyvtárad",
   "overlap.anAgentsCopy": "Egy agent példánya",
   "overlap.on2": "{who} itt: {runtimeName}",
-  "overlap.yourProjectDirectory2": "a projektmappád",
+  "overlap.yourProjectDirectory2": "a projektkönyvtárad",
   "overlap.theCopyOfTheRepo": "a repo azon példánya, amelyben a(z) {checkout} dolgozik",
   "overlap.filesAlsoChangedBy": "{n, plural, one {# fájlt} other {# fájlt}} {who} is módosított",
   "panes.sideBySide": "egymás mellett",
@@ -7399,7 +7474,7 @@ export const LINES: LanguageFile["LINES"] = {
     "A kettő nem egyezik, ezért a Tervin nem mondja meg, mely fájlokba kerülnek a módosításai.",
   "placement.notWhereItStarted": "nem ott, ahol indult",
   "placement.editingTheProjectDirectoryDirectly":
-    "Közvetlenül a projektmappát szerkeszti. Egy másik, ugyanezeket a fájlokat szerkesztő Thread ütközni fog.",
+    "Közvetlenül a projektkönyvtárat szerkeszti. Egy másik, ugyanezeket a fájlokat szerkesztő Thread ütközni fog.",
   "placement.sharedTree": "közös fa",
   "placement.tervinCutThisThreadA":
     "A Tervin ennek a Threadnek worktree-t vágott ezen a branchen: {branch}, a runtime viszont azt jelenti, hogy itt dolgozik: {reportedCwd}.",
@@ -7423,9 +7498,10 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.stoppedWaiting": "Nem várt tovább{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Megtagadva{where}: több parancssor",
   "runrecord.paneStoppedReporting": "A panel már nem jelent{where} · {took}",
-  "scrollback.scrollbackViMode": "Visszagörgetés vi módban",
+  "scrollback.scrollbackViMode": "Scrollback vi módban",
   "scrollback.lineOf": "{line}. sor, összesen {total}",
   "scrollback.selectingLines": "sorok kijelölése",
+  "scrollback.selecting": "kijelölés",
   "scrollback.pending": "függőben: {pending}",
   "session.tabsSplitsEachPanesDirectory":
     "A lapok, felosztások, minden panel mappája és legutóbbi kimenete indításkor visszatér.",
@@ -7438,6 +7514,21 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Megtagadva",
   "severity.error": "Hiba",
   "severity.warning": "Figyelmeztetés",
+  "count.errors": "{n, plural, one {# hiba} other {# hiba}}",
+  "count.warnings": "{n, plural, one {# figyelmeztetés} other {# figyelmeztetés}}",
+  "count.info": "{n, plural, one {# információ} other {# információ}}",
+  "count.hints": "{n, plural, one {# tipp} other {# tipp}}",
+  "count.panes": "{n, plural, one {# panel} other {# panel}}",
+  "count.commandLines": "{n, plural, one {# parancssor} other {# parancssor}}",
+  "count.cells": "{n, plural, one {# cella} other {# cella}}",
+  "count.servers": "{n, plural, one {# szerver} other {# szerver}}",
+  "count.messages": "{n, plural, one {# üzenet} other {# üzenet}}",
+  "count.characters": "{n, plural, one {# karakter} other {# karakter}}",
+  "blockStatus.running": "fut",
+  "blockStatus.succeeded": "sikeres",
+  "blockStatus.failed": "sikertelen",
+  "blockStatus.interrupted": "megszakítva",
+  "blockStatus.unknown": "ismeretlen",
   "steprunner.tervinDidNotSayWhich":
     "A Tervin nem mondta meg, melyik mappára döntött ennél a lépésnél. Indítsd újra.",
   "steprunner.theStepsAfterItWere":
@@ -7464,8 +7555,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "nincs elküldve",
   "steprunner.theSequence": "a sorozat",
   "steprunner.stepOf": "{what}. lépés, összesen {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "engedélyre vár:",
-  "steprunner.finishedAt": "befejeződött itt:",
+  "steprunner.underWay.checking": "{name}: ellenőrzés, {where}.",
+  "steprunner.underWay.waiting": "{name}: engedélyre vár, {where}.",
+  "steprunner.underWay.running": "{name}: fut, {where}.",
+  "steprunner.underWay.finished": "{name}: befejeződött, {where}.",
+  "steprunner.finished": "befejezve",
   "steprunner.itFailed": "sikertelen volt.",
   "steprunner.itExited": "ezzel lépett ki: {exitCode}.",
   "steprunner.itWasInterrupted": "megszakadt.",
@@ -7501,15 +7595,18 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, ellenőrző nyitva",
   "store.debugBench": "Hibakereső pad",
   "store.diagnosticsInspectorOpen": "Diagnosztika, ellenőrző nyitva",
-  "store.panesInTabs": "panel {tabs} lapon",
-  "store.broadcast": "Szétküldés · {total} {panes}",
+  "store.broadcastToPanes": "Szétküldés · {total, plural, one {# panel} other {# panel}}",
+  "store.broadcastToTabs":
+    "Szétküldés · {total, plural, one {# panel} other {# panel}} {tabs, plural, one {# lapon} other {# lapon}}",
+  "store.broadcastToSome": "Szétküldés · {reachable}/{total, plural, one {# panel} other {# panel}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Szétküldés · {reachable}/{total, plural, one {# panel} other {# panel}} {tabs, plural, one {# lapon} other {# lapon}}; {why}",
   "store.oneShellHasExited": "egy shell kilépett",
   "store.shellsHaveExited": "{exited} shell kilépett",
   "store.oneHasNoSessionYet": "egynek még nincs munkamenete",
   "store.haveNoSessionYet": "{starting} panelnek még nincs munkamenete",
   "store.oneHasLostItsSupervisor": "egy elvesztette a felügyelőjét",
   "store.haveLostTheirSupervisor": "{lost} elvesztette a felügyelőjét",
-  "store.broadcastOf": "Szétküldés · {reachable}/{total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
     "A szétküldés be van kapcsolva: amit egy általa lefedett panelben gépelsz, az egyszerre minden lefedett panelbe megy. Semmi nem áll kapuként előtte, és az egyszer megerősített beillesztés mindegyikbe elküldődik. Az új panelek nem csatlakoznak; kapcsold ki és be, hogy bekerüljenek.",
   "store.broadcastIsHoldingAPane":
@@ -7581,7 +7678,7 @@ export const LINES: LanguageFile["LINES"] = {
   "store.files": "{n, plural, one {# fájl} other {# fájl}}",
   "store.commands": "{n, plural, one {# parancs} other {# parancs}}",
   "store.openProjectDirectoryInThe":
-    "Nyisd meg a „Projekt mappája” parancsot a parancspalettában az elolvasásához.",
+    "Nyisd meg a „Projektkönyvtár” parancsot a parancspalettán az elolvasásához.",
   "store.itsTriggersAreAlreadyMatching":
     "{n, plural, one {A # triggere már figyeli} other {A # triggere már figyeli}} ennek a projektnek a kimenetét, ami semmit nem futtat; az engedélyezés ott az általuk futtatott parancsokra és indított Threadekre vonatkozik.",
   "store.itsPolicyYamlHas1":
@@ -7630,12 +7727,12 @@ export const LINES: LanguageFile["LINES"] = {
   "toastverbs.view": "Megnézés",
   "toastverbs.review": "Átnézés",
   "toastverbs.terminal": "Terminál",
-  "toastverbs.auditLog": "Audit napló",
-  "toastverbs.refusedRecordedInTheAudit": "Megtagadva. Az auditban rögzítve.",
+  "toastverbs.auditLog": "Auditnapló",
+  "toastverbs.refusedRecordedInTheAudit": "Megtagadva. Az auditnaplóban rögzítve.",
   "toastverbs.verdictRequestedOn": "Ítélet kérve erről: {title}",
   "triggers.notEnabled": "nincs engedélyezve",
   "triggers.projectDirectoryShowsWhatIs":
-    "A Projekt mappája megmutatja, mi van benne, és mire vonatkozik az engedélyezés.",
+    "A Projektkönyvtár megmutatja, mi van benne, és mire vonatkozik az engedélyezés.",
   "triggers.enabledForFilesThatHave": "azóta módosult fájlokra engedélyezve",
   "triggers.enabledButForOtherFiles":
     "engedélyezve, de nem azokra a fájlokra, amelyekből ez a trigger be lett olvasva",
@@ -7713,8 +7810,10 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Thread}}, amelyet indít",
   "triggers.withheldThisProjectsTervinIs":
     "Visszatartva: {held}. Ennek a projektnek a .tervin/ mappája jóvá van hagyva, ez a trigger viszont más fájlokból lett beolvasva, mint a jóváhagyottak, amelyeket a Tervin néhány másodpercen belül magától betölt. A minta most figyel, ami semmit nem futtat.",
-  "triggers.offUntilThisProjectsTervin":
-    "Kikapcsolva, amíg ennek a projektnek a .tervin/ mappáját jóvá nem hagyják{again}: {held}. A minta most figyel, ami semmit nem futtat.",
+  "triggers.offUntilApproved":
+    "Kikapcsolva, amíg ennek a projektnek a .tervin/ mappáját jóvá nem hagyják: {held}. A minta most figyel, ami semmit nem futtat.",
+  "triggers.offUntilApprovedAgain":
+    "Kikapcsolva, amíg ennek a projektnek a .tervin/ mappáját újra jóvá nem hagyják: {held}. A minta most figyel, ami semmit nem futtat.",
   "viewport.linesBelow": "{n, plural, one {# sor} other {# sor}} lejjebb",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7743,9 +7842,9 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.historyUnderMoreInThe": "Az Előzmények, az oldalsáv Több menüjében,",
   "agents.holdsThemUnderDecisions": "a Döntések alatt tartja őket.",
   "agents.agents": "Agentek",
-  "phases.circuitBreaker": "{state}, megszakító",
-  "phases.sinceCircuitBreaker": "{state} {day}{at} óta, megszakító",
-  "phases.circuitBreakerSessionOpenCb": "megszakító-munkamenet nyitva; a `cb` nem volt megkérdezhető",
+  "phases.circuitBreaker": "{state}, circuit-breaker",
+  "phases.sinceCircuitBreaker": "{state} {day}{at} óta, circuit-breaker",
+  "phases.circuitBreakerSessionOpenCb": "circuit-breaker-munkamenet nyitva; a `cb` nem volt megkérdezhető",
   "board.board": "Board",
   "board.newTask": "Új Task",
   "board.theBoardCouldNotBe": "A boardot nem sikerült beolvasni",
@@ -7753,7 +7852,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.nothingOnTheBoardYet": "Még semmi nincs a boardon.",
   "board.openSpecs": "Specek megnyitása",
   "board.aTaskIsOnePiece":
-    "Egy Task egyetlen kiadott munkadarab: egy valaki által írt spec, egy szerep, és egy branch, amelyen fut. A specek a projekt .tervin/specs/ mappájában lévő fájlok, a spec-kit-éi pedig a specs/ alatt. Egy terv jóváhagyása vagy egy tasks.md importálása a Specek alatt ide veszi fel a Taskjait, fent pedig az Új Task vesz fel egyet.",
+    "Egy Task egyetlen kiadott munkadarab: egy valaki által írt spec, egy Role, és egy branch, amelyen fut. A specek a projekt .tervin/specs/ mappájában lévő fájlok, a spec-kit-éi pedig a specs/ alatt. Egy terv jóváhagyása vagy egy tasks.md importálása a Specek alatt ide veszi fel a Taskjait, fent pedig az Új Task vesz fel egyet.",
   "board.deleteThisTask": "Törlöd ezt a Taskot?",
   "board.goesWithItsTransitionsIts":
     "A(z) {key} törlődik az átmeneteivel, ítéleteivel és a rajta álló kapukérésekkel együtt. A Ledger-sorai pecsételtek, és megmaradnak. Itt semmi nem vonható vissza.",
@@ -7784,7 +7883,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostBoard.sendBack": "{key} visszaküldése",
   "hostBoard.sendBack.why": "A Task egy másik agentre vár, amely az indításkor megkapja ezt a megjegyzést.",
   "hostBoard.reject": "{key} elutasítása",
-  "hostBoard.reject.why": "A megjegyzés a Taskkal együtt megmarad. Innen semmi sem törlődik: {host}.",
+  "hostBoard.reject.why": "A megjegyzés a Taskkal együtt megmarad. Semmi nem törlődik itt: {host}.",
   "newTask.there":
     "A Taskot ez a Mac tárolja, ehhez a mappához itt: {host}. A rajta indított agent megkapja a címet és a feltételeket.",
   "newTask.newTask": "Új Task",
@@ -7793,8 +7892,8 @@ export const LINES: LanguageFile["LINES"] = {
   "newTask.title": "Cím",
   "newTask.spec": "Spec",
   "newTask.noSpec": "Nincs Spec",
-  "newTask.role": "Szerep",
-  "newTask.noRole": "Nincs szerep",
+  "newTask.role": "Role",
+  "newTask.noRole": "Nincs Role",
   "newTask.acceptanceCriteriaOneOnEach": "Elfogadási feltételek, soronként egy",
   "newTask.notesFromTheBlock": "Jegyzetek a Blockból",
   "newTask.ranInKeptOnThe":
@@ -7828,8 +7927,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.theProjectMovedDuringThat":
     "A projekt elmozdult a húzás közben, ezért azzal a kártyával nem történt semmi.",
   "board.openVerdictBar": "Ítéletsáv megnyitása",
-  "board.startAgentRun": "Agent-futás indítása",
-  "board.startArenaRun": "Aréna-futás indítása",
+  "board.startAgentRun": "Agentfutás indítása",
+  "board.startArenaRun": "Arénafutás indítása",
   "board.moveToInProgress": "Áthelyezés a Folyamatban oszlopba",
   "board.runChecks": "Ellenőrzések futtatása",
   "board.duplicate": "Megkettőzés",
@@ -7845,7 +7944,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.clarifying": "Tisztázás",
   "board.ofCriteriaMet": "{met}/{n} feltétel teljesült",
   "board.openQuestionsOn": "{n, plural, one {# nyitott kérdés} other {# nyitott kérdés}} a(z) {spec} Specen",
-  "board.onGithub": "#{number} {entry} a GitHubon",
+  "board.issueOpen": "#{number} nyitott a GitHubon",
+  "board.issueClosed": "#{number} lezárt a GitHubon",
   "board.port": "{port}. port",
   "board.on": "itt: {alias}",
   "board.noAgentIsOnThis": "Itt nincs agent ezen a Taskon; a kattintás kijelöli.",
@@ -7865,18 +7965,18 @@ export const LINES: LanguageFile["LINES"] = {
   "board.agentLaunchedOn2": "Agent elindítva itt: {title}",
   "board.andItsCriteriaAreGone": "A(z) {key} és a feltételei eltűntek. A Ledger-sorai nem.",
   "debug.opensInReview": "megnyílik a Review-ban",
-  "debug.noRoute": "nincs útvonal",
+  "debug.noRoute": "nincs cél",
   "debug.noPathReported": "nincs jelentett útvonal",
   "debug.numbers": "számok",
   "debug.noLogLinesYet": "Még nincsenek naplósorok.",
-  "debug.newThreadInTheCommand": "Új Thread a parancspalettában",
+  "debug.newThreadInTheCommand": "Új Thread a parancspalettán",
   "debug.startsAThreadWhoseEvents": "indít egy Threadet, amelynek az eseményei itt rögzülnek.",
   "debug.noLineMatchesThisFilter": "Egy sor sem egyezik ezzel a szűrővel.",
   "debug.severityAndSourceMatchExactly":
     "A súlyosság és a forrás pontosan egyezik; a szöveg a sorban bárhol.",
   "debug.all": "Összes",
   "debug.noCommandInThisList": "Ebben a listában egy parancs sem jelentett hibát vagy figyelmeztetést.",
-  "debug.terminalInTheCommandPalette": "Terminál a parancspalettában",
+  "debug.terminalInTheCommandPalette": "Terminál a parancspalettán",
   "debug.isWhereACommandRuns": "az a hely, ahol egy parancs fut; amit a kimenete megnevez, itt jelenik meg.",
   "debug.tervinCouldNotReadThe":
     "A Tervin nem tudta beolvasni a legutóbbi parancsokat, ezért nem tudja megmondani, mit jelentettek.",
@@ -7915,7 +8015,7 @@ export const LINES: LanguageFile["LINES"] = {
   "history.clearTheSearchBoxAbove":
     "Töröld a fenti keresőmezőt, vagy kapcsold ki a mellette lévő címkéket; bármelyikük tarthatja üresen a listát.",
   "history.noBlocksYet": "Még nincsenek Blockok.",
-  "history.newTabInTheCommand": "Új lap a parancspalettában",
+  "history.newTabInTheCommand": "Új lap a parancspalettán",
   "history.opensAShellAndEach":
     "megnyit egy shellt, és minden benne futtatott parancsból Block lesz. Ehhez shellintegráció kell: a Beállítások → Shellintegráció megmutatja azt az egy sort, amelyet hozzáad.",
   "history.nothingToSummariseYetOnce":
@@ -7932,7 +8032,7 @@ export const LINES: LanguageFile["LINES"] = {
     ", és a blockjaikban rögzített kimenet megmarad. Kicsik, és évekig hasznosak.",
   "promptsAbout.prompts": "Promptok",
   "promptsAbout.withTheRestOfThe":
-    ", az agent-előzmények többi részével, a mentett panelkimenettel és az audit naplóval együtt egy időablak után lejárnak, alapértelmezés szerint harminc nap után, mert egy átirat nagy, és hamar hasznát veszti. A vezérlő a lista alján van.",
+    ", az agent-előzmények többi részével, a mentett panelkimenettel és az auditnaplóval együtt egy időablak után lejárnak, alapértelmezés szerint harminc nap után, mert egy átirat nagy, és hamar hasznát veszti. A vezérlő a lista alján van.",
   "ledger.noRowsInTheLedger": "Nincsenek sorok a ledgerben.",
   "ledger.you": "Te",
   "ledger.notKnown": "Nem ismert",
@@ -7950,12 +8050,12 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.couldntStop": "Nem tudta megállítani",
   "ledger.stopped": "Megállítva",
   "ledger.failed": "Sikertelen",
-  "ledger.newTabInTheCommand": "Új lap a parancspalettában",
+  "ledger.newTabInTheCommand": "Új lap a parancspalettán",
   "ledger.opensAShellCommandsAnd":
     "megnyit egy shellt; a parancsok és a megtagadások itt jelennek meg, ahogy befejeződnek.",
   "ledger.oneCommandOrOneAgent": "Egy parancs vagy egy agent-kör, minden sor az előzőt pecsételi le.",
   "ledger.tamperEvidentNotSignedAnything":
-    "Manipuláció ellen látható, de nincs aláírva. Bármi, ami írni tudja ezt az adatbázist, minden sorát újrapecsételheti.",
+    "A manipuláció kimutatható, aláírás viszont nincs. Bármi, ami írni tudja ezt az adatbázist, minden sorát újrapecsételheti.",
   "ledger.who": "Ki",
   "ledger.whatTheyRan": "Mit futtattak",
   "ledger.when": "Mikor",
@@ -7974,7 +8074,7 @@ export const LINES: LanguageFile["LINES"] = {
   "gitViews.rebase": "Rebase",
   "gitViews.commitAndPush": "Commit és push",
   "gitViews.compare": "Összehasonlítás",
-  "gitViews.checkpoints": "Ellenőrzőpontok",
+  "gitViews.checkpoints": "Checkpointok",
   "review.review": "Review",
   "review.commitAndPush": "Commit és push",
   "review.compare": "Összehasonlítás",
@@ -7989,7 +8089,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdictBar.reading": "Beolvasás",
   "verdictBar.hide": "Elrejtés",
   "verdictBar.show": "Megjelenítés",
-  "verdictBar.whatCommitted": "{busy} amit a(z) {title} commitolt",
+  "verdictBar.whatCommitted": "{busy}: amit a(z) {title} commitolt",
   "verdictBar.nothingIsCommittedOnThis": "Ezen a sávon semmi nincs commitolva.",
   "verdictBar.notText": "Nem szöveg.",
   "verdictBar.pick": "{title} kiválasztása",
@@ -8002,7 +8102,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Egy Task sem vár ítéletre. Helyezz egy Folyamatban lévő kártyát az Átnézés és jóváhagyás oszlopba a Boardon.",
   "verdictBar.verdictNote": "Ítélet megjegyzése",
   "verdictBar.requiredForSendBackAnd":
-    "Kötelező a Visszaküldéshez és az Elutasításhoz. A Visszaküldés ezt a megjegyzést küldi el a változáskészletén lévő megjegyzésekkel együtt következő promptként.",
+    "Kötelező a Visszaküldéshez és az Elutasításhoz. A Visszaküldés ezt a megjegyzést küldi el a módosításkészletén lévő megjegyzésekkel együtt következő promptként.",
   "lineedit.line": "{first}. sor",
   "lineedit.linesTo": "{first}–{last}. sor",
   "branchPull.readingThisBranchAndGithub": "A branch, és a GitHub beolvasása gh-val.",
@@ -8015,10 +8115,11 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Tartalma",
   "branchPull.thisCloneHasNotSeen":
     "Ez a klón nem látta a(z) {into} branchet az originen, ezért nem tudja megmondani, mely commitok.",
-  "branchPull.thatDoesNotHave": "{count}, amely a(z) {into} branchen nincs meg",
+  "branchPull.commitsMissingThere":
+    "{n, plural, one {# commit} other {# commit}}, amely a(z) {into} branchen nincs meg",
   "branchPull.olderOnesToo": "{n} régebbi is.",
-  "branchPull.onHereAreNotOn":
-    "{commits} itt a(z) {from} branchen {n, plural, one {nincs} other {nincsenek}} fent az originen, ezért {n, plural, one {nincs benne} other {nincsenek benne}} ebben.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# commit} other {# commit}} itt a(z) {from} branchen nincs fent az originen, ezért {n, plural, one {nincs} other {nincs}} benne ebben.{push}",
   "branchPull.openingThePullRequest": "A pull request megnyitása",
   "branchPull.createPullRequest": "Pull request létrehozása",
   "branchPull.ghDidNotSayWhich": "A gh nem mondta meg, melyik pull requestet nyitotta meg.",
@@ -8027,14 +8128,15 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.theSessionInWhichHas":
     "A(z) {root} munkamenete, amelyben nincs nem commitolt módosítás, amit át lehetne nézni.",
   "breaker.backToTheCheckoutOn": "Vissza a képernyőn lévő checkouthoz",
-  "breaker.circuitBreaker": "megszakító, {state}: {words}.",
+  "breaker.circuitBreaker": "circuit-breaker, {state}: {words}.",
   "breaker.observedInBlock": "megfigyelve a(z) {seen} Blockban",
-  "breaker.recordedByCircuitBreakerAs": "a megszakító egy ember döntéseként rögzítette",
+  "breaker.recordedByCircuitBreakerAs": "a circuit-breaker egy ember döntéseként rögzítette",
   "breaker.reportedByTheAgent": "az agent jelentette",
-  "breaker.circuitBreakersSessionCouldNot": "A megszakító munkamenetét nem sikerült beolvasni: {problem}",
+  "breaker.circuitBreakersSessionCouldNot":
+    "A circuit-breaker munkamenetét nem sikerült beolvasni: {problem}",
   "breaker.aCircuitBreakerSessionIs":
-    "Itt nyitva van egy megszakító-munkamenet, és nem olvasható be: {reason}",
-  "breaker.noCircuitBreakerSessionIn": "Ebben a worktree-ben nincs megszakító-munkamenet.",
+    "Itt nyitva van egy circuit-breaker-munkamenet, és nem olvasható be: {reason}",
+  "breaker.noCircuitBreakerSessionIn": "Ebben a worktree-ben nincs circuit-breaker-munkamenet.",
   "breaker.aStateGitCouldNot": "olyan állapot, amelyet a git nem tudott megnevezni",
   "breaker.verificationAtTreeAt": "Ellenőrzés a(z) {measured} fánál, a fa most: {treeNow}.",
   "breaker.noVerificationIsRecorded": "Nincs rögzített ellenőrzés.",
@@ -8044,9 +8146,12 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "nincs megnevezve semmi",
   "breaker.blames": "hibáztatja: {blames}",
   "breaker.cites": "idézi: {cites}",
+  "breaker.undocumented": "nem dokumentált: {what}",
+  "breaker.acknowledged": "tudomásul véve",
   "breaker.citesNothing": "semmit nem idéz",
   "breaker.verdict": "ítélet: {verdict}",
-  "breaker.claimReportedByTheAgent": "az agent jelentette állítás; a tudomásulvételt a megszakító rögzítette",
+  "breaker.claimReportedByTheAgent":
+    "az agent jelentette állítás; a tudomásulvételt a circuit-breaker rögzítette",
   "breaker.acknowledge": "{id} tudomásulvétele",
   "breaker.for": "ehhez: {hypothesis}",
   "breaker.notClassified": "nincs besorolva",
@@ -8056,16 +8161,16 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.interrupt": "Megszakítás",
   "breaker.end": "Befejezés",
   "breaker.endClosesThisSessionAnd":
-    "A Befejezés bezárja ezt a munkamenetet, és a megszakító nem tartja tovább az itteni agenteket egy fázishoz.",
+    "A Befejezés bezárja ezt a munkamenetet, és a circuit-breaker nem tartja tovább az itteni agenteket egy fázishoz.",
   "changes.noAgentReportedChangingThis":
     "Egyik agent sem jelentette, hogy megváltoztatta volna ezt a fájlt. Az agent saját repopéldányában vagy egy shell-parancsból végzett módosítások itt nem hagynak nyomot. A Tervin nem találgat szerzőt.",
   "changes.authoredByInThread": "{uncommitted}. Szerzője: {runtimeName} a(z) {threadId} Threadben.",
   "changes.alsoChangedByInThread": "Módosította még: {runtimeName} a(z) {threadId} Threadben.",
   "changes.thisIsYourProjectDirectory":
-    "Ez a projektmappád, nem egy agentnek adott repopéldány, ezért nem írta Thread, amelynek küldeni lehetne.",
+    "Ez a projektkönyvtárad, nem egy agentnek adott repopéldány, ezért nem írta Thread, amelynek küldeni lehetne.",
   "changes.noThreadIsRecordedFor":
-    "Ehhez a változáskészlethez nincs rögzítve Thread, ezért nincs kinek küldeni.",
-  "changes.theThreadThatWroteThis": "A változáskészletet író Thread nem fut ebben az ablakban.",
+    "Ehhez a módosításkészlethez nincs rögzítve Thread, ezért nincs kinek küldeni.",
+  "changes.theThreadThatWroteThis": "A módosításkészletet író Thread nem fut ebben az ablakban.",
   "changes.tervinObservesThisThreadIn":
     "A Tervin ezt a Threadet egy panelben figyeli meg, és nem tud neki küldeni.",
   "changes.ofWereNotSaved":
@@ -8073,9 +8178,9 @@ export const LINES: LanguageFile["LINES"] = {
   "changes.theDiffCouldNotBe": "A diffet nem sikerült beolvasni.",
   "changes.tryAgain": "Próbáld újra",
   "changes.readingChanges": "Módosítások beolvasása.",
-  "changes.yourProjectDirectory": "A projektmappád",
+  "changes.yourProjectDirectory": "A projektkönyvtárad",
   "changes.theDiffHasNotAnswered": "a diff még nem válaszolt",
-  "changes.noUncommittedChangesInYour": "A projektmappádban nincsenek nem commitolt módosítások.",
+  "changes.noUncommittedChangesInYour": "A projektkönyvtáradban nincsenek nem commitolt módosítások.",
   "changes.editingFilesFillsThisList":
     "a fájlok szerkesztése tölti fel ezt a listát; a Tervin soha nem commitol a nevedben",
   "changes.sendBackCarriesCommentsFrom":
@@ -8087,13 +8192,13 @@ export const LINES: LanguageFile["LINES"] = {
   "changes.showingTheOpenProjectThe":
     "A megnyitott projekt, {project} látszik. A fókuszban lévő panel itt van: {paneCwd}, azon kívül. Nyisd meg azt projektként az átnézéséhez.",
   "changes.allInYourProjectDirectory":
-    "Mind a projektmappádban, nem egy agent által szerkesztett repopéldányban.",
+    "Mind a projektkönyvtáradban, nem egy agent által szerkesztett repopéldányban.",
   "changes.allInsideTheAgentsOwn": "Mind az agent saját repopéldányán belül.",
   "changes.commitGraph": "Commitgráf",
   "changes.stashes": "Stashek",
   "changes.launchpad": "Launchpad",
   "changes.rebase": "Rebase",
-  "changes.checkpoints": "Ellenőrzőpontok",
+  "changes.checkpoints": "Checkpointok",
   "comments.sentButCouldNotBe":
     "Elküldve, de {what} nem távolítható el a Taskról, és újra meg fog jelenni: {list}",
   "comments.sentCommentsToAt":
@@ -8155,12 +8260,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} és még {n}",
   "conflicts.isMarkedResolved": "{path} megoldottnak jelölve.",
   "conflicts.writtenStillHasSomethingTo": "Kiírva. A(z) {path} fájlban még van megoldandó.",
-  "conflicts.takeAllOf": "Mind átvétele innen: {kind}",
-  "conflicts.deleteItAsDid": "Törlés, ahogy {kind} tette",
-  "conflicts.takesAllOfFrom": "a teljes {path} fájlt innen veszi: {kind}",
-  "conflicts.deletes": "törli: {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Ez {exists}. A másik oldal változtatásai és az eddig megoldottak elvesznek.",
+  "conflicts.ours.takeAll": "A miénk átvétele teljesen",
+  "conflicts.ours.deleteIt": "Törlés, ahogy a miénkben történt",
+  "conflicts.ours.takesAll":
+    "Ez a teljes {path} fájlt a miénkből veszi. A másik oldal ebben végzett módosításai és minden, amit eddig megoldottál benne, elvesznek.",
+  "conflicts.theirs.takeAll": "Az övék átvétele teljesen",
+  "conflicts.theirs.deleteIt": "Törlés, ahogy az övékben történt",
+  "conflicts.theirs.takesAll":
+    "Ez a teljes {path} fájlt az övékből veszi. A másik oldal ebben végzett módosításai és minden, amit eddig megoldottál benne, elvesznek.",
+  "conflicts.deletesFile":
+    "Ez törli: {path}. A másik oldal ebben végzett módosításai és minden, amit eddig megoldottál benne, elvesznek.",
   "conflicts.markResolvedAsItIs": "Megjelölés megoldottként, ahogy van",
   "conflicts.thisTakesAsItIs": "Ez úgy veszi a(z) {path} fájlt, ahogy most a lemezen van.",
   "conflicts.thisFileIsNotText": "Ez a fájl nem szöveg, ezért egészben oldható meg.",
@@ -8183,16 +8292,24 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "Rebase-nél a miénk az, amire a commitok újra rájátszódnak, az övék pedig az éppen rájátszott commit.",
   "conflicts.oursIsWhatWasHere": "A miénk az, ami itt volt, az övék pedig az, ami bejött.",
-  "conflicts.continueThe": "{word} folytatása",
-  "conflicts.gitGoesOnWithThe":
-    "A git folytatja a(z) {word} műveletet, és commitolja, amit itt megoldottál, az általa előkészített üzenettel.",
   "conflicts.itThenRuns": "Ezután ezt futtatja: {runs}",
-  "conflicts.theWentOn": "A(z) {word} folytatódott.",
-  "conflicts.abortThe": "{word} megszakítása",
-  "conflicts.thisPutsBackToBefore":
-    "Ez visszaállítja a(z) {checkout} checkoutot a(z) {word} előtti állapotra. Minden megoldás elvész",
   "conflicts.andSoIsAnythingUncommitted": ", és a(z) {lost} helyen minden nem commitolt is.",
-  "conflicts.theWasAborted": "A(z) {word} megszakítva.",
+  "conflicts.rebase.continue": "Rebase folytatása",
+  "conflicts.rebase.goesOn":
+    "A git folytatja a rebase műveletet, és commitolja, amit itt megoldottál, az általa előkészített üzenettel.",
+  "conflicts.rebase.wentOn": "A rebase folytatódott.",
+  "conflicts.rebase.abort": "Rebase megszakítása",
+  "conflicts.rebase.putsBack":
+    "Ez visszaállítja a(z) {checkout} checkoutot a rebase előtti állapotra. Minden megoldás elvész",
+  "conflicts.rebase.aborted": "A rebase megszakítva.",
+  "conflicts.merge.continue": "Merge folytatása",
+  "conflicts.merge.goesOn":
+    "A git folytatja a merge műveletet, és commitolja, amit itt megoldottál, az általa előkészített üzenettel.",
+  "conflicts.merge.wentOn": "A merge folytatódott.",
+  "conflicts.merge.abort": "Merge megszakítása",
+  "conflicts.merge.putsBack":
+    "Ez visszaállítja a(z) {checkout} checkoutot a merge előtti állapotra. Minden megoldás elvész",
+  "conflicts.merge.aborted": "A merge megszakítva.",
   "conflicts.whatYouTypedForWhich":
     "Amit a(z) {path} fájlba gépeltél, amely azóta megváltozott. Másold ki, ha használni akarod.",
   "conflicts.conflictsCouldNotBeRead": "A konfliktusokat nem sikerült beolvasni: {problem}",
@@ -8220,7 +8337,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Bezárta a bemenetét, miután a(z) {textEncoder} bájtból {bytes} bájt beíródott, ezért nem születik belőle észrevétel.",
   "findings.itsLastErrorOutput": "Az utolsó hibakimenete: {stderrTail}",
   "findings.itsFindingsAreKeptOn":
-    "Az észrevételei azon a Taskon maradnak, amelyik a futásakor ezt a változáskészletet tartotta, és az már nem tartja.",
+    "Az észrevételei azon a Taskon maradnak, amelyik a futásakor ezt a módosításkészletet tartotta, és az már nem tartja.",
   "findings.notTheFindingsShape": "Nem észrevétel-alakú: {reason}",
   "findings.thatWasNotRecorded": "Ez nem lett rögzítve: {reason}",
   "findings.shortenedByTervin": "A Tervin lerövidítette: {cut}.",
@@ -8242,7 +8359,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.wasNotRead": "A(z) {file} nem lett beolvasva: {problem}",
   "findings.sendsThisDiffFilesTo":
     "Elküldi ezt a diffet ({n, plural, one {# fájl} other {# fájl}}) ennek: {program}. Az a program továbbküldheti máshová.",
-  "findings.theProjectDirectory": "a projekt mappája",
+  "findings.theProjectDirectory": "a projektkönyvtár",
   "findings.theChangeAgainstHeadStaged":
     "A HEAD-hez képesti változás, a stage-elt és nem stage-elt együtt, pontosan úgy, ahogy el lesz küldve:",
   "findings.itIsHandedTheseArguments":
@@ -8252,7 +8369,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.runningFor": "Fut ennyi ideje: {elapsed}",
   "findings.perRun2": "{reviewer} szerint, futás: {id}",
   "gitHistory.noTervinRecordForThis": "ehhez a commithoz nincs Tervin-feljegyzés",
-  "gitHistory.whoseRoleIsNow": ", amelynek szerepe most {roleName}",
+  "gitHistory.whoseRoleIsNow": ", amelynek Role-ja most {roleName}",
   "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, {runtimeId} által, a commit üzenete szerint",
   "gitHistory.latestRunOf": "A(z) {taskKey} utolsó futása",
   "gitHistory.theHistoryCouldNotBe": "Az előzményeket nem sikerült beolvasni: {problem}",
@@ -8287,11 +8404,11 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.originIsWhichIsNot": "Az origin {url}, ami nem github.com.",
   "pullRequest.thisRepositoryHasNoOrigin": "Ennek a repositorynak nincs origin remote-ja.",
   "pullRequest.took": ", ennyi ideig tartott: {ms}",
-  "pullRequest.startedBeforeThisRead": ", {ms} ezzel a beolvasás előtt indult",
+  "pullRequest.startedBeforeThisRead": ", {ms} e beolvasás előtt indult",
   "pullRequest.aDeletedAccount": "egy törölt fiók",
   "pullRequest.opened": "Megnyitva: {url}.",
   "pullRequest.githubTookTheMergeAnd":
-    "A GitHub elfogadta a merge-et, és még nem jelenti mergelteknek. A Frissítés újraolvassa.",
+    "A GitHub elfogadta a merge-et, de még nem jelenti mergeltnek. A Frissítés újraolvassa.",
   "pullRequest.noThreadIsRecordedFor": "Ehhez a Taskhoz nincs rögzítve Thread, ezért nincs kinek küldeni.",
   "pullRequest.thisTasksThreadIsNot": "Ennek a Tasknak a Threadje nem fut ebben az ablakban.",
   "pullRequest.tervinObservesThisThreadIn":
@@ -8308,7 +8425,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.recordingTheVerdict": "Az ítélet rögzítése",
   "pullRequest.readingThePullRequest": "A pull request beolvasása",
   "pullRequest.originWasAtWhenThis":
-    "Az origin/{branch} a klón utolsó látásakor itt állt: {pushedHead}, az itteni branch pedig itt áll: {localHead}.",
+    "Az origin/{branch} itt állt: {pushedHead}, amikor ez a klón utoljára látta, az itteni branch pedig itt áll: {localHead}.",
   "pullRequest.thisCloneHasNotSeen": "Ez a klón nem látta a(z) {branch} branchet az originen.",
   "pullRequest.pushItUnderCommitAnd":
     "{view} Pushold a Commit és push alatt, ennek a Tasknak a repopéldányában, vagy a git push -u origin {branch} paranccsal.",
@@ -8340,6 +8457,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "A GitHub nem jelent review-szálat.",
   "pullRequest.noAuthor": "Nincs szerző",
   "pullRequest.on": "{said}, ekkor: {t}, {t2}",
+  "pullRequest.thread.resolved": "megoldva",
+  "pullRequest.thread.unresolved": "megoldatlan",
+  "pullRequest.thread.outdated": "{state}, elavult",
   "pullRequest.moreCommentsWereNotRead": "További {commentsUnread} hozzászólás nem lett beolvasva.",
   "pullRequest.sendTheThreadOn": "A(z) {t} szál elküldése",
   "pullRequest.sendTickedToTheAgent": "A bepipáltak küldése az agentnek",
@@ -8351,6 +8471,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "egy névtelen commit",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# függő elem} other {# függő elem}} sem nem változott, sem nincs tesztelve a(z) {total} közül, amelyek {m, plural, one {a # megváltozott szimbólumhoz} other {a # megváltozott szimbólumhoz}} tartoznak, a Proofmesh szerint a(z) {snapshot} pillanatképnél ({commit}).",
+  "reach.unnamed": "névtelen",
   "reach.askingProofmesh": "Proofmesh megkérdezése…",
   "reach.checkWhatThisChangeReaches": "Ennek a változásnak a hatóköre (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "A Proofmesh nem tudott válaszolni: {problem}",
@@ -8400,7 +8521,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewVoice.reviewVoiceRaisedNoFinding": "A review-voice nem vetett fel észrevételt",
   "reviewVoice.raised": "{n} felvetve",
   "reviewVoice.heldBack2": ", {n} visszatartva",
-  "rewrite.yourProjectDirectory": "A projektmappád",
+  "rewrite.yourProjectDirectory": "A projektkönyvtárad",
   "rewrite.readingTheStashes": "A stashek beolvasása.",
   "rewrite.thereIsNoStashIn": "Ebben a repositoryban nincs stash.",
   "rewrite.stashesBelongToTheWhole":
@@ -8417,12 +8538,12 @@ export const LINES: LanguageFile["LINES"] = {
   "rewrite.squash": "Squash",
   "rewrite.reword": "Reword",
   "rewrite.drop2": "Drop",
-  "rewrite.chooseWhoseCopyOfThe": "Válaszd ki, kinek a repopéldányát rebase-eld a projektmappádra.",
+  "rewrite.chooseWhoseCopyOfThe": "Válaszd ki, kinek a repopéldányát rebase-eld a projektkönyvtáradra.",
   "rewrite.readingTheCommits": "A commitok beolvasása.",
   "rewrite.commitsOfOldestFirstOnto":
-    "{n, plural, one {# commit} other {# commit}} a(z) {branch} branchről, a legrégebbi először, erre: {target}, ahol a projektmappád áll.",
+    "{n, plural, one {# commit} other {# commit}} a(z) {branch} branchről, a legrégebbi először, erre: {target}, ahol a projektkönyvtárad áll.",
   "rewrite.thisCopyOfTheRepo":
-    "Ez a repopéldány vagy a projektmappád elmozdult, mióta ezek a commitok beolvasásra kerültek. Frissíts az újraolvasáshoz.",
+    "Ez a repopéldány vagy a projektkönyvtárad elmozdult, mióta ezek a commitok beolvasásra kerültek. Frissíts az újraolvasáshoz.",
   "rewrite.runTheRebase": "Rebase futtatása",
   "rewrite.andLeavesOut": "és kihagyja: {dropped}",
   "rewrite.tervinStoresEachNewMessage":
@@ -8430,23 +8551,23 @@ export const LINES: LanguageFile["LINES"] = {
   "rewrite.thisRewritesRunItWhen":
     "Ez átírja a(z) {branch} branchet{dropped}. Akkor futtasd, amikor egy agent sem dolgozik ebben a repopéldányban. A git branch <name> {headSha} visszahozza, amit lecserélt.{steps}",
   "rewrite.theRebaseStoppedPartwaySettle":
-    "A rebase félúton megállt. Old meg a Konfliktusok alatt. {stopped}",
+    "A rebase félúton megállt. Oldd meg a Konfliktusok alatt. {stopped}",
   "rewrite.theRebaseStoppedPartway": "A rebase félúton megállt.",
   "rewrite.rebasedGitBranchNameBrings":
     "Rebase kész. A git branch <name> {before} visszahozza, amit lecserélt.",
-  "rewrite.chooseWhoseCopyOfThe2": "Válaszd ki, kinek a repopéldánya ellenőrzőpontjait lásd.",
-  "rewrite.readingTheCheckpoints": "Az ellenőrzőpontok beolvasása.",
+  "rewrite.chooseWhoseCopyOfThe2": "Válaszd ki, kinek a repopéldánya checkpointjait lásd.",
+  "rewrite.readingTheCheckpoints": "A checkpointok beolvasása.",
   "rewrite.noCheckpointYetOneIs":
-    "Még nincs ellenőrzőpont. Egy készül minden agentnek küldött prompt előtt, és minden itt befejeződő parancs után.",
+    "Még nincs checkpoint. Egy készül minden agentnek küldött prompt előtt, és minden itt befejeződő parancs után.",
   "rewrite.takenBeforeEachPromptWent":
     "Minden agentnek küldött prompt előtt és minden itt befejeződött parancs után készült, a legújabb először. A git által figyelmen kívül hagyott fájlok és az ezen belül klónozott repositoryk nincsenek bennük, és a visszaállítás nem nyúl hozzájuk. Visszaállítás előtt állítsd le az agentet.",
   "rewrite.restore": "Visszaállítás",
   "rewrite.thisPutsTheFilesIn":
-    "Ez visszaállítja a repopéldány fájljait az ittenire. A commitok maradnak. A Tervin előbb ellenőrzőpontot készít a mostani fájlokról, így semmi nem vész el.",
+    "Ez visszaállítja a repopéldány fájljait az ittenire. A commitok maradnak. A Tervin előbb checkpointot készít a mostani fájlokról, így semmi nem vész el.",
   "rewrite.restoredCheckpointHoldsTheFiles":
-    "Visszaállítva. A(z) {before} ellenőrzőpont a korábbi fájlokat tartalmazza, és a visszaállítása visszateszi őket.",
-  "verdict.currentRole": "{roleName} (jelenlegi szerep)",
-  "verdict.noRole": "Nincs szerep",
+    "Visszaállítva. A(z) {before} checkpoint a korábbi fájlokat tartalmazza, és a visszaállítása visszateszi őket.",
+  "verdict.currentRole": "{roleName} (jelenlegi Role)",
+  "verdict.noRole": "Nincs Role",
   "verdict.runtimeNotRecorded": "a runtime nincs rögzítve",
   "verdict.runtimeLastRecorded": "{runtimeName} (utoljára rögzített runtime)",
   "verdict.testsReportedInTheOutput":
@@ -8454,10 +8575,11 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", nem figyelt meg tesztfutást",
   "verdict.on": "{role} itt: {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "A módosítását nem sikerült beolvasni",
-  "verdict.changedSinceTheBase": "{files} változott az alaphoz képest",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} a projekt mappáján kívül, amelyet a jóváhagyás is mergel",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} nincs commitolva, ezt a jóváhagyás nem mergeli",
+  "verdict.filesChanged": "{n, plural, one {# fájl} other {# fájl}} változott az alaphoz képest",
+  "verdict.filesOutside":
+    "{n, plural, one {# fájl} other {# fájl}} a projektkönyvtáron kívül, a jóváhagyás ezt is mergeli",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# fájl} other {# fájl}} nincs commitolva, ezt a jóváhagyás nem mergeli",
   "verdict.testsReportedInTheOutput2":
     "A(z) {testsCommand} kimenetében jelentett tesztek: {passed} sikeres, {failed} sikertelen",
   "verdict.noTestRunObserved2": "Nem figyelt meg tesztfutást",
@@ -8495,6 +8617,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Rendezd a befejezetlen indítást a Jóváhagyás és merge előtt; a branch vagy a worktree feljegyzése hiányzik.",
   "verdict.worktreeRejectKeepsItUntil":
     "Worktree: {worktree}. Az Elutasítás archiválásig megtartja; a Jóváhagyás és merge a merge sikere után törli a branchével együtt.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: nincs.",
   "verdict.noWorktreeToDeleteApprove":
     "Nincs törlendő worktree. A Jóváhagyás merge nélkül rögzíti az ítéletet.",
   "verdict.or": "{approveLabel} vagy",
@@ -8523,21 +8647,21 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.readRunsAgain": "Futások újraolvasása",
   "runs.noRunsMatchThisPage": "Egy futás sem egyezik ezen az oldalon",
   "runs.showNewestRuns": "Legújabb futások megmutatása",
-  "runs.newTabInTheCommand": "Új lap a parancspalettában",
+  "runs.newTabInTheCommand": "Új lap a parancspalettán",
   "runs.opensAShellItsFinished": "megnyit egy shellt; a befejezett parancsai itt jelennek meg.",
   "runs.theTraceCouldNotBe": "A nyomvonalat nem sikerült beolvasni",
   "runs.readTraceAgain": "Nyomvonal újraolvasása",
   "runCheckpoints.passed": "{passed} sikeres",
   "runCheckpoints.failed": "{failed} sikertelen",
   "runCheckpoints.theSameFilesAsThe": "Ugyanazok a fájlok, mint a kicsekkolt commitban",
-  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Nem változott az előző ellenőrzőpont óta",
-  "runCheckpoints.sinceTheCheckpointBefore": "{changed} az előző ellenőrzőpont óta",
-  "runCheckpoints.checkpointsOnRun": "Ellenőrzőpontok itt: run_{thread}",
-  "runCheckpoints.readingTheCheckpoints": "Az ellenőrzőpontok beolvasása.",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Nem változott az előző checkpoint óta",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} az előző checkpoint óta",
+  "runCheckpoints.checkpointsOnRun": "Checkpointok itt: run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "A checkpointok beolvasása.",
   "runCheckpoints.noCheckpointsYetOneIs":
-    "Még nincs ellenőrzőpont. Egy készül minden parancs után, amely ennek a Threadnek a repopéldányában befejeződik.",
+    "Még nincs checkpoint. Egy készül minden parancs után, amely ennek a Threadnek a repopéldányában befejeződik.",
   "runCheckpoints.tervinHoldsNoCheckpointOf":
-    "A Tervin ennek a Threadnek a parancsairól nem tart ellenőrzőpontot. Csak saját repopéldánnyal rendelkező agentnél készülnek, és a példány törlésekor eltűnnek.",
+    "A Tervin ennek a Threadnek a parancsairól nem tart checkpointot. Csak saját repopéldánnyal rendelkező agentnél készülnek, és a példány törlésekor eltűnnek.",
   "runs.you": "Te",
   "runs.sidecarTervinStarted": "{name} (a Tervin által indított sidecar)",
   "runs.extensionsProgram": "{id} (a bővítmény programja)",
@@ -8565,9 +8689,9 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.theClipboardRefusedTheStatement": "A vágólap visszautasította a nyilatkozatot.",
   "settings.typeACommandLineTo": "Előbb írj be egy kipróbálandó parancssort.",
   "about.theAgentNativeTerminalWorkspace": "Az agentekre tervezett terminálos munkaterület.",
-  "about.version": "{version}. verzió",
+  "about.version": "Verzió: {version}",
   "about.workspaceDatabaseBlocksEventsAnd":
-    "A workspace adatbázisa, a Blockok, az események és az audit napló helyben tárolódik.",
+    "A munkaterület adatbázisa, a Blockok, az események és az auditnapló helyben tárolódik.",
   "about.noTelemetryNoCloudSync": "Nincs telemetria. Nincs felhőszinkron. Nincs fiók.",
   "about.tervinItselfReachesTheNetwork":
     "A Tervin maga csak azokon a helyeken éri el a hálózatot, amelyeket a SECURITY.md felsorol, mindegyiknél azzal, amit visz. Az általad futtatott agent külön program, és a saját szolgáltatójához csatlakozik. Minden engedélyezett HTTP MCP-szerverhez a Tervin egy kompatibilis ACP-agentnek adja az URL-t és a fejléceket, a bearer tokent is. Az agent csatlakozik a szerverhez.",
@@ -8597,7 +8721,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Ott támogatott, ahol egy runtime támogatja, és sehol nem kötelező: a Tervin saját engedélykapuja, terv- és eszközeseményei nem MCP-n keresztül mennek.",
   "agents.channelRelay": "Csatornatovábbítás {level}: {channelRelay}",
-  "agents.servers": "{n} szerver",
   "agents.n1ToolInTheSession": "1 eszköz a munkamenetben",
   "agents.toolsInTheSession": "{tools} eszköz a munkamenetben",
   "agents.mcpServersForAcpAgents2": "Az ACP-agentek MCP-szerverei itt vannak beállítva:",
@@ -8614,7 +8737,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "A gazdafolyamat megkérdezése, be van-e kapcsolva a külső vezérlés…",
   "agents.noSocketIsBoundSo":
     "Nincs socket kötve, ezért a tervin ctl-nek nincs mihez csatlakoznia. A két AppleScript-ige továbbra is válaszol azoknak a programoknak, amelyeket az alábbi választás beenged. Kapcsold ki a lezárásukhoz, vagy kapcsold ki és be, hogy újrapróbálja a socketet.",
-  "agents.messages": "{n} üzenet",
   "agents.mostRecent": "Legutóbbi: {row}",
   "agents.hideMessage": "Üzenet elrejtése",
   "agents.showMessage": "Üzenet megmutatása",
@@ -8651,9 +8773,10 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Méret · {fontSize}px",
   "appearance.lineHeight": "Sormagasság · {lineHeight}",
   "appearance.dimInactivePanes": "Inaktív panelek halványítása · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Inaktív panelek halványítása · ki",
   "appearance.panesWithoutTheKeyboardFade":
     "A billentyűzet nélküli panelek a terminál háttere felé halványulnak, {round}%-nál megállva, hogy a csengő jelzése a kereten látszódjon.",
-  "appearance.scrollbackLines": "Visszagörgethető · {scrollback} sor",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} sor",
   "appearance.rowsEachPaneKeepsIn":
     "Ennyi sort tart meg minden panel a memóriában az élettartama alatt. A keresés és a Keresés mindenhol mindegyiket olvassa.",
   "appearance.measuredByGraphemeCluster": "Grafémacsoportonként mérve",
@@ -8699,7 +8822,7 @@ export const LINES: LanguageFile["LINES"] = {
     "A renderelő erre rögzítve: {renderer}. Az ezután nyitott panelek ezt használják; a már nyitottak megtartják a renderelőt, amelyre csatlakoztak{mode}.",
   "boardrules.tervinCouldNotReadThis":
     "A Tervin nem tudta beolvasni ennek a projektnek a boardszabályait, ezért egy sincs felsorolva. {unread}",
-  "boardrules.noBoardRulesInThis": "Ebben a projektben nincsenek boardszabályok",
+  "boardrules.noBoardRulesInThis": "Ebben a projektben nincsenek Board-szabályok",
   "boardrules.addRule": "Szabály hozzáadása",
   "boardrules.chooseTheTwoStatusesBelow":
     "Válaszd ki lent a két állapotot; a Szabály hozzáadása bekapcsolva menti el ezt a párt.",
@@ -8728,7 +8851,7 @@ export const LINES: LanguageFile["LINES"] = {
   "integrations.gaveNoAnswer": "nem adott választ",
   "isolation.worktree": "Worktree",
   "isolation.container": "Konténer",
-  "isolation.savingTheImagesIdIs": "Mentés: a képfájl azonosítója a dockerből olvasódik ki.",
+  "isolation.savingTheImagesIdIs": "Mentés: a kép azonosítója a dockerből olvasódik ki.",
   "isolation.checkingShortContainersStartAnd":
     "Ellenőrzés: rövid konténerek indulnak és törlődnek, 75 másodpercen belül.",
   "isolation.noTerminalPaneIsOpen": "Nincs nyitott terminálpanel, amelybe a build sort be lehetne gépelni.",
@@ -8764,8 +8887,8 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.commandsYouStoppedTervinSuggesting":
     "Parancsok, amelyeknél leállítottad a Tervin javaslatait, minden projektben.",
   "keyboard.commandsNotSuggested": "Nem javasolt parancsok",
-  "keyboard.suggestAgain": "{command} újra javasolható",
-  "keyboard.suggestAgain2": "Újra javasolja",
+  "keyboard.suggestAgain": "{command} javaslása újra",
+  "keyboard.suggestAgain2": "Javaslás újra",
   "keyboard.eitherOptionKeySendsMeta":
     "Bármelyik Option billentyű Metát küld, így az ⌥B egy szót ugrik vissza a shellben.",
   "keyboard.leftOptionSendsMetaRight":
@@ -8826,7 +8949,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.end": "End",
   "keyboard.theKeyTypesTheSuggestion":
     "A billentyű csak akkor gépeli be a javaslatot, ha épp ki van rajzolva; különben a shellhez jut, mint mindig. A „egy szót vesz át” és a „javaslat leállítása” kombinációi lent, a Terminálpanelben alatt vannak.",
-  "keyboard.askYourShellWhenHistory": "Kérdezze meg a shelledet, ha az előzményekben nincs semmi",
+  "keyboard.askYourShellWhenHistory": "Kérdezd meg a shelledet, ha az előzményekben nincs semmi",
   "keyboard.atAPauseTervinAsks":
     "Egy szünetben a Tervin egy ebben a mappában indított shellt kérdez meg, mi egészíti ki a szót, hálózat nélkül. A kiegészítő szkriptjeid billentyűnyomás nélkül futnak, és programokat futtathatnak ott. Más gépre soha.",
   "keyboard.needsTheSuggestionsAboveTo": "Ehhez a fenti javaslatoknak bekapcsolva kell lenniük.",
@@ -8835,7 +8958,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.default": "Alapértelmezés: {keys}",
   "keyboard.pressTheChordForEscape": "Nyomd meg a(z) {label} kombinációját. Az Escape megszakítja.",
   "keyboard.isTwoActionsOnOne":
-    "A(z) {keys} {rivals}. Egy kombinációra egy hatókörben két művelet a lista sorrendje szerint dől el, amit nem látsz, ezért nem tárolódik, amíg nem válaszolsz.",
+    "A(z) {keys} ez is: {rivals}. Egy kombinációra egy hatókörben két művelet a lista sorrendje szerint dől el, amit nem látsz, ezért nem tárolódik, amíg nem válaszolsz.",
   "keyboard.recordADifferentChord": "Másik kombináció rögzítése",
   "keyboard.areNowUnbound":
     "{names} mostantól {n, plural, one {nincs hozzárendelve} other {nincsenek hozzárendelve}}.",
@@ -8865,8 +8988,8 @@ export const LINES: LanguageFile["LINES"] = {
   "quickterminal.edgeOfTheScreenThe": "A képernyőnek az a széle, ahol a gyorsterminál megnyílik",
   "quickterminal.top": "Felül",
   "quickterminal.bottom": "Alul",
-  "quickterminal.left": "Balra",
-  "quickterminal.right": "Jobbra",
+  "quickterminal.left": "Bal oldalt",
+  "quickterminal.right": "Jobb oldalt",
   "quickterminal.screenTheQuickTerminalOpens": "Melyik képernyőn nyíljon meg a gyorsterminál",
   "quickterminal.screenWithThePointer": "A mutatót tartalmazó képernyő",
   "quickterminal.mainScreen": "Fő képernyő",
@@ -8882,7 +9005,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.savedNothingWasRun": "Elmentve. Semmi nem futott.",
   "reviewvoice.bundle": "Csomag",
   "reviewvoice.thePathToReviewVoice":
-    "A review-voice.mjs útvonala. Ha üres, a Tervin azt a review-voice bővítményt futtatja, amelyet egy gazdagép engedélyezettként sorol fel.",
+    "A review-voice.mjs útvonala. Ha üres, a Tervin azt a review-voice bővítményt futtatja, amelyet egy gazda engedélyezettként sorol fel.",
   "reviewvoice.pathToReviewVoiceMjs": "A review-voice.mjs útvonala",
   "reviewvoice.save": "Mentés",
   "reviewvoice.readingTheStore": "A tároló beolvasása",
@@ -8896,6 +9019,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", tároló: {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "A review-voice nem tárolt szabályzatot.",
   "reviewvoice.approvedEarlierNotActive": "korábban jóváhagyva, nem aktív",
+  "reviewvoice.active": "aktív",
+  "reviewvoice.pending": "függőben",
   "reviewvoice.anotherRowReadsTheSame":
     "Egy másik sor ugyanígy olvasható, ezért a /review-voice:policy paranccsal hagyd jóvá, az azonosítója szerint: {policyId}.",
   "reviewvoice.approveV": "{p} v{version} jóváhagyása",
@@ -8919,26 +9044,26 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.remove2": "Eltávolítás",
   "roles.addASkill": "Skill hozzáadása",
   "roles.tervinCouldNotReadThis":
-    "A Tervin nem tudta beolvasni ennek a projektnek a szerepeit, ezért egy sincs felsorolva. Ez semmit nem mond arról, mely szerepek léteznek: a board adatbázisában megvannak. {unread}",
-  "roles.noRolesAreDefinedIn": "Ebben a projektben nincs meghatározott szerep",
-  "roles.newRole": "Új szerep",
+    "A Tervin nem tudta beolvasni ennek a projektnek a Role-jait, ezért egy sincs felsorolva. Ez semmit nem mond arról, mely Role-ok léteznek: a board adatbázisában megvannak. {unread}",
+  "roles.noRolesAreDefinedIn": "Ebben a projektben nincs meghatározott Role",
+  "roles.newRole": "Új Role",
   "roles.aLaunchRecordsTheRole":
-    "Az indítás a Taskon rögzíti a választott szerepet, és minden szerep ennek a projektnek a sajátja.",
+    "Az indítás a Taskon rögzíti a választott Role-t, és minden Role ennek a projektnek a sajátja.",
   "roles.noTile": "nincs csempe",
   "roles.edit": "Szerkesztés",
   "roles.delete": "Törlés",
   "roles.delete2": "{name} törlése",
   "roles.cancel": "Mégse",
-  "roles.readingThisProjectsRoles": "A projekt szerepeinek beolvasása…",
+  "roles.readingThisProjectsRoles": "A projekt Role-jainak beolvasása…",
   "roles.keptInTheBoardsDatabase":
-    "A board adatbázisában, projektenként. Az a szerep, amelyet még azelőtt írtak, hogy a Tervin projektenként kezelte volna, mindenhol elérhető, amíg egy projektből el nem mentik.",
-  "roles.thisRole": "ez a szerep",
+    "A board adatbázisában, projektenként. Az a Role, amelyet még azelőtt írtak, hogy a Tervin projektenként kezelte volna, mindenhol elérhető, amíg egy projektből el nem mentik.",
+  "roles.thisRole": "ez a Role",
   "roles.editing": "{form} szerkesztése",
   "roles.name": "Név",
   "roles.tile": "Csempe",
   "roles.noTile2": "Nincs csempe",
   "roles.thisRoleWasWrittenBefore":
-    "Ezt a szerepet azelőtt írták, hogy a Tervin alakot tartott volna, és marad nélküle, amíg nem választasz. Az Egyéni az az alak, amelyet a másik négy nem ír le.",
+    "Ezt a Role-t azelőtt írták, hogy a Tervin alakot tartott volna, és marad nélküle, amíg nem választasz. Az Egyéni az az alak, amelyet a másik négy nem ír le.",
   "roles.theShapeIsTheDesigns": "Az alak a tervé. Az alábbi kiemelőszín az, amellyel kirajzolódik.",
   "roles.whatABlockHeaderAnd": "Amit egy Block fejléce és egy Thread-kártya kirajzol.",
   "roles.accentAHexColour": "Kiemelőszín · hex szín, {eXAMPLEHEX}",
@@ -8946,8 +9071,8 @@ export const LINES: LanguageFile["LINES"] = {
     "A szín, amellyel a csempe rajzolódik, és színminta, ahol nincs csempe. Hex, mert a rajzolás közvetlenül az értéket állítja be, és az, amit nem tud olvasni, nem jelenne meg. A gazdafolyamat az ilyeneket visszautasítja, ahelyett hogy eltárolná.",
   "roles.defaultMode": "Alapértelmezett mód",
   "roles.whatThisRoleSuggestsA":
-    "Amit ez a szerep javasol. Az indítás a Task saját módját használja, és a felügyelt több-agentes mód előtt terv-kapu áll.",
-  "roles.permissionLevel": "Jogosultsági szint",
+    "Amit ez a Role javasol. Az indítás a Task saját módját használja, és a felügyelt több-agentes mód előtt terv-kapu áll.",
+  "roles.permissionLevel": "Engedélyszint",
   "roles.fixedForAThreadWhen": "{rOLELEVELS} A Threadhez indításkor rögzítve.",
   "roles.tools": "Eszközök",
   "roles.instructions": "Utasítások",
@@ -8957,7 +9082,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Megtartva és nem kikényszerítve: az indítási előnézet olvassa őket, hogy megmondja, melyik minta szerint fut egy indítás, és ebben a buildben semmi nem javasol vagy indít átadást.",
   "roles.subagentPolicy": "Alagent-szabályzat",
   "roles.none": "nincs",
-  "roles.saveRole": "Szerep mentése",
+  "roles.saveRole": "Role mentése",
   "routines.noRoutinesInThisProject": "Ebben a projektben nincsenek rutinok",
   "routines.addRoutine": "Rutin hozzáadása",
   "routines.fillInTheFormBelow": "Töltsd ki az alábbi űrlapot; a Rutin hozzáadása kikapcsolva menti el.",
@@ -8977,17 +9102,17 @@ export const LINES: LanguageFile["LINES"] = {
   "rules.tervinCouldNotReadIts":
     "A Tervin nem tudta beolvasni a szabályzatának szabályait, ezért egy sincs felsorolva. Ez semmit nem mond arról, mely szabályok vannak érvényben: a motornak saját példánya van. {rules}",
   "rules.tervinCouldNotSaveThese":
-    "A Tervin ezeket nem tudta az audit naplóba menteni, és ez a lista a Tervin kilépésekor eltűnik. Egy ember által adott jóváhagyás érvényben maradt; egy olyan engedélyt, amelyet a Tervin magától cselekedett volna, ehelyett megtagadott. {set}",
+    "A Tervin ezeket nem tudta az auditnaplóba menteni, és ez a lista a Tervin kilépésekor eltűnik. Egy ember által adott jóváhagyás érvényben maradt; egy olyan engedélyt, amelyet a Tervin magától cselekedett volna, ehelyett megtagadott. {set}",
   "rules.tervinCouldNotReadThe":
-    "A Tervin nem tudta beolvasni az audit naplót, ezért semmit nem mutat belőle. A bejegyzéseket a szabálymotor írja, és egy sikertelen olvasástól nem vesznek el. {audit}",
-  "rules.readingTheAuditLog": "Az audit napló beolvasása…",
+    "A Tervin nem tudta beolvasni az auditnaplót, ezért semmit nem mutat belőle. A bejegyzéseket a szabálymotor írja, és egy sikertelen olvasástól nem vesznek el. {audit}",
+  "rules.readingTheAuditLog": "Az auditnapló beolvasása…",
   "rules.noAuditEntryOneIs":
     "Nincs audit-bejegyzés. Akkor íródik, amikor egy Thread valamit futtatni kér, és amikor egy szabály dönt róla, és törlődik, amint régebbi az előzmények beállításánál.",
   "sidecars.stop2": "{name} leállítása",
   "sidecars.start2": "{name} indítása",
   "sidecars.logOf": "{name} naplója",
   "skills.noSkillFoundTervinLooked":
-    "Nem talált skillt. A Tervin az alábbi mappákban kereste, amelyeket az egyes gazdagépek dokumentáltan olvasnak.",
+    "Nem talált skillt. A Tervin az alábbi mappákban kereste, amelyeket az egyes gazdák dokumentáltan olvasnak.",
   "stack.partial": "Részleges",
   "terminal.theHookIsBeingWritten": "a hook íródik",
   "terminal.notInstalled": "nincs telepítve",
@@ -9011,7 +9136,7 @@ export const LINES: LanguageFile["LINES"] = {
     "A Tervin nem tudta beolvasni az aliasaidat, ezért az ezekkel definiált agentfiókokat nem kínálta fel. Ez nem ugyanaz, mintha nem lenne egy sem.",
   "terminal.yourShellReportedNoAliases": "A shelled nem jelentett aliast.",
   "terminal.whenItIsOnOnly":
-    "Ha be van kapcsolva: csak a sor első szavánál, csak a --help kapcsolóval, más argumentum nélkül, csak ha a shelled semmit nem tudott ajánlani, és soha nem olyan útvonalnál, mint a ./configure. Egy másodpercet és a stdoutról, stderrről egyenként 128 KB-ot kap, aztán leáll. A programtól jövő válasz ezt megmondja, és megnevezi. A ⌘E menüje ugyanezt a választ olvassa arra, mit csinál a sor minden opciója.",
+    "Ha be van kapcsolva: csak a sor első szavánál, csak a --help kapcsolóval, más argumentum nélkül, csak ha a shelled semmit nem tudott ajánlani, és soha nem olyan útvonalnál, mint a ./configure. Egy másodpercet és a stdoutról és a stderr-ről egyenként 128 KB-ot kap, aztán leáll. A programtól jövő válasz ezt megmondja, és megnevezi. A ⌘E menüje ugyanezt a választ olvassa arra, mit csinál a sor minden opciója.",
   "terminal.alreadyUsesTheIdWhich":
     "A(z) „{name}” már a(z) `{id}` azonosítót használja, amellyel egy panel és egy mentett munkamenet a profilra hivatkozik. Adj ennek más nevet.",
   "terminal.readingTerminalsToml": "A terminals.toml beolvasása…",
@@ -9052,6 +9177,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "félkövér szöveg",
   "terminallook.letterSpacingScreenPx": "Betűköz · {letterSpacing} képernyőpixel",
   "terminallook.smallestContrast": "Legkisebb kontraszt · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Legkisebb kontraszt · ki",
   "terminallook.spaceBesideTextPx": "Hely a szöveg mellett · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Hely a szöveg felett és alatt · {terminalPaddingY} px",
   "terminallook.off": "Ki",
@@ -9061,8 +9187,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.triggers": "Triggerek",
   "settings.agents": "Agentek",
   "settings.bridge": "Híd",
-  "settings.roles": "Szerepek",
-  "settings.boardRules": "Boardszabályok",
+  "settings.roles": "Role-ok",
+  "settings.boardRules": "Board-szabályok",
   "settings.routines": "Rutinok",
   "settings.checks": "Ellenőrzések",
   "settings.reviewers": "Reviewerek",
@@ -9077,7 +9203,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (bármilyen használat)",
   "settings.overTheControlSocket": "{text} (a vezérlő socketen keresztül)",
   "settings.theSystemSettingHasNot": "A rendszerbeállítás még nem lett beolvasva.",
-  "settings.theSystemIsCurrently": "A rendszer jelenleg: {system}.",
+  "settings.systemIsLight": "A rendszer jelenleg: világos.",
+  "settings.systemIsUnreadable": "A rendszer megjelenése most nem olvasható.",
+  "settings.systemIsDark": "A rendszer jelenleg: sötét.",
   "settings.drawingWith": "Rajzolás ezzel: {renderer}.",
   "settings.panesAreDrawingWithA":
     "A panelek ezzel rajzolódnak: {inUse}. Egy panel magától a DOM-renderelőre vált, ha elveszíti a WebGL-kontextusát.",
@@ -9086,7 +9214,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.aPreviousRunStoppedResponding2":
     "Egy korábbi futás nem válaszolt, ezért a Tervin erre lépett vissza: {renderer}, és azóta ott maradt. Hogy melyik renderelőről lépett vissza, nincs rögzítve.",
   "settings.asTheRulesSay": "Ahogy a szabályok mondják",
-  "settings.yourRulesDecideAsThey": "A szabályaid döntenek, mint egy szerep nélküli Threadnél.",
+  "settings.yourRulesDecideAsThey": "A szabályaid döntenek, mint egy Role nélküli Threadnél.",
   "settings.ask": "Kérdezzen",
   "settings.youAreAskedEachTime":
     "Minden alkalommal megkérdeznek mindenről, ami nem olvasás. Amit a szabályaid elutasítanak, az elutasítva marad.",
@@ -9114,10 +9242,10 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.alwaysOnAcpAgentsAnd":
     "Mindig bekapcsolva. Az ACP-agentek és a Codex a Tervin megkérdezése nélkül olvasnak fájlokat, ezért az olvasás kikapcsolása nem volna betartható.",
   "settings.keptAsYouWroteIt":
-    "Úgy marad meg, ahogy írtad, és semmi nem olvassa. Az Eszközök alatti alagent-kapcsoló dönti el, hogy ennek a szerepnek a Threadje indíthat-e egyet, ahol az agent előbb megkérdezi a Tervint.",
-  "settings.aRoleNeedsAName": "A szerepnek névre van szüksége. Ezt kínálja fel az indítási választó.",
+    "Úgy marad meg, ahogy írtad, és semmi nem olvassa. Az Eszközök alatti alagent-kapcsoló dönti el, hogy ennek a Role-nak a Threadje indíthat-e egyet, ahol az agent előbb megkérdezi a Tervint.",
+  "settings.aRoleNeedsAName": "A Role-nak névre van szüksége. Ezt kínálja fel az indítási választó.",
   "settings.pickATileARole":
-    "Válassz csempét. A csempe nélküli szerep az, ahogyan ez a build az alak bevezetése előtt írt szerepet rögzíti, az Egyéni pedig annak a szerepnek a választása, amelyet a másik négy nem ír le.",
+    "Válassz csempét. A csempe nélküli Role az, ahogyan ez a build az alak bevezetése előtt írt Role-t rögzíti, az Egyéni pedig annak a Role-nak a választása, amelyet a másik négy nem ír le.",
   "settings.isNotAnEnvironmentVariable": "A `{text}` nem környezeti változó. Minden sor NAME=érték.",
   "settings.in": "itt: {cwd}",
   "settings.worktree": "Worktree",
@@ -9126,10 +9254,12 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "docker megtalálva: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Ehhez a projekthez semmi nincs elmentve: az indítás a Task saját szintjét használja.",
+  "settings.savedTier": "Mentve: {tier}.",
+  "settings.containerProbe": "Konténer: {note}",
   "settings.couldNotBeReadUntil":
     "A(z) {path} nem olvasható be: {reason}. Amíg nincs javítva vagy törölve, az indításhoz a párbeszédablakában kell szintet választani.",
   "settings.noId": "nincs azonosító",
-  "settings.image": ", képfájl: {image} ({imageId})",
+  "settings.image": ", kép: {image} ({imageId})",
   "settings.worktreeTheOnlyTierA":
     "Worktree, az egyetlen szint, amelyet egy indítás használhat, amíg a docker nem válaszol. {saved}",
   "settings.noImageSetTervinShips": "Nincs kép beállítva. A Tervin nem szállít egyet sem.",
@@ -9150,7 +9280,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.at": "{host} itt: {guest}",
   "settings.theContainerLaunchAtMounted": "A(z) {at} konténerindítás ezt csatolta: {mounts}.",
   "settings.everyCheckHeldAWrite":
-    "minden ellenőrzés helytállt (írás a csatoláson belül, azon kívül semmi, nincsenek képességek)",
+    "minden ellenőrzés sikeres volt (írás a csatoláson belül, azon kívül semmi, nincsenek képességek)",
   "settings.inObservedAt": "{tier}, {agent} ebben: {imageId}, megfigyelve ekkor: {at}: {saw}",
   "issuesSheet.filedIssues": "{n} issue felvéve",
   "issuesSheet.on": "{filed} itt: {repo}.",
@@ -9164,10 +9294,9 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Nem címkék ebben: {repo}, ezért kimaradtak: {labelsLeftOff}.",
   "issuesSheet.cancel": "Mégse",
   "issuesSheet.sending": "Küldés…",
-  "issuesSheet.issues": "{n} issue",
-  "issuesSheet.createOn": "{drafts} létrehozása itt: {repo}",
+  "issuesSheet.createIssuesOn": "{n, plural, one {# issue} other {# issue}} létrehozása itt: {repo}",
+  "issuesSheet.labels": "Címkék: {labels}",
   "specFiles.specFiles": "specfájlok",
-  "specFiles.files": "{n} fájl",
   "specFiles.theSpecFilesCouldNot": "A specfájlokat nem sikerült beolvasni: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Ebben a mappában több specfájl van, mint amennyit a Tervin felsorol, így a fenti csak egy része.",
@@ -9192,11 +9321,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "{unsaved} válasz mentése a spec.md fájlba",
   "specFiles.theFileAsItIs": "a fájl, ahogy a lemezen van",
   "specFiles.checkTheFileAgain": "Fájl újraellenőrzése",
-  "specFiles.tasks": "{lines} task",
-  "specFiles.onTheBoard": "{file}, {imported} a Boardon.",
-  "specFiles.lines": "{unreadable} sor",
-  "specFiles.notImportedItStartsLike":
-    "A(z) {file} nincs importálva: úgy kezdődik, mint egy task, és nem olvasható be.",
+  "specFiles.tasksOnTheBoard": "{n, plural, one {# task} other {# task}}, {imported} a Boardon.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# sor} other {# sor}} nincs importálva: úgy kezdődik, mint egy task, és nem olvasható be.",
   "specFiles.filesATaskForEach":
     "Minden olyan sorhoz Taskot vesz fel, amelyhez a Boardon nincs. A bepipált sor semmit nem vesz fel, és semmi nem indul el.",
   "specFiles.importTasksMd": "A tasks.md importálása",
@@ -9229,10 +9356,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Ezt a Specet jóváhagyták, és a fájl azóta megváltozott. A fenti nem az a szöveg, amelyet bárki jóváhagyott.",
   "specFiles.proposedTasks": "javasolt taskok",
   "specFiles.noCriteriaYet": "{name} · még nincsenek feltételek",
-  "specFiles.roleIsSetOnThe": "a szerep a kártyán van beállítva · még nincsenek feltételek",
-  "specFiles.roleFor": "Szerep ehhez: „{title}”",
-  "specFiles.noRole": "Nincs szerep",
-  "specFiles.roles": "Szerepek",
+  "specFiles.roleIsSetOnThe": "a Role a kártyán van beállítva · még nincsenek feltételek",
+  "specFiles.roleFor": "Role ehhez: „{title}”",
+  "specFiles.noRole": "Nincs Role",
+  "specFiles.roles": "Role-ok",
   "specFiles.thisPlanHasAlreadyBeen":
     "Ezt a tervet már felvették. A Taskjai a Boardon vannak, és az újbóli jóváhagyás semmit nem venne fel.",
   "specFiles.filesEveryStepOfThe": "Az alábbi terv minden lépését Taskként veszi fel e Spec alá",
@@ -9257,8 +9384,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.somethingElseOnThisSpec": "Valami még fut ezen a Specen.",
   "specFiles.recordsTheAnswerInThe": "A boardon rögzíti a választ. A fájlt csak a Mentés írja.",
   "specFiles.resolve": "Megoldás",
-  "specs.theRolesToolsRefusedIt": "a(z) {role} szerep eszközei megtagadták",
+  "specs.theRolesToolsRefusedIt": "a(z) {role} Role eszközei megtagadták",
   "specs.tervinRulesStoppedIt": "a Tervin Rules megállította",
+  "specs.refusalNotConfirmed":
+    "A Tervin továbbadott egy megtagadást; semmi nem erősíti meg, hogy az bármit megállított",
   "specs.aStandingTervinRuleStopped": "egy állandó Tervin-szabály megállította, senkit nem kérdezve",
   "specs.theRuntimeStoppedItTervin": "a runtime megállította; a Tervin csak megfigyelte",
   "specs.whoStoppedItWasNot": "hogy ki állította meg, nincs rögzítve",
@@ -9293,6 +9422,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.specs2": "Specek",
   "specs.noRequirementInThisFile":
     "Ebben a fájlban egy követelménynek sincs azonosítója. Írj `R1:`-et egy követelmény elé, és `(for: R1)`-et arra a feltételre, amely bizonyítja.",
+  "specs.noTestNamed":
+    "Itt egyetlen feltétel sem nevez meg tesztet. Írd az egyikhez, hogy `(test: <filePath>::<name>)`, és a Warden választ adhat rá.",
   "specs.noCriterion": "nincs feltétel",
   "specs.task": "Task: {taskKeys}",
   "specs.noTask": "nincs Task",
@@ -9308,7 +9439,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.readyForAnAgent": "agentre kész",
   "specs.inBacklogUntilThisSpec": "a teendőlistában, amíg ezt a Specet jóvá nem hagyják",
   "specs.thisPlanWasAlreadyFiled":
-    "Ezt a tervet már felvették. A Taskjai a Boardon vannak. Az e sorokban választott szerepek nem lettek alkalmazva; a szerepeket a Boardon módosítsd.",
+    "Ezt a tervet már felvették. A Taskjai a Boardon vannak. Az e sorokban választott Role-ok nem lettek alkalmazva; a Role-okat a Boardon módosítsd.",
   "specs.thisPlanWasAlreadyFiled2": "Ezt a tervet már felvették. A Taskjai a Boardon vannak.",
   "specs.oneTaskFiledUnderThis": "Egy Task felvéve e Spec alá, {where}.",
   "specs.tasksFiledUnderThisSpec": "{n} Task felvéve e Spec alá, {where}.",
@@ -9316,12 +9447,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.alreadyOnTheBoard": "{already} már a Boardon van.",
   "specs.ofThemChangedInThe": "{changed} megváltozott azóta a fájlban, és az importált formában maradt.",
   "specs.alreadyTickedInTheFile": "{doneInFile} már be van pipálva a fájlban.",
-  "specs.lines": "{notImported} sor",
-  "specs.notImported": "{did} nincs importálva.",
-  "specs.lines2": "{ticked} sor",
-  "specs.tickedInTasksMd": "{ticked} bepipálva a tasks.md fájlban.",
-  "specs.answers": "{saved} válasz",
-  "specs.savedIntoSpecMd": "{saved} elmentve a spec.md fájlba.",
+  "specs.linesNotImported": "{n, plural, one {# sor} other {# sor}} nincs importálva.",
+  "specs.linesTicked": "{n, plural, one {# sor} other {# sor}} bepipálva a tasks.md fájlban.",
+  "specs.answersSaved": "{n, plural, one {# válasz} other {# válasz}} elmentve a spec.md fájlba.",
   "specs.answeredHereAndOpenUntil":
     "Itt megválaszolva, és nyitva, amíg a Mentés be nem írja a spec.md fájlba.",
   "specs.questionResolved": "Kérdés megoldva.",
@@ -9345,7 +9473,7 @@ export const LINES: LanguageFile["LINES"] = {
   "defaultAgentChip.selected": "kiválasztva",
   "defaultAgentChip.manage": "Kezelés",
   "dock.noAgentsRunning": "Nem fut agent.",
-  "dock.newThreadInTheCommand": "Új Thread a parancspalettában",
+  "dock.newThreadInTheCommand": "Új Thread a parancspalettán",
   "dock.startsOne": "indít egyet.",
   "readouts.theModelThisSessionReports": "A munkamenet által jelentett modell: {model}",
   "readouts.reportedByThisSession": "E munkamenet jelentette:\n{breakdown}",
@@ -9363,17 +9491,17 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "A gép processzorainak {machine} része van használatban.",
   "readouts.ofThisMachinesMemoryIs":
     "A gép memóriájának {machine} része van használatban: aktív, rögzített és tömörített.",
-  "readouts.ofThatIsTheTervin":
-    "Ebből a(z) {machine} értékből {mine} a(z) {counted}, amelyet a Tervin indított: ennek az ablaknak a paneljei és ami bennük fut. A Tervin saját ablaka nincs közöttük.",
-  "readouts.ofThatIsTheResident":
-    "Ebből a(z) {machine} értékből {mine} a Tervin által indított {counted} rezidens memóriája. A rezidens memória egy lapot minden olyan folyamatnál számol, amelyik leképezte, így amit ezek a folyamatok megosztanak, többször számít.",
+  "readouts.shareOfProcessors":
+    "Ebből a(z) {machine} értékből {mine} az a {n, plural, one {# folyamat} other {# folyamat}}, amelyet a Tervin indított: ennek az ablaknak a paneljei és ami bennük fut. A Tervin saját ablaka nincs közöttük.",
+  "readouts.shareOfMemory":
+    "Ebből a(z) {machine} értékből {mine} a Tervin által indított {n, plural, one {# folyamat} other {# folyamat}} rezidens memóriája. A rezidens memória egy lapot minden olyan folyamatnál számol, amelyik leképezte, így amit ezek a folyamatok megosztanak, többször számít.",
   "readouts.nothingTervinStartedIsRunning":
     "A Tervin által indítottakból semmi nem fut, ezért ebből a számból semmi nem a Tervinié.",
   "readouts.theContextInspector": "A kontextus-ellenőrző",
   "readouts.hideInspector": "ellenőrző elrejtése",
   "readouts.showInspector": "ellenőrző megjelenítése",
   "terminal.noPanesOpen": "Nincs nyitott panel.",
-  "terminal.newTabInTheCommand": "Új lap a parancspalettában",
+  "terminal.newTabInTheCommand": "Új lap a parancspalettán",
   "terminal.opensOne": "megnyit egyet.",
   "threadsColumn.clear": "Törlés",
   "threadsColumn.readingTheThreadsThisProject": "A projektben futtatott Threadek beolvasása.",
@@ -9382,7 +9510,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threadsColumn.noAgentThreadsYet": "Még nincs agent-Thread.",
   "threadsColumn.noThreadMatches": "Egy Thread sem egyezik ezzel: {noMatchQuery}.",
   "threadsColumn.providerGated": "szolgáltató által kapuzott",
-  "panefacts.projectDirectory": "Projektmappa",
+  "panefacts.projectDirectory": "Projektkönyvtár",
   "panefacts.theModeThisSessionReports": "A munkamenet által jelentett mód.",
   "panefacts.detachedHead": "Leválasztott HEAD.",
   "panefacts.noBranch": "nincs branch",
@@ -9390,12 +9518,12 @@ export const LINES: LanguageFile["LINES"] = {
   "panefacts.aheadOfTheUpstream": "{ahead} commit az upstream előtt.",
   "panefacts.behindIt": "{behind} mögötte.",
   "panefacts.aIsInProgress": "Egy {operationInProgress} folyamatban van.",
-  "panefacts.noDirectory": "Nincs mappa",
+  "panefacts.noDirectory": "Nincs könyvtár",
   "panefacts.theProjectRoot": "{where}\nA projekt gyökere.",
   "panefacts.outsideTheProjectRoot": "{where}\nA projekt gyökerén ({root}) kívül.",
   "panefacts.insideTheProjectRoot": "{where}\nA projekt gyökerén ({root}) belül.",
   "composer.typesThisAtTheFocused":
-    "Ezt gépeli be a fókuszban lévő panel promptjába. Return nem megy vele; a shelled billentyűbeállításai érvényesek.",
+    "Ezt gépeli be a fókuszban lévő panel promptjába. Return nem megy vele; a shelled billentyűkiosztása érvényes.",
   "terminal.hideThreads": "Threadek elrejtése",
   "terminal.showThreads": "Threadek megjelenítése",
   "terminal.hideTheDock": "A dokk elrejtése",
@@ -9405,7 +9533,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.tokensReportedPerTurnOne":
     "A körönként jelentett tokenek, leolvasásonként egy pont. Az érkezésük idejét nem sikerült kiolvasni, így a távolság a leolvasásokat, nem az órát követi.",
   "threads.observed": "{label} · megfigyelt",
-  "threads.newThreadInTheCommand": "Új Thread a parancspalettában",
+  "threads.newThreadInTheCommand": "Új Thread a parancspalettán",
   "threads.startsOne": "indít egyet.",
   "threads.threadsInThisProject": "{n, plural, one {# Thread} other {# Thread}} ebben a projektben",
   "threads.newThread": "Új Thread",
@@ -9413,18 +9541,17 @@ export const LINES: LanguageFile["LINES"] = {
     "Törli az üzenetmező kijelölését, így a következő prompt új Threadet indít.",
   "usage.usage": "Használat",
   "usage.noAgentInThisWindow": "Ebben az ablakban egy agent sem jelentett tokent vagy költséget",
-  "usage.newThreadInTheCommand": "Új Thread a parancspalettában",
+  "usage.newThreadInTheCommand": "Új Thread a parancspalettán",
   "usage.startsAThread": "indít egy Threadet.",
   "usage.aRuntimeReportsUsageWhen": "A runtime a kör végén jelenti a használatot, és némelyik soha.",
   "usage.theLedgerCouldNotBe": "A ledgert nem sikerült beolvasni",
   "usage.readTheLedgerAgain": "Ledger újraolvasása",
   "usage.noRunsAreRecordedIn": "Ennek a gépnek a ledgerében nincs rögzített futás",
-  "usage.newPaneInTheCommand": "Új panel a parancspalettában",
+  "usage.newPaneInTheCommand": "Új panel a parancspalettán",
   "usage.opensAShellItsFinished": "megnyit egy shellt; a befejezett parancsai futások.",
-  "blockHeader.beganBeforeTheScrollback": "a visszagörgethető kimenet előtt kezdődött",
-  "blockHeader.beganBeforeTheScrollbackThe": "a visszagörgethető kimenet előtt kezdődött; itt az utolsó sor",
-  "blockHeader.beganBeforeTheScrollbackThe2":
-    "a visszagörgethető kimenet előtt kezdődött; itt az utolsó {rows} sor",
+  "blockHeader.beganBeforeTheScrollback": "a scrollback előtt kezdődött",
+  "blockHeader.beganBeforeTheScrollbackThe": "a scrollback előtt kezdődött; itt az utolsó sor",
+  "blockHeader.beganBeforeTheScrollbackThe2": "a scrollback előtt kezdődött; itt az utolsó {rows} sor",
   "blockHeader.rowFillDroppedAtThe": "a sorkitöltés elhagyva az ablak korlátjánál",
   "blockHeader.rowFillStopsAtOf": "a sorkitöltés itt megáll: {filled}/{rows} sor",
   "blockcards.tervinReceivedThisLineAt":
@@ -9440,7 +9567,7 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.kind.Workflow": "Workflow",
   "palette.kind.Notebook": "Notebook",
   "palette.kind.Text": "Szöveg",
-  "palette.kind.Workspace": "Workspace",
+  "palette.kind.Workspace": "Munkaterület",
   "palette.kind.Agents": "Agentek",
   "palette.kind.Terminal profiles": "Terminálprofilok",
   "palette.kind.Panes": "Panelek",
@@ -9461,7 +9588,7 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.pill.Partial": "Részleges",
   "providers.pill.Nothing answering": "Semmi nem válaszol",
   "board.itsSpec": "a Specje",
-  "branchPull.pushThere": "A push arról a repopéldányról menjen, amelyik ezen van.",
+  "branchPull.pushThere": "Pusholj abból a repopéldányból, amelyik ezen a branchen van.",
   "comments.failed": "{n, plural, one {egy megjegyzés} other {# megjegyzés}}",
   "settings.language": "Nyelv",
   "settings.language.system.now": "Ugyanaz, mint ezen a Macen, most {name}",
@@ -9524,8 +9651,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.filed1": "1 Task felvéve.",
   "settings.tabBar.top": "felül",
   "settings.tabBar.bottom": "alul",
-  "settings.tabBar.left": "balra",
-  "settings.tabBar.right": "jobbra",
+  "settings.tabBar.left": "bal oldalt",
+  "settings.tabBar.right": "jobb oldalt",
 };
 
 export const READ: LanguageFile["READ"] = {};

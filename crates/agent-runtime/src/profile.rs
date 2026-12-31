@@ -176,6 +176,11 @@ pub struct AgentProfile {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<String>,
+    /// The version of the Agent Client Protocol to ask this agent for; absent is 1. Under 2 the
+    /// agent runs its own commands and writes its own files, so the window cannot set it: the app
+    /// does, once a person confirmed it for this profile as it stands (spec 033 US3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_protocol: Option<u32>,
     /// A short label for the status rail, e.g. "work".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub badge: Option<String>,
@@ -201,6 +206,7 @@ impl AgentProfile {
             keep_on_quit: false,
             model: None,
             permission_mode: None,
+            acp_protocol: None,
             badge: None,
             sensitive: false,
         }
@@ -250,6 +256,7 @@ impl AgentProfile {
             keep_on_quit: false,
             model: None,
             permission_mode: None,
+            acp_protocol: None,
             badge: None,
             sensitive: false,
         }
@@ -835,6 +842,7 @@ fn candidates_from_codex() -> Vec<ImportCandidate> {
             keep_on_quit: false,
             model: None,
             permission_mode: None,
+            acp_protocol: None,
             badge: None,
             sensitive: false,
         },
@@ -865,6 +873,7 @@ fn candidates_from_muse() -> Vec<ImportCandidate> {
             keep_on_quit: false,
             model: None,
             permission_mode: None,
+            acp_protocol: None,
             badge: None,
             sensitive: false,
         },
@@ -896,6 +905,7 @@ fn candidates_from_acp_agents() -> Vec<ImportCandidate> {
                     keep_on_quit: false,
                     model: None,
                     permission_mode: None,
+                    acp_protocol: None,
                     badge: None,
                     sensitive: false,
                 },
@@ -1026,6 +1036,7 @@ fn parse_alias_line(line: &str) -> Option<(String, AgentProfile)> {
             keep_on_quit: false,
             model: None,
             permission_mode: None,
+            acp_protocol: None,
             badge,
             sensitive: name.contains("work") || name.contains("prod"),
         },
@@ -1082,6 +1093,7 @@ fn candidates_from_config_dirs(home: Option<&Path>) -> Vec<ImportCandidate> {
                 keep_on_quit: false,
                 model: None,
                 permission_mode: None,
+                acp_protocol: None,
                 badge: Some(suffix.to_string()),
                 sensitive: suffix.contains("work") || suffix.contains("prod"),
             },

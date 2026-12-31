@@ -48,7 +48,7 @@ import {
 } from "./themes";
 import type { AnsiPalette, TerminalPalette } from "./themes";
 import { relativeLuminance } from "./contrast";
-import { t } from "../lib/strings";
+import { listed, t } from "../lib/strings";
 
 /**
  * A palette being written, with every colour held as typed.
@@ -448,14 +448,14 @@ export function readItermColors(text: string, name: string): ForeignRead {
     ansi[key] = colours.get(`Ansi ${index} Color`)!;
   });
   const read =
-    (spaces.size > 0 ? ` Its colours are given in ${[...spaces].join(" and ")} and read as sRGB.` : "") +
-    (translucent.length > 0 ? ` ${translucent.join(", ")} carried transparency, which a palette has none of.` : "");
+    (spaces.size > 0 ? ` ${t("themefile.coloursAreGivenIn", { spaces: listed([...spaces]) })}` : "") +
+    (translucent.length > 0 ? ` ${t("themefile.carriedTransparency", { names: translucent.join(", ") })}` : "");
   const kept = new Set(required);
   const dropped = [...colours.keys()].filter((slot) => !kept.has(slot));
   const result = paletteFromDraft({
     id: themeIdFromName(name) || "iterm-theme",
     name: name.trim() || "iTerm2 theme",
-    note: `Imported from an iTerm2 colour scheme drawn for ${background}.${read}`,
+    note: t("themefile.importedFromIterm2", { background, read }),
     drawnFor: relativeLuminance(background) > LIGHT_BACKGROUND ? "light" : "dark",
     text: { foreground: colours.get("Foreground Color")!, cursor: colours.get("Cursor Color")! },
     ansi,

@@ -1100,6 +1100,7 @@ export default function App() {
       api.on<api.Delivery>("notification://delivery", (d) => {
         useWorkspace.setState({ failedDelivery: d.ok ? null : d });
       }),
+      api.on<Record<string, string | null>>("pane://codex-sessions", (found) => store().noteCodexSessions(found)),
       api.on<{ paneId: string; title: string; body: string }>("pane://notification", (p) => {
         // Always shown in Tervin's own notice rail, under Tervin's own words so the
         // program's text never reads as Tervin's. A macOS banner is the host's decision,
@@ -1241,7 +1242,7 @@ export default function App() {
         t.aside,
         t.muted,
       ]),
-      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program, p.content]),
+      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program, p.content, p.codexSession]),
     ]),
   );
   const restoreEnabled = useWorkspace((st) => st.appearance.restoreSession);
@@ -1794,8 +1795,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               running in them is (spec 051, US7 AS4). */}
           {pending.replaceWith && (
             <p className="text-[12px] text-muted-foreground" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
-              {pending.replaceWith.shells.length === 1 ? `${t("app.thisShellEnds")} ` : `${t("app.theseShellsEnd")} `}
-              {masked(pending.replaceWith.shells.join(", "))}.
+              {t("app.shellsEnd", { n: pending.replaceWith.shells.length, shells: masked(pending.replaceWith.shells.join(", ")) })}
             </p>
           )}
           {pending.running.length > 0 && (
@@ -2269,7 +2269,7 @@ export function finishedElsewhere(
   if (!newest) return "";
   const others = all.length - 1;
   return (
-    t("app.finishedInAPaneYou", { command: masked(newest.command), status: newest.status }) +
+    t("app.finishedInAPaneYou", { command: masked(newest.command), status: api.blockStatusWord(newest.status) }) +
     (others > 0 ? t("app.andMore", { others }) : "")
   );
 }
@@ -2655,7 +2655,7 @@ export function TabStrip({
               : running.length === 1
                 ? t("app.stillRunning", { masked: masked(running[0]!.command) })
                 : finished
-                  ? t("app.finishedStatus", { status: finished.status, command: masked(finished.command) })
+                  ? t("app.finishedStatus", { status: api.blockStatusWord(finished.status), command: masked(finished.command) })
                   : anyExited
                     ? t("app.aPaneInThisTab")
                     : undefined;
@@ -2664,12 +2664,12 @@ export function TabStrip({
         const activityBesidesPassword = !anyProgramBlocked
           ? activityBesidesProgram
           : anyBell || anyThreadWaiting
-            ? `${activityBesidesProgram}. ${t("app.tabProgramBlocked")}`
+            ? t("app.sentenceThen", { first: activityBesidesProgram ?? "", second: t("app.tabProgramBlocked") })
             : t("app.tabProgramBlocked");
         const activity = !anyPassword
           ? activityBesidesPassword
           : anyBell || anyThreadWaiting || anyProgramBlocked
-            ? `${activityBesidesPassword}. ${t("app.tabPassword")}`
+            ? t("app.sentenceThen", { first: activityBesidesPassword ?? "", second: t("app.tabPassword") })
             : t("app.tabPassword");
         /**
          * The same ladder as a shape and a colour, in that order.

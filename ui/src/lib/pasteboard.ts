@@ -97,18 +97,13 @@ export function clear(): void {
  * Characters are JavaScript's own `length`, which is UTF-16 code units: an emoji counts
  * as two. That is a size cue beside a preview rather than a measurement anybody compares,
  * and counting codepoints properly means walking the whole string — real work per row, on
- * a multi-megabyte paste, to change a digit nobody reads. Separated by locale, matching
- * the paste dialog's own sentence about the same number.
+ * a multi-megabyte paste, to change a digit nobody reads.
+ *
+ * Numbers and not words: this file imports nothing, so the picker says them in the language.
  */
-export function summarise(text: string): { preview: string; detail: string } {
+export function summarise(text: string): { preview: string; lines: number; characters: number } {
   const body = text.endsWith("\n") ? text.slice(0, -1) : text;
   const lines = body.split("\n");
   const preview = lines.find((line) => line.trim() !== "")?.trim() ?? "";
-  const characters = `${text.length.toLocaleString()} ${
-    text.length === 1 ? "character" : "characters"
-  }`;
-  return {
-    preview,
-    detail: lines.length > 1 ? `${lines.length} lines · ${characters}` : characters,
-  };
+  return { preview, lines: lines.length, characters: text.length };
 }

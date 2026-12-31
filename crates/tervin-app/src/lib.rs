@@ -22,6 +22,7 @@
     )
 )]
 
+pub mod acp_version;
 pub mod agent_blocks;
 pub mod agent_cli;
 pub mod agent_pause;
@@ -36,6 +37,7 @@ pub mod clarify;
 pub mod cli;
 pub mod clipboard_read;
 pub mod code_map;
+pub mod codex_panes;
 pub mod command_file;
 pub mod commands;
 pub mod config_watch;
@@ -1431,6 +1433,13 @@ pub fn run() -> anyhow::Result<()> {
             if let Err(e) = agent_pause::start(Arc::clone(&supervisor_state)) {
                 tracing::warn!("idle agents will not be paused: {e}");
             }
+            let codex_handle = handle.clone();
+            let told = codex_panes::start(Arc::clone(&supervisor_state), move |found| {
+                let _ = codex_handle.emit(codex_panes::SESSIONS_EVENT, found);
+            });
+            if let Err(e) = told {
+                tracing::warn!("no Codex session of a pane will be offered again: {e}");
+            }
 
             // Background work becomes visible from here on. The startup prune has
             // already finished by now and the first index walk may still be running —
@@ -1688,6 +1697,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::unknot_campaign_spec,
             commands::unknot_bundle,
             commands::warden_probe,
+            commands::warden_coverage,
             commands::proofmesh_watch_start,
             commands::extension_list,
             commands::ghostty_config,
@@ -1790,6 +1800,7 @@ pub fn run() -> anyhow::Result<()> {
             phone::phone_pair_answer,
             phone::phone_forget,
             commands::agents_add_acp,
+            commands::agent_acp_version,
             commands::agents_add_local_model,
             commands::agents_save_profiles,
             commands::thread_start,
@@ -1872,6 +1883,7 @@ pub fn run() -> anyhow::Result<()> {
             // the work model: a Spec is its file and its review state
             work::spec_list,
             work::spec_read,
+            work::spec_trace_warden,
             work::spec_save,
             work::spec_approve,
             work::question_resolve,

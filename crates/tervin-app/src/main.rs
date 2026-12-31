@@ -48,8 +48,8 @@ fn main() {
     // window or database, because this process is started dozens of times during a
     // session and must do nothing but answer and exit.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(socket) = agent_runtime::claude::hooks::hook_socket_from_args(&args) {
-        std::process::exit(agent_runtime::claude::hooks::run_hook_client(&socket));
+    if let Some(code) = agent_runtime::claude::hooks::run_hook(&args) {
+        std::process::exit(code);
     }
 
     // The stand-in's `TMUX`, where a `claude` that was given it started this. Anything that opens

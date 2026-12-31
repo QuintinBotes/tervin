@@ -15,7 +15,7 @@ takes the case ("v priestore „{name}“").
 
 Tervin's own nouns, with their capital, declined where Slovak developers would: Block (Blocku,
 Blocky, Blockov), Thread (Threadu, Thready, Threadov), Rules (Tervin Rules, not declined), Ledger,
-Board, Review, Graph, Task (Tasku, Tasky), Spec, Role, Run, Launchpad, Sleepy Mode.
+Board, Review, Graph, Task (Tasku, Tasky), Spec, Launchpad, Sleepy Mode.
 
 What Slovak developers say in English: agent, shell, commit, diff, endpoint, hook, hunk, prompt,
 pull request, push, pull, rebase, remote, runtime, scrollback, stash, token, trigger, upstream,
@@ -78,3 +78,12 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | waiting on you | čaká na vás | |
 | window | okno | |
 | workspace | pracovný priestor | |
+| Run | beh | the view: Behy |
+| role | rola | |
+| warning | varovanie | |
+| skill | skill | |
+| supervisor | supervízor | |
+| build | build | |
+| match (of a pattern) | nájsť zhodu, riadok so zhodou | not zhodný, which is identical |
+| acknowledge | vziať na vedomie | |
+| flaky | nestabilný | |

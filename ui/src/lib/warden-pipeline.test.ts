@@ -218,7 +218,7 @@ describe("the agent step", () => {
     });
 
     // One key, two endpoints, and the difference is whether the window's page text and its
-    // screenshots leave the machine. A run says which before it spends twenty minutes.
+    // screenshots leave the machine. A run says which before it spends the time.
     expect(cloud.output).toContain("api.openai.com");
     expect(local.output).toContain("http://127.0.0.1:1234/v1");
     expect(local.output).not.toContain("api.openai.com");
@@ -464,6 +464,7 @@ interface Summary {
   endpoint_sentence: string | null;
   store: string;
   execution_id: string | null;
+  failures: { name: string; why: string }[];
   steps: {
     name: string;
     argv: string[] | null;
@@ -501,6 +502,38 @@ describe("run.json, the step summary a Run's trace reads", () => {
     expect(written.steps[0]!.exit).toBeNull();
     expect(written.steps[0]!.argv).toBeNull();
     expect(written.steps[0]!.refused_because).toContain("nothing to convert");
+  });
+
+  it("the_summary_names_the_execution_id_ingest_printed", () => {
+    const out = temporary();
+    // The lines Warden's `ingest` prints, in its order, with one key nothing answered.
+    const warden = fakeWarden([
+      "ingested 1358 result(s) from 2 report(s) as EXEC-af84b7fe",
+      "linked 8 requirement(s)",
+      "unlinked: REQ-ONE ui/src/gone.test.ts::a test nobody runs",
+    ]);
+    const ran = run(["--suite", "ingest", "--warden", warden], {}, out);
+
+    expect(ran.status, ran.output).toBe(1);
+    const written = summary(out);
+    expect(written.execution_id).toBe("EXEC-af84b7fe");
+    // The step's exit was 0, so the summary has to say why the run was not.
+    expect(written.steps[0]!.exit).toBe(0);
+    expect(written.failures.map((failure) => failure.name)).toEqual(["ingest"]);
+    expect(written.failures[0]!.why).toContain("1 unlinked requirement key");
+  });
+
+  it("a_run_told_where_the_desktop_reports_are_reads_no_other_lanes", () => {
+    const lane = temporary();
+    writeFileSync(join(lane, "old.json"), "{}");
+    const own = run(["--suite", "convert", "--dry-run"], { WARDEN_E2E_REPORTS: lane });
+    const told = run(["--suite", "convert", "--dry-run", "--e2e-reports", temporary()], { WARDEN_E2E_REPORTS: lane });
+    expect(own.output).toContain("e2e-old.json");
+    expect(told.output).not.toContain("e2e-old.json");
+    // The lane writes to its own folder, so the ones read here would be an earlier lane's.
+    const both = run(["--suite", "e2e,convert", "--dry-run", "--e2e-reports", lane]);
+    expect(both.status).not.toBe(0);
+    expect(both.output).toContain("without the e2e step");
   });
 
   it("a_dry_run_writes_no_summary", () => {

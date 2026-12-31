@@ -82,7 +82,7 @@ import { CoveredText } from "../design/tervin/Covered";
 import { t } from "../lib/strings";
 import { formatDuration } from "../lib/time";
 import { borderForKind, threadStatus, tierRung, type ThreadStatus } from "../lib/threadstate";
-import { countOf, formatBytes, toneForStatus, truncationReason } from "./BlocksPanel";
+import { formatBytes, toneForStatus, truncationReason } from "./BlocksPanel";
 import { Shortcut } from "./Shortcut";
 import { Runs } from "../design/tervin/Literal";
 
@@ -400,17 +400,14 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
                   : t("contextInspector.passed", { passed: block.tests.passed })}
               </Badge>
             )}
-            {/* `countOf` and not an interpolated plural: the errors chip read "1 errors"
-                for a release because its noun was written into the string, and a second
-                copy of that string here is a second chance to get it wrong. */}
             {block.error_count > 0 && (
               <Badge variant="outline" className="text-destructive tabular-nums">
-                {countOf(block.error_count, "error")}
+                {t("count.errors", { n: block.error_count })}
               </Badge>
             )}
             {block.warning_count > 0 && (
               <Badge variant="outline" className="tabular-nums">
-                {countOf(block.warning_count, "warning")}
+                {t("count.warnings", { n: block.warning_count })}
               </Badge>
             )}
           </div>
@@ -637,6 +634,12 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
         {/* The honesty rule at its smallest: an observation is never drawn as a gate,
             and the word is expandable rather than being two syllables nobody can ask
             about. */}
+        {request.unconfirmed && (
+          <Badge variant="outline" className="text-muted-foreground" title={t("gate.unconfirmed.why")}>
+            <Eye aria-hidden />
+            {t("gate.unconfirmed")}
+          </Badge>
+        )}
         {!request.interceptable && (
           <Badge variant="outline" className="text-muted-foreground" title={t("inspector.observed.why")}>
             <Eye aria-hidden />

@@ -58,3 +58,21 @@ Codex has is not known, so nothing is offered. What was seen, by name only:
 
 What decides it: a person starts `codex` in a pane, sends one message, and runs `lsof -p <its pid>`. One
 lock held by that process is one exact session. None means the shared server has it.
+
+**Seen on 2026-12-30**, Codex 0.180.0 on macOS, started as `codex -s read-only -m gpt-6-luna` in a tmux pane, two
+one-word turns. All of it is `lsof -p <pid>` of the process in the pane:
+
+- Before any message it already holds `thread-writer-locks/<uuid>.lock`. After the first message it also holds that
+  session's `sessions/…/rollout-<time>-<uuid>.jsonl`, with the same uuid.
+- After `/new` it holds both locks, the old and the new, and after a message there both rollout files. Which of the
+  two is on screen cannot be read from them.
+- Killed with SIGKILL, then `codex resume <uuid>`: the conversation came back, under the same uuid and lock.
+- A second `codex resume <uuid>` while the first runs says "This conversation is open in another app", and offers
+  to retry or fork. It does not write to it.
+- The shared background server was not running; how a pane looks while it runs is not seen.
+
+**Built on it, 2026-12-30.** `codex_panes.rs` looks each 15 s, the interval idle agents are looked at, and tells the windows; a
+window saves a change 1.2 s later. Not at the save itself: that would hold a save up for a daemon that does not answer, and
+a later save could then be written before an earlier one. No IPC command, no schema and no shell hook changed: one event more,
+from the host to the window. So no Codex review, by the task's own rule. Not known, and so not offered: Codex from npm (its
+leader is `node`), under `tmux`, suspended, on the shared server, or in another home. No real Codex was run for this part.

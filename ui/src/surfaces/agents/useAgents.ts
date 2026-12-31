@@ -660,7 +660,7 @@ export function useAgents() {
       const record = view.storedOnly === true && view.info === null;
       const phase = phases.get(view.id);
       // The phase holds nothing on a runtime that asks nobody, so there it is only observed.
-      const clause = phase && running ? (status.enforceable ? phase : `${phase} · observed`) : null;
+      const clause = phase && running ? (status.enforceable ? phase : `${phase}${t("plan.state.observedSuffix")}`) : null;
       const lastTs = view.events[view.events.length - 1]?.ts;
       const lastAt = lastTs ? Date.parse(lastTs) : null;
 
@@ -848,9 +848,17 @@ export function useAgents() {
         who: whoAsked(request.actor, profiles),
         held: held === null ? null : t("inbox.held", { age: held }),
         gate: {
-          word: stoppable ? t("gate.stoppable") : t("gate.unstoppable"),
-          why: stoppable ? t("inbox.gate.stoppable.why") : t("inbox.gate.unstoppable.why"),
-          stoppable,
+          word: request.unconfirmed
+            ? t("gate.unconfirmed")
+            : stoppable
+              ? t("gate.stoppable")
+              : t("gate.unstoppable"),
+          why: request.unconfirmed
+            ? t("gate.unconfirmed.why")
+            : stoppable
+              ? t("inbox.gate.stoppable.why")
+              : t("inbox.gate.unstoppable.why"),
+          stoppable: stoppable && !request.unconfirmed,
         },
         risk: { level: request.risk.level, tone: riskTone(request.risk.level) },
         action: request.action,
@@ -867,7 +875,11 @@ export function useAgents() {
             ? t("inbox.reach.none.why")
             : (request.blast?.named ?? []).map((p) => p.text).join("\n"),
         stages: request.stages,
-        observed: stoppable ? null : t("inbox.observed"),
+        observed: request.unconfirmed
+          ? t("gate.unconfirmed.why")
+          : stoppable
+            ? null
+            : t("inbox.observed"),
         tooLate: reaches ? null : t("inbox.tooLate"),
         deadline: deadlineKind(request, now),
         detail:

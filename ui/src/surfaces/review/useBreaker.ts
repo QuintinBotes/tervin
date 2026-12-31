@@ -95,10 +95,10 @@ export function useBreaker(read: ReturnType<typeof useBreakerSession>) {
       text: [
         `${h.id}: ${h.claim}`,
         t("breaker.blames", { blames: h.blames ?? t("breaker.nothingNamed") }),
-        h.cites ? t("breaker.cites", { cites: h.cites }) : h.undocumented ? `undocumented: ${h.undocumented}` : t("breaker.citesNothing"),
+        h.cites ? t("breaker.cites", { cites: h.cites }) : h.undocumented ? t("breaker.undocumented", { what: h.undocumented }) : t("breaker.citesNothing"),
         h.status,
         h.verdict && t("breaker.verdict", { verdict: h.verdict.verdict }),
-        !!h.acknowledged && "acknowledged",
+        !!h.acknowledged && t("breaker.acknowledged"),
       ].filter(Boolean).join("; "),
       // The claim is the agent's; `cb` alone writes the acknowledgement and names nobody in it.
       tag: h.acknowledged ? t("breaker.claimReportedByTheAgent") : tag(undefined),

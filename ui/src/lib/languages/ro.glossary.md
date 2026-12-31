@@ -64,3 +64,10 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | verdict | |
 | waiting on you | vă așteaptă | |
 | window | fereastră | |
+| graph | graf | |
+| Agents (the surface) | Agenți | |
+| space | spațiu | |
+| rail | bară | |
+| staged | în index | |
+| muted | pe mut | |
+| held (a Thread, a prompt) | reținut | |

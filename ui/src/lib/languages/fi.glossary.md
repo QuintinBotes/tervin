@@ -8,7 +8,7 @@ A `{name}` is never inflected: the sentence is built so that it stands in the no
 ## Stays as it is
 
 Tervin's own nouns, with their capital: Block, Thread, Rules (Tervin Rules), Ledger, Board, Review,
-Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode. They inflect as Finnish words (Threadin, Taskiin, Specissä).
+Graph, Task, Spec, Run, Launchpad, Sleepy Mode. They inflect as Finnish words (Threadin, Taskiin, Specissä).
 
 What Finnish developers say in English: commit, diff, hunk, push, pull, pull request, rebase, merge, stash, shell,
 runtime, hook, token, endpoint, worktree, scrollback, upstream, remote.
@@ -78,3 +78,11 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | waiting on you | odottaa sinua | |
 | window | ikkuna | |
 | workflow | työnkulku | |
+| role | rooli | |
+| host (the agent program) | isäntäohjelma | |
+| tile | laatta | |
+| effort | panostus | |
+| snapshot | tilannekuva | |
+| well | terminaalin pinta | |
+| store | varasto | |
+| circuit-breaker | circuit-breaker | a program name |

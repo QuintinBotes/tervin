@@ -35,6 +35,18 @@ export type BlockStatus =
   | "interrupted"
   | "unknown";
 
+/** A status in the interface's language. A notebook's comes out of a file, so another word is shown as written. */
+export function blockStatusWord(status: string): string {
+  switch (status) {
+    case "running": return t("blockStatus.running");
+    case "succeeded": return t("blockStatus.succeeded");
+    case "failed": return t("blockStatus.failed");
+    case "interrupted": return t("blockStatus.interrupted");
+    case "unknown": return t("blockStatus.unknown");
+    default: return status;
+  }
+}
+
 export type Severity = "error" | "warning" | "info" | "hint";
 
 export interface TestSummary {
@@ -475,6 +487,11 @@ export interface ApprovalRequest {
   reason: string;
   interceptable: boolean;
   /**
+   * The agent waits for the answer and then acts itself, and nothing in its protocol confirms that
+   * a refusal stopped it (ACP 2). `interceptable` stays true, because the answer does reach it.
+   */
+  unconfirmed?: boolean;
+  /**
    * When the thing that asked stops waiting, if it ever does.
    *
    * **Absent means it waits for as long as you take** — an ACP agent blocked on
@@ -739,6 +756,8 @@ export interface AgentProfile {
   permission_mode?: string | null;
   badge?: string | null;
   sensitive: boolean;
+  /** The ACP version a person confirmed for it. Absent is 1. Only the host writes it. */
+  acp_protocol?: number;
 }
 
 /**
@@ -905,6 +924,17 @@ export interface LaunchOptions {
   modes: LaunchChoice[];
 }
 
+/** Mirrors `AcpProfile` in `crates/tervin-app/src/acp_version.rs`. History, never a capability. */
+export interface AcpProfile {
+  profile_id: string;
+  runtime_id: string;
+  version: number;
+  /** What starts it, quoted as a shell would read it. */
+  program: string;
+  last_session_at: string | null;
+  first_answer_at: string | null;
+}
+
 export interface AgentsOverview {
   profiles: AgentProfile[];
   default_profile: string | null;
@@ -928,6 +958,10 @@ export interface AgentsOverview {
    * refusal.
    */
   model_selection: Record<string, CapabilityLevel>;
+  /** The runtimes that speak the Agent Client Protocol. */
+  acp_runtimes?: string[];
+  /** Each profile of one: the version it is asked for, and what was seen of it. */
+  acp?: AcpProfile[];
   /** Whether each runtime can fork a Thread, as {@link model_selection} is. Absent is "not known". */
   forks?: Record<string, CapabilityLevel>;
   /** Whether each runtime takes a picture with a prompt, as {@link model_selection} is. Absent is "not known". */
@@ -4518,6 +4552,10 @@ export const auditUnrecorded = () => invoke<AuditRecord[]>("audit_unrecorded");
 
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
+
+/** The ACP version `shown` asks its agent for from its next session on. Refused if it changed. */
+export const agentAcpVersion = (shown: AgentProfile, version: 1 | 2) =>
+  invoke<AcpProfile[]>("agent_acp_version", { id: shown.id, version, shown });
 
 /** An agent host whose plugin list Tervin reads (spec 004). */
 export type PluginHost = "claude" | "codex" | "muse";
@@ -8586,7 +8624,18 @@ export interface TraceRow {
   test_keys: string[];
   tag: string;
   sub: string;
+  /** The execution behind a Warden word. */
+  execution_id: string | null;
 }
+
+/** A Spec's rows with Warden's answers, and the Run that made each execution still known here. */
+export interface WardenTrace {
+  rows: TraceRow[];
+  runs: Record<string, string>;
+}
+/** On a press only: runs the Warden CLI at `shown`, and nothing where that is not it any more. */
+export const specTraceWarden = (specId: string, shown: string) =>
+  invoke<WardenTrace>("spec_trace_warden", { specId, shown });
 
 /** What `specApprove` did, or why it did nothing. */
 export interface SpecApproval {
@@ -9731,10 +9780,28 @@ export interface WardenProbe {
   cli: string;
   found: boolean;
   store: string;
+  store_found: boolean;
   version: string | null;
   note: string | null;
 }
 export const wardenProbe = (shown: string | null) => invoke<WardenProbe>("warden_probe", { shown });
+
+/** Warden's answer about its whole store (spec 019 US4). `status` is Warden's own word. */
+export interface WardenOverview {
+  store: string;
+  requirements: {
+    id: string;
+    title: string;
+    status: string;
+    linked_keys: string[];
+    unlinked_keys: string[];
+    latest: { execution_id: string; started_at: string } | null;
+  }[];
+  flaky: { key: string; quarantined: boolean; quarantine_events: number }[];
+}
+/** On a press only, as `specTraceWarden`. */
+export const wardenCoverage = (shown: string, store: string) =>
+  invoke<WardenOverview>("warden_coverage", { shown, store });
 /** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
 export const memoryAppend = (project: string, text: string) =>
   invoke<NoteChange>("memory_append", { project, text });

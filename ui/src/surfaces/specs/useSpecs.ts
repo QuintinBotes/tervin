@@ -77,12 +77,14 @@ export const TRACE_EMPTY =
 /**
  * One Traceability row as drawn: the hops, the tag and the sub (spec 023 US1).
  *
- * A Warden word is drawn only beside the execution that observed it; without one in the sub
- * the row is `Open`, because a word nothing observed is the claim this panel exists to refuse.
+ * A Warden word that says a test ran is drawn only beside the execution that observed it;
+ * without one in the sub the row is `Open`, because a word nothing observed is the claim this
+ * panel exists to refuse. `Not tested` and `Unlinked` claim no such thing.
  */
-export function traceLine(row: api.TraceRow): { line: string; tag: string; sub: string; met: boolean } {
+export function traceLine(row: api.TraceRow): { line: string; tag: string; sub: string; tone: string } {
   const hop = (items: string[], none: string) => (items.length > 0 ? items.join(", ") : none);
-  const observed = row.tag === "Open" || row.tag === "Met" || row.sub.startsWith("per warden ingest ");
+  const observed = ["Open", "Met", "Not tested", "Unlinked"].includes(row.tag) || row.sub.startsWith("per warden ingest ");
+  const tag = observed ? row.tag : t("specs.open");
   return {
     line: [
       `${row.requirement_id} ${row.text}`,
@@ -90,9 +92,9 @@ export function traceLine(row: api.TraceRow): { line: string; tag: string; sub: 
       row.task_keys.length > 0 ? t("specs.task", { taskKeys: row.task_keys.join(", ") }) : t("specs.noTask"),
       hop(row.test_keys, t("specs.notWritten")),
     ].join("  ->  "),
-    tag: observed ? row.tag : t("specs.open"),
+    tag,
     sub: row.sub,
-    met: observed && row.tag === "Met",
+    tone: tag === "Met" || tag === "Observed passing" ? "text-success" : tag === "Failed" ? "text-destructive" : "text-muted-foreground",
   };
 }
 
@@ -729,7 +731,7 @@ export function useSpecs(): SpecsView {
             t("specs.ofThemChangedInThe", { changed: did.changed }),
           did.done_in_file > 0 && t("specs.alreadyTickedInTheFile", { doneInFile: did.done_in_file }),
           did.not_imported > 0 &&
-            t("specs.notImported", { did: did.not_imported === 1 ? "1 line" : t("specs.lines", { notImported: did.not_imported }) }),
+            t("specs.linesNotImported", { n: did.not_imported }),
         ]
           .filter(Boolean)
           .join(" ");
@@ -741,7 +743,7 @@ export function useSpecs(): SpecsView {
     () =>
       withFeature(async (project, id) => {
         const ticked = await api.speckitSaveTicks(project, id);
-        return t("specs.tickedInTasksMd", { ticked: ticked === 1 ? "1 line" : t("specs.lines2", { ticked }) });
+        return t("specs.linesTicked", { n: ticked });
       }),
     [withFeature],
   );
@@ -753,7 +755,7 @@ export function useSpecs(): SpecsView {
         const [mine, before] = [reading.current, landed.current];
         try {
           const saved = await api.clarificationsWrite(project, id, shownHash ?? "");
-          return t("specs.savedIntoSpecMd", { saved: saved === 1 ? "1 answer" : t("specs.answers", { saved }) });
+          return t("specs.answersSaved", { n: saved });
         } catch (e) {
           // Beside the answers it left unsaved as well as in the notice, which goes away.
           // Not beside a file read since: the refusal was about the one before it.

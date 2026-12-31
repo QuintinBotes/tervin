@@ -366,7 +366,7 @@ export function AppearanceSection() {
       <Group
         // "Off" rather than "0%": a slider at one end reads as a setting that is doing
         // nothing to a small degree, and this one is doing nothing at all.
-        label={t("appearance.dimInactivePanes", { inactivePaneDim: a.inactivePaneDim > 0 ? `${Math.round(a.inactivePaneDim * 100)}%` : "off" })}
+        label={a.inactivePaneDim > 0 ? t("appearance.dimInactivePanes", { inactivePaneDim: `${Math.round(a.inactivePaneDim * 100)}%` }) : t("appearance.dimInactivePanesOff")}
         // Off by default because it earns its place at four panes, and the ceiling is
         // where it is because the fade covers the bell's mark on the pane border too,
         // a bell that rang where you were not looking is the one worth seeing. Both are

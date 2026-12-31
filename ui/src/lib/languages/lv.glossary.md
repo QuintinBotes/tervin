@@ -78,3 +78,10 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | window | logs | |
 | workflow | darbplūsma | |
 | workspace | darbvide | |
+| host (the agent program) | aģenta programma | |
+| host (Tervin's own process) | Tervin pamatprocess | |
+| acknowledge | pieņemt zināšanai | |
+| confirm | apliecināt | apstiprināt is approve |
+| well | terminālis | |
+| flaky | nestabils | |
+| withheld | aizturēts | |

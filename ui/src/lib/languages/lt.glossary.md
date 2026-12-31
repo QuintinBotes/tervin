@@ -78,3 +78,9 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | sprendimas | |
 | waiting on you | laukia jūsų | |
 | window | langas | |
+| focused pane | pasirinktas skydelis | |
+| merge | sulieti | the queue: suliejimo eilė |
+| enable | įjungti | |
+| GitHub issue | issue | |
+| stack (the plugin) | stack | a name |
+| refuse (a request) | atmesti | not atsisakyti |

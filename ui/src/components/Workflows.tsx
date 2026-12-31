@@ -772,7 +772,7 @@ function RunView({
                     {record
                       ? record.exitCode === null
                         ? record.status
-                        : t("workflows.exit", { status: record.status, exitCode: record.exitCode })
+                        : t("workflows.exit", { status: api.blockStatusWord(record.status), exitCode: record.exitCode })
                       : current
                         ? // Where in the step it is, is the sentence above: written once
                           // by `describeStepRun`, so this row does not get a second

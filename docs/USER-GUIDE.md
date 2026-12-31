@@ -186,7 +186,9 @@ you, and a refusal stops it. Each one gets its own git worktree on a `tervin/` b
 choose the project directory.
 
 An agent you type into a pane yourself, such as `claude`, is still recorded as a Thread, but
-Tervin did not start it and cannot gate it.
+Tervin did not start it and cannot gate it. After a restart that ended it, the pane offers the command that
+continues a Claude Code or Codex session, and runs nothing itself. For Codex only where exactly one session was open
+in it, so not after `/new`.
 
 **Observed** means Tervin saw an action and could not stop it. Where a runtime waits for Tervin's
 answer, the interface says approved or denied; where it does not, it says observed, and never

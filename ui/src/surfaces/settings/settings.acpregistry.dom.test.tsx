@@ -317,6 +317,28 @@ describe("what the person reads before Add", () => {
     expect(mark.parentElement!.textContent).not.toContain("Tervin gates");
   });
 
+  it("an_acp_agent_is_said_to_be_gated_only_after_a_session_opened_at_version_1", async () => {
+    const own = profile({ runtime_id: "gemini-cli-acp", binary: "gemini" });
+    const found = discovery({ path: "/opt/bin/gemini" });
+    const chip = async (row: Partial<api.AcpProfile>, ...others: api.AcpProfile[]) => {
+      const acp = [...others, { profile_id: own.id, runtime_id: own.runtime_id, version: 1, program: "gemini", last_session_at: null, first_answer_at: null, ...row }];
+      useWorkspace.setState({
+        agents: { profiles: [own], acp, acp_runtimes: [own.runtime_id] } as unknown as api.AgentsOverview,
+        agentsDiscovery: { discovered: [found], import_candidates: [] } as unknown as api.AgentsDiscovery,
+      });
+      await openAgents();
+      const drawn = screen.queryByText("Tervin gates") !== null;
+      cleanup();
+      return drawn;
+    };
+    expect(await chip({})).toBe(false);
+    expect(await chip({ last_session_at: "2026-12-30T12:00:00Z" })).toBe(true);
+    expect(await chip({ version: 2, last_session_at: "2026-12-30T12:00:00Z" })).toBe(false);
+    // The chip is the agent's, and one of its profiles is not gated.
+    const two = { profile_id: "two", runtime_id: own.runtime_id, version: 2, program: "gemini", last_session_at: null, first_answer_at: null };
+    expect(await chip({ last_session_at: "2026-12-30T12:00:00Z" }, two)).toBe(false);
+  });
+
   it("agent_tools_and_look_again_name_the_runner_they_found", async () => {
     const answer = { discovered: [discovery()], import_candidates: [] } as unknown as api.AgentsDiscovery;
     vi.spyOn(api, "agentsDiscovery").mockResolvedValue(answer);

@@ -19,6 +19,9 @@ agent over a real pipe in `acp_session.rs`.
 
 ## Deferred out of 033: ACP 2 and the version switch (the coordinating session's decision, 2026-11-16)
 
+**Superseded on 2026-12-30**: the owner asked for US2 and US3 to be built now. The design is "Re-read and re-plan,
+2026-12-30" at the end of this file. What follows stays as the record of why they waited.
+
 After two design rounds on each of its three surfaces (`reviews/*-review-round{1,2}.md`, round 2 recorded at `dc53b498`),
 the coordinating session, which holds this spec's architecture decisions, took **ACP 2 support (US2) and the version-2
 switch with its protocol record (US3)** out of 033. This overrides the parts of this plan, `research.md`, `data-model.md`
@@ -246,3 +249,93 @@ The three design reviews, each with a written plan and briefs the coordinating s
 
 MRTR (T049 to T052) was built on 2026-12-22 under the owner's one-review rule: `reviews/us4-mrtr.md` is the plan and
 `reviews/us4-mrtr-review-round1.md` the review of the built diff.
+
+## Re-read and re-plan, 2026-12-30 (US2 and US3, #843)
+
+Read at `agentclientprotocol/agent-client-protocol` commit `507bb6e5` (2026-12-26): `schema/v2/schema.json` and
+`docs/protocol/v2/`, schema version **2.0.0-beta.9**, and `@agentclientprotocol/sdk` **2.16.1**, whose v2 entry point is
+`experimental/v2`. ACP 2 is still in Preview and not frozen. Where this section and the older parts of this plan,
+`research.md`, `data-model.md`, `reviews/us2-gate.md` or `reviews/us3-switch.md` differ, this section wins.
+
+### What the schema says that the tasks did not
+
+1. `initialize` sends `{protocolVersion, info: {name, version}, capabilities}`; `info` is required. The result's
+   `capabilities.session` holds `prompt.image` and `mcp.stdio`/`mcp.http` as objects whose presence is the support. There
+   is no SSE. An agent answers the highest version it has at or below the one asked for, or `-32022` with
+   `{requested, supported}`.
+2. `session/load` is gone and `session/resume` is baseline. Without `replayFrom` it replays nothing, and the current
+   `state_update` arrives **before** its response. D9 withheld resume; that reason is gone, so it is built.
+3. `session/set_mode` and `current_mode_update` are gone. The mode is the configuration option with `category: "mode"`,
+   set by `session/set_config_option` and changed by `config_option_update`.
+4. `session/prompt` answers `{messageId}` when the prompt is inserted and says nothing about the end of the turn. A busy
+   agent may not refuse one: it inserts it or holds it. An error means it was not inserted.
+5. `state_update` is `running`, `requires_action`, `idle` (with an optional `stopReason`, one of which is `error`) or
+   `unknown`. `idle` without a reason is neither a success nor a failure.
+6. `tool_call` is gone. `tool_call_update` is an upsert: a missing field is unchanged and `null` clears it.
+   `completed`, `failed` and `cancelled` are final. A refused call is reported `cancelled` or `failed`.
+7. Whole-message upserts (`agent_message`, `agent_thought`) stand beside chunks, and every chunk names its message. Plans
+   are `plan_update` and `plan_removed`. A sub-agent reports under a session id of its own.
+8. `session/request_permission` has a required `title`, an optional `description` and a `subject`: a `command` with an
+   absolute `cwd`, or a `tool_call` carrying a patch. The answer `cancelled` is the one the protocol says the agent must
+   not proceed after. The agent withdraws a question with `$/cancel_request`, and Tervin then answers `cancelled`.
+9. The client's `fs/*` and `terminal/*` methods are gone. The agent runs its own commands and writes its own files.
+10. **Nothing in the protocol confirms that an agent acted on an answer.** That is unchanged since round 2, and it is
+    why no ACP 2 claim here says a refusal stopped anything.
+
+### The design, by review finding
+
+US2 (`reviews/acp-v2-gate-review-round2.md`):
+
+- **N1, surfaces that draw a gate.** The adapter hands the arbiter an `Unconfirmed` beside the request (a trait method of
+  its own, `decide_unconfirmed`, so no other adapter changes). The arbiter keeps the request answerable
+  (`interceptable: true`) and marks it `unconfirmed`, with `risk.enforceable: false`. The sheet, the card, the inspector,
+  the banner and the phone say "The agent waits for your answer and runs this itself. Tervin passes the answer on and
+  cannot confirm that a refusal stops it." A refusal is reported `Delivery::PassedOn`, never `Stopped`, so the Ledger
+  holds no `EnforcedDeny` and no `EnforcedUnanswered` for it. `permission.denied` carries a fourth authority,
+  `tervin_unconfirmed`, which Specs, the handoff and the SCF export draw as answered and not as stopped.
+- **N2, timeline rated below the sheet.** There is one rating. The arbiter calls the adapter back with the assessment the
+  sheet will show, before the request can be answered, and the timeline's `permission.requested` is made from that. The
+  adapter rates for itself only where nobody is asked.
+- **N3, unanswered drawn as refused.** The disposition kept for a call is `Refused` or `Unanswered`, and the later
+  sentences and the bridge's reason are chosen from it. None says the agent does not proceed.
+- **N4, a pending call drawn as done.** Under 2 a pending call gives `tool.requested`, `command.proposed` or
+  `patch.proposed` and moves no state. `file.read`, `patch.applied` and `command.completed` need `completed`.
+- **N5, the count.** "has asked N time(s)" under 2, and never "honoured".
+- Every request a version 2 agent makes is `HumanOnce`: a deny rule may refuse it and only a person allows it, once.
+  With no `allow_once` option, or two options under one id, it is `RefuseOnly`. Every refusal is sent as `cancelled`.
+- Command subjects are classified in their own `cwd`. A `cwd` that is missing or relative, or outside the project, is
+  said on the sheet. A tool call's patch is merged with what the call said before. An edit is rated as writes to the
+  files it names and a read as a read. What cannot be placed is `Subject::Opaque`, High, and is kept.
+- An agent that reports a refused or unanswered call as running or completed gets one Warning, and the session's bridge
+  becomes `Unsupported` with that sentence. Before that a version 2 bridge is `Partial`, whatever happened.
+- Discovery keeps today's level for ACP 1. A profile that asks for 2 is not launched by a routine, whose rule is that a
+  request is held bindingly.
+
+US3 (`reviews/protocol-record-review-round2.md`):
+
+- **N1 and N2, what is confirmed and when it is saved.** No token. `agent_acp_version(id, version, shown)` takes the
+  whole profile the sheet was drawn from and compares it with the one in force, under the lock every profile save,
+  add and reload already takes (`secret_address.changing()`), and saves before the lock is let go. Any difference
+  refuses. `agents_save_profiles` cannot set the version: the host's own value is put back, and a profile at 2 whose
+  program, arguments, environment or runtime changed goes back to 1. The owner's own edit of `agents.toml` stands.
+- **N3, another target's answer.** The record `protocol.seen.<runtime id>` keeps an entry per profile, program and
+  version, so an answer stays with the program that gave it.
+- **N4, "nothing runs".** The sheet says Tervin closes the connection before it starts a session and does not retry.
+- **N5, the lift.** No record raises a capability. R5 and this plan's older "until observed" lines are superseded.
+- **N6, layouts.** The MCP record keeps the layout it has. The new layout is for ACP agents only.
+
+### Dropped, and why
+
+- T029, a live Gemini: no live agent is run here.
+- T041, the discovery lift: `reviews/us3-switch.md` E2 dropped it and nothing asks for it.
+- T046, the Muse and Codex rows: neither speaks ACP under Tervin; no record of their versions exists to draw.
+- T067, the token issuer: replaced by the compare-and-save above.
+- Replaying a session on resume, `delete`, `fork`, elicitation, `terminal_update` output, background work and usage: not
+  needed for a session, and each unmodelled update leaves one `runtime.unclassified` row per kind.
+
+### Tests
+
+`crates/agent-runtime/tests/acp_v2_sdk.rs` drives an agent built on the official SDK (`tests/fixtures/acp_v2_agent.mjs`)
+over a real pipe. `crates/agent-runtime/tests/acp_v2_malformed.rs` keeps a hand-written agent for what the SDK refuses to
+send. The SDK is a devDependency pinned exactly at 2.16.1. A test returns early, naming what is missing, without node or
+the SDK. Neither agent is a vendor's: ACP 2 has not been seen working with one, and no document here says it has.

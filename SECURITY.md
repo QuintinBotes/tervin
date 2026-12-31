@@ -46,7 +46,11 @@ security property. Where Tervin can see an action but not prevent it, the UI say
 Two runtimes give Tervin a real pre-execution gate. They are not equally strong.
 
 **ACP** (`session/request_permission`): the agent asks and *blocks* waiting for the answer. If
-Tervin never answers, the agent never proceeds. This is the strongest gate available.
+Tervin never answers, the agent never proceeds. This is the strongest gate available. It is version 1 of the
+protocol, which is what Tervin asks for. **Under ACP 2**, asked for only for a profile where you confirmed it, the agent
+still asks and waits, and then runs its own commands and writes its own files. Nothing in that protocol confirms that a
+refusal stopped anything, so Tervin says it passed the refusal on, never records it as enforced, and lets no rule allow
+a request for you.
 
 **Claude Code hooks** (`PreToolUse`): Tervin registers a hook and answers over a Unix socket. A
 refusal exits 2, which blocks the tool before it runs. **This gate fails open**: any exit code
@@ -179,9 +183,9 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Forty, as of this writing, and the test above fails when a forty-first appears. Thirty-one reach
+Forty-one, as of this writing, and the test above fails when a forty-second appears. Thirty-one reach
 something, three of them only ever on this machine. One is the function the others send through. One only answers your phone. One passes
-a checked URL to an agent and two start a local program that opens no connection for it. The last four rows hold git network
+a checked URL to an agent and two start a local program that opens no connection for it. The last five rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
@@ -226,6 +230,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `rules-engine/src/git.rs` | Nowhere. The reader of git commands reads a command somebody else is about to run against git's own option tables, which name `clone`, `fetch`, `ls-remote`, `pull` and `push` as subcommands, to rate the risk. It spawns nothing. | Nothing. |
 | `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
 | `agent-runtime/src/acp/mod.rs` | Nowhere. `fetch` here is a tool kind an ACP agent named in a permission request, matched to a Role's Web kind to decide whether the Role allows it. | Nothing. |
+| `agent-runtime/src/acp/v2.rs` | Nowhere. `fetch` here is a tool kind an ACP 2 agent named in a permission request, and the host is read out of the address it gave, for the approval sheet. | Nothing. |
 
 **You can read what was sent.** Diagnostics, Requests lists each request the rows above made since Tervin was opened
 (#1019): when, for what, the scheme, host and port, how it ended, and body bytes each way where Tervin counted them. It never holds a path, a
@@ -2137,7 +2142,7 @@ memory: **no test has written to or read from a real Keychain**.
 
 ### An agent that goes on when Tervin closes
 
-Off by default, per agent profile, and only for a new Codex Thread in a worktree of its own (#911). A
+Off by default, per agent profile, and only for a new Codex or Claude Code Thread in a worktree of its own (#911). A
 process of Tervin's own then holds the agent's pipes while no window is open.
 
 - **It answers nothing.** It holds no rules and writes to the agent only what a Tervin sent. What was
@@ -2148,6 +2153,11 @@ process of Tervin's own then holds the agent's pipes while no window is open.
   attach, and approve what the agent asks. Today, without this, only the open window holds that pipe. The
   next window says so where it sees that something else took the agent, but cannot undo what was approved. This is why
   the switch is off.
+- **Claude Code asks through a hook, whose own process waits.** Tervin's hook client keeps each tool call open until a
+  Tervin answers. It refuses the call when what holds the agent is gone, when the agent is, and after 25 hours, and a client that is
+  killed is a refusal too (`onFailure: "block"`). It never says `allow`. While Tervin is closed the name of its socket is free, so it asks the kernel
+  which program answers, and takes only Tervin's own at the path it was started for, not one descended from Claude Code: the same check as above, and no more of a
+  boundary. An agent that was not seen to use the hook itself, by its process, is not let go. One that turns hooks off in its own settings afterwards is not stopped.
 - **An update is let in by its place.** The process accepts whatever program is at the path Tervin ran from, so a newer
   build put there goes on with the agent, and so could anything else that can write there. A Tervin at another path is
   refused. The window knows the process by the id and start time in the record, because an update takes its file away:
@@ -2157,8 +2167,8 @@ process of Tervin's own then holds the agent's pipes while no window is open.
   that. It starts only where a rule you wrote allows `start-agent <profile-id>` in that project, and is recorded in the
   audit log first, without the prompt and without what the agent's program said if it fails. The log cannot say which program asked. The rule covers any prompt. `tervin agent list`
   shows such an agent and `tervin agent stop` ends it.
-- **On disk** are a socket, an empty lock file and a record, readable by you alone. The record has process
-  ids with start times, paths, the Thread's and Codex's ids and how it was launched, and no prompt,
+- **On disk** are a socket, an empty lock file, a record and, for Claude Code, the settings file that names its hook, readable by you alone. The record has process
+  ids with start times, paths, the Thread's and the agent's session ids and how it was launched, and no prompt,
   output, environment or secret. What the agent printed meanwhile is in the process's memory, and can
   hold whatever the agent printed. The agent's arguments are in the process list for that process too.
 - **The environment** the agent was started with is in that process's memory as it is in the agent's,

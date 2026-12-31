@@ -71,3 +71,13 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | verdict | |
 | waiting on you | vous attend | |
 | window | fenêtre | |
+| GitHub issue | ticket | |
+| access token | jeton | |
+| overlay | surcouche | |
+| terminal well | zone du terminal | |
+| handoff | passation | |
+| check | vérification | |
+| notice | notification | |
+| binding | raccourci | |
+| skill | skill | feminine |
+| circuit-breaker | circuit-breaker | a program name |

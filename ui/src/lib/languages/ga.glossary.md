@@ -78,3 +78,9 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | waiting on you | ag feitheamh leat | |
 | window | fuinneog | |
 | workflow | sreabhadh oibre | |
+| regular expression | slonn ionadaíochta | |
+| Reconnect | Ceangail arís | |
+| interrupt | idirbhris | |
+| ignored | neamhairdithe | |
+| print | clóbhuail | |
+| task (lower case) | tasc | |

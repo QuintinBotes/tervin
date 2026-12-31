@@ -169,7 +169,7 @@ pub fn capabilities() -> Capabilities {
              bundle in the Thread's menu and paste it into a new Thread.",
         ),
         hold: CapabilityLevel::unsupported(
-            "Tervin keeps only Codex running when it closes, not Muse Code yet. Resume the Thread \
+            "Tervin keeps only Codex and Claude Code running when it closes, not Muse Code yet. Resume the Thread \
              when you open Tervin again.",
         ),
         tool_events: unobserved("Muse reports each tool call as a transcript item."),
@@ -1395,6 +1395,7 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
                     action: action.clone(),
                     risk,
                     interceptable: shared.arbiter.is_some(),
+                    unconfirmed: false,
                 },
             ),
             n.event(

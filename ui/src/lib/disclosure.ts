@@ -133,7 +133,7 @@ export function parseDisclosure(raw: string | null): ParsedDisclosure {
 
   const quoted =
     value.length === 0
-      ? "empty"
+      ? t("settings.changes.empty")
       : `“${value.slice(0, QUOTED_VALUE_CHARS)}${value.length > QUOTED_VALUE_CHARS ? "…" : ""}”`;
   const bypass =
     value.toLowerCase().startsWith("bypass")

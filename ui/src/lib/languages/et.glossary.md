@@ -9,7 +9,7 @@ Quotation marks are „…“.
 ## Stays as it is
 
 Tervin's own nouns, with their capital: Block, Thread, Rules (Tervin Rules), Ledger, Board, Review,
-Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode. A case ending follows an apostrophe: Block'i,
+Graph, Task, Spec, Run, Launchpad, Sleepy Mode. A case ending follows an apostrophe: Block'i,
 Thread'is, Task'id.
 
 What Estonian developers say in English, with the same apostrophe: agent (agendi), commit, push,
@@ -69,3 +69,8 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | otsus | |
 | waiting on you | ootab teid | |
 | window | aken | |
+| role | roll | |
+| build | build | versioon for the app itself |
+| Backlog | Backlog | Ootel is Waiting |
+| tool call | (tööriista)kutse | |
+| as you | teie õigustega | not teie nimel |

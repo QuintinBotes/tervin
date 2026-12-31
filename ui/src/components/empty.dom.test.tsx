@@ -1511,6 +1511,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "The ACP registry's list; an empty one is one plain line, with the button that reads it above.",
   },
+  "surfaces/settings/acpversion.tsx": { sites: false, because: "One row for each ACP profile; with none the group is not drawn." },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
   "surfaces/settings/quickterminal.tsx": { sites: false, because: "Choices, a slider and switches; it draws no list." },

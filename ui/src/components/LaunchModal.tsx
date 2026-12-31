@@ -5,7 +5,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
-import { t } from "../lib/strings";
+import { listed, t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -213,7 +213,7 @@ function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[]
   for (const entry of options) {
     if (entry.unmet) byReason.set(entry.unmet, [...(byReason.get(entry.unmet) ?? []), entry.label]);
   }
-  return [...byReason].map(([reason, labels]) => `${labels.join(" and ")}: ${reason}`);
+  return [...byReason].map(([reason, labels]) => `${listed(labels)}: ${reason}`);
 }
 
 export function LaunchModal({ taskId, purpose, there, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
@@ -442,7 +442,7 @@ export function LaunchModal({ taskId, purpose, there, returnFocusTo, onClose, on
             {current && <>
               <AgentFacts preview={one} draft={lane} current={current} />
               <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{one.tools.line}</p>
-              {[one.permission_note, one.limit_note, `Branch: ${one.branch}`, ...one.mounts,
+              {[one.permission_note, one.limit_note, t("launchModal.branchLine", { branch: one.branch }), ...one.mounts,
                 ...(one.isolation_detail ? detailRows(one.isolation_detail).map(([term, said]) => `${term}: ${said}`) : [])].filter(Boolean).map((line) => (
                 <p key={line} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{line}</p>
               ))}

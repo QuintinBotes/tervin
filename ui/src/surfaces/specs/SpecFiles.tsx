@@ -31,7 +31,9 @@
 
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
-import type * as api from "../../lib/api";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { useWarden } from "../../lib/useWarden";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -160,7 +162,7 @@ export function SpecFiles({
         <span className={LABEL}>{t("specFiles.specFiles")}</span>
         {specs.loaded && specs.problem === null && (
           <span className="text-xs text-muted-foreground">
-            {specs.specs.length === 1 ? "1 file" : t("specFiles.files", { n: specs.specs.length })}
+            {t("store.files", { n: specs.specs.length })}
           </span>
         )}
       </div>
@@ -305,26 +307,52 @@ function SpecRow({
   );
 }
 
-/** Spec 023: each hop drawn only where a link exists, the tag the last hop's state. */
-function TracePanel({ trace }: { trace: api.TraceRow[] }) {
+/**
+ * Spec 023: each hop drawn only where a link exists, the tag the last hop's state. With
+ * `specId`, a person can have Warden answer for the tests the criteria name (spec 019 US1).
+ */
+function TracePanel({ trace, specId = null }: { trace: api.TraceRow[]; specId?: string | null }) {
+  const names = trace.some((row) => row.test_keys.length > 0);
+  const warden = useWarden(specId !== null && names ? (shown) => api.specTraceWarden(specId, shown) : null);
+  const showRun = useWorkspace((s) => s.showRun);
+  const { probe, answer } = warden;
+  const absent = probe && !probe.found ? probe.note : null;
   return (
     <div data-testid="spec-trace" className="flex min-w-0 flex-col gap-2">
       <div className={`${LABEL} ${LINE_INSET}`}>{t("specFiles.traceability")}</div>
       {trace.length === 0 && <p className={`${NOTE} ${LINE_INSET}`}>{TRACE_EMPTY()}</p>}
-      {trace.map((row) => {
+      {specId !== null && trace.length > 0 && !names && <p className={`${NOTE} ${LINE_INSET}`}>{t("specs.noTestNamed")}</p>}
+      {absent && <p className={`${NOTE} ${LINE_INSET} [overflow-wrap:anywhere]`}>{absent}</p>}
+      {(answer?.rows ?? trace).map((row) => {
         const drawn = traceLine(row);
+        const run = answer?.runs[row.execution_id ?? ""];
         return (
           <div key={row.requirement_id} data-testid="trace-row" className={`flex min-w-0 items-start gap-2 ${LINE_INSET}`}>
-            <Badge variant="outline" className={drawn.met ? "text-success" : "text-muted-foreground"}>
+            <Badge variant="outline" className={drawn.tone}>
               {drawn.tag}
             </Badge>
             <div className="flex min-w-0 flex-col">
               <span className="font-mono text-xs whitespace-pre-wrap select-text">{drawn.line}</span>
-              <span className={NOTE}>{drawn.sub}</span>
+              {drawn.sub !== absent && <span className={`${NOTE} [overflow-wrap:anywhere]`}>{drawn.sub}</span>}
+              {run && (
+                <Button variant="link" size="sm" className="h-auto self-start p-0 text-xs" onClick={() => showRun(run)}>
+                  {t("warden.openRun")}
+                </Button>
+              )}
             </div>
           </div>
         );
       })}
+      {probe?.found && probe.store_found && (
+        <div className={`flex flex-col items-start gap-1 ${LINE_INSET}`}>
+          <p className={`m-0 ${NOTE} [overflow-wrap:anywhere]`}>
+            {t(answer ? "warden.asked" : "warden.asks", { cli: probe.cli, store: probe.store })}
+          </p>
+          {warden.asking && <p role="status" className={`m-0 ${NOTE}`}>{t("warden.asking")}</p>}
+          {warden.problem && <p role="alert" className="m-0 text-xs [overflow-wrap:anywhere]">{warden.problem}</p>}
+          {warden.onAsk && <Button variant="outline" size="sm" onClick={warden.onAsk}>{t("warden.ask")}</Button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -413,9 +441,9 @@ function TasksMd({ specs, file }: { specs: SpecsView; file: api.TasksMd }) {
     <div data-testid="feature-tasks" className={`flex min-w-0 flex-col gap-2 ${LINE_INSET}`}>
       <div className={LABEL}>tasks.md</div>
       <span className={NOTE}>
-        {t("specFiles.onTheBoard", { file: file.lines === 1 ? "1 task" : t("specFiles.tasks", { lines: file.lines }), imported: file.imported })}
+        {t("specFiles.tasksOnTheBoard", { n: file.lines, imported: file.imported })}
         {file.unreadable > 0 &&
-          ` ${t("specFiles.notImportedItStartsLike", { file: file.unreadable === 1 ? "1 line" : t("specFiles.lines", { unreadable: file.unreadable }) })}`}
+          ` ${t("specFiles.linesNotImported", { n: file.unreadable })}`}
       </span>
       {file.differences.map((said) => (
         <span key={said} className="max-w-[76ch] text-xs select-text [text-wrap:pretty]">
@@ -512,7 +540,8 @@ function SpecDetailPanel({
         </div>
       )}
 
-      <TracePanel trace={detail.trace} />
+      {/* An answer is about the rows it was asked for, so other rows start without one. */}
+      <TracePanel key={JSON.stringify([detail.summary.id, detail.trace])} trace={detail.trace} specId={detail.summary.id} />
 
       {open.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
