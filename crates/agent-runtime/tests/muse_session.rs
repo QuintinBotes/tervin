@@ -2250,6 +2250,49 @@ async fn a_prompt_of_two_questions_is_answered_once_both_are() {
 }
 
 #[tokio::test]
+async fn an_answer_the_question_did_not_offer_is_refused_and_nothing_is_sent() {
+    let (peer, config) = Peer::new(json!([question("u-1", branch())]), json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    for picked in [vec!["release"], vec!["main", "dev"], vec!["main", "main"]] {
+        let picked = picked.into_iter().map(String::from).collect();
+        let refused = session.session.answer_question("u-1/q-1", picked).await;
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains("not a choice"), "{refused}");
+    }
+    assert!(peer.calls("userInput/answer").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn two_questions_under_one_id_are_answered_by_neither() {
+    // `a` with `b/c`, and `a/b` with `c`: both are `a/b/c`, and they ask opposite things.
+    let ask = |id: &str, words: &str| {
+        json!([{"id": id, "header": "Branch", "question": words,
+                "options": [{"label": "Yes"}, {"label": "No"}], "selection": {"mode": "single"}}])
+    };
+    let steps = json!([
+        question("a", ask("b/c", "Delete the branch?")),
+        question("a/b", ask("c", "Keep the branch?"))
+    ]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(&e.payload, EventPayload::QuestionAsked { question, .. } if question == "Keep the branch?")
+    })
+    .await;
+    let open = session.session.open_question("a/b/c").unwrap_err();
+    assert!(open.to_string().contains("two questions"), "{open}");
+    let sent = session.session.answer_question("a/b/c", vec!["Yes".into()]);
+    assert!(sent.await.is_err());
+    assert!(peer.calls("userInput/answer").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
 async fn an_answer_outside_the_questions_own_bounds_is_refused_and_nothing_is_kept() {
     let two = json!([
         {"id": "q-1", "header": "Branch", "question": "Which branch?", "options": [{"label": "main"}, {"label": "dev"}], "selection": {"mode": "single"}},

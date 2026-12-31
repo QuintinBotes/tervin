@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tervin_app::agent_questions::{answer, read};
+use tervin_app::agent_questions::{answer, quit, read};
 use tervin_app::commands::{
     launched_thread, open_project, resolve_launch, start_thread_agent, CommandError,
     ThreadStartRequest,
@@ -146,10 +146,20 @@ impl World {
 
     /// Start the Muse, for `task` where one is given, and wait until it asked `question`.
     async fn launch(&self, task: Option<&TaskId>, question: &str) -> ThreadId {
+        self.launch_in(&self.project, true, task, question).await
+    }
+
+    async fn launch_in(
+        &self,
+        folder: &Path,
+        share: bool,
+        task: Option<&TaskId>,
+        question: &str,
+    ) -> ThreadId {
         let resolved = resolve_launch(&self.state, Some("muse"), None, None).unwrap();
         let mut request = ThreadStartRequest {
             profile_id: Some("muse".into()),
-            cwd: Some(self.project.display().to_string()),
+            cwd: Some(folder.display().to_string()),
             prompt: String::new(),
             attachments: Vec::new(),
             model: None,
@@ -157,7 +167,7 @@ impl World {
             permission_mode: None,
             task_title: Some("Glow".into()),
             resume_id: None,
-            share_worktree: true,
+            share_worktree: share,
             trigger_match: None,
             read_only: false,
             fork_of: None,
@@ -294,7 +304,7 @@ async fn a_hosts_question_asked_is_one_row_tagged_with_its_runtime_and_one_agent
     })
     .await;
     let over = read(&w.state, &reference).unwrap_err();
-    assert!(over.message.contains("already answered"), "{over:?}");
+    assert_eq!(over.code, "already_decided", "{over:?}");
     let second = w.press(&thread, "u-1/q-1", WORDS, &["main"]).await;
     assert_eq!(second.unwrap_err().code, "already_decided");
     assert_eq!(w.received().len(), 1, "the second press was not sent");
@@ -323,6 +333,9 @@ async fn two_presses_at_once_send_one_answer_and_record_that_one() {
     assert_eq!(rows.len(), 1);
     assert_eq!(sent[0][0]["selectedLabel"], json!(rows[0].answer));
     assert_eq!(rows[0].task_id, None);
+    // Muse has settled nothing yet, and another window is told it is answered.
+    let again = read(&w.state, &format!("{thread}#u-1/q-1")).unwrap_err();
+    assert_eq!(again.code, "already_decided");
     w.stop(&thread).await;
 }
 
@@ -445,5 +458,128 @@ async fn an_agents_question_leaves_the_three_open_counts_as_they_are() {
     assert_eq!(detail.decided.len(), 1);
     assert_eq!(detail.decided[0].source, DecisionSource::Agent);
     assert_eq!(detail.decided[0].question, WORDS);
+    w.stop(&thread).await;
+}
+
+/// Holds the board's write lock until the sender goes, as another process writing it would.
+fn hold_the_board() -> std::sync::mpsc::Sender<()> {
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let (held, is_held) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let other = rusqlite::Connection::open(tervin_core::paths::board_db()).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        held.send(()).unwrap();
+        let _ = wait.recv();
+        other.execute_batch("ROLLBACK").unwrap();
+    });
+    is_held.recv().unwrap();
+    go
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quit_waits_for_the_record_of_an_answer_the_agent_already_has() {
+    let Some(w) = World::start(json!([prompt(json!([branch()]))]), json!([]), true) else {
+        return;
+    };
+    let thread = w.launch(None, "u-1/q-1").await;
+    let busy = hold_the_board();
+    let (pressed, left) = tokio::join!(w.press(&thread, "u-1/q-1", WORDS, &["dev"]), async {
+        until("the agent to have it", || !w.received().is_empty()).await;
+        // Nothing here reads the board while it is held: that would wait for the same lock.
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(busy);
+        };
+        let leaving = async {
+            let asked = Instant::now();
+            (quit(&w.state, SOON).await, asked.elapsed())
+        };
+        tokio::join!(leaving, release).0
+    });
+    pressed.unwrap();
+    let (left, waited) = left;
+    assert!(
+        left && waited >= Duration::from_millis(300),
+        "quit went on after {waited:?}, before the row was written"
+    );
+    assert_eq!(w.decisions().len(), 1);
+    let after = w.press(&thread, "u-1/q-1", WORDS, &["main"]).await;
+    assert_eq!(after.unwrap_err().code, "answer_question", "none is taken");
+    w.stop(&thread).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_the_board_could_not_keep_is_named_whole() {
+    let Some(w) = World::start(json!([prompt(json!([branch()]))]), json!([]), true) else {
+        return;
+    };
+    let thread = w.launch(None, "u-1/q-1").await;
+    let busy = hold_the_board();
+    let lost = w.press(&thread, "u-1/q-1", WORDS, &["dev"]).await;
+    drop(busy);
+    let lost = lost.unwrap_err();
+    assert_eq!(lost.code, "board_unwritable");
+    assert!(
+        lost.message.contains(WORDS) && lost.message.contains("answered dev"),
+        "{lost:?}"
+    );
+    assert_eq!(w.received().len(), 1);
+    assert!(w.decisions().is_empty());
+    w.stop(&thread).await;
+}
+
+#[tokio::test]
+async fn labels_that_hold_a_comma_are_kept_apart_in_the_record() {
+    let mut many = checks();
+    many["options"] = json!([{"label": "A"}, {"label": "B, C"}, {"label": "A, B"}, {"label": "C"}]);
+    let Some(w) = World::start(json!([prompt(json!([many]))]), json!([]), true) else {
+        return;
+    };
+    let thread = w.launch(None, "u-1/q-2").await;
+    w.press(&thread, "u-1/q-2", "Which checks?", &["A", "B, C"])
+        .await
+        .unwrap();
+    assert_eq!(w.decisions()[0].answer, r#""A", "B, C""#);
+    w.stop(&thread).await;
+}
+
+#[tokio::test]
+async fn an_answer_in_a_worktree_of_its_own_is_kept_under_the_project_that_was_open() {
+    let Some(w) = World::start(json!([prompt(json!([branch()]))]), json!([]), true) else {
+        return;
+    };
+    // The project is a folder of the repository, and the checkout is cut from the repository.
+    let inner = w.project.join("crates");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(inner.join("a.txt"), "a").unwrap();
+    for args in [
+        &["add", "-A"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "one",
+        ][..],
+    ] {
+        let git = Command::new("git")
+            .args(args)
+            .current_dir(&w.project)
+            .status();
+        assert!(git.unwrap().success());
+    }
+    let thread = w.launch_in(&inner, false, None, "u-1/q-1").await;
+    let own = w.state.threads.read()[&thread]
+        .placement
+        .worktree()
+        .cloned();
+    assert!(own.expect("a checkout of its own").cwd.ends_with("crates"));
+    w.press(&thread, "u-1/q-1", WORDS, &["dev"]).await.unwrap();
+    let kept = (w.state.work)
+        .decisions_from(&work::project_key(&inner), DecisionSource::Agent)
+        .unwrap();
+    assert_eq!(kept.len(), 1);
     w.stop(&thread).await;
 }

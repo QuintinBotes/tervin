@@ -25,6 +25,7 @@ import { leavesTheWorktree, REACH_LABEL, riskTone } from "../../lib/api";
 import {
   answerStillReaches,
   describeError,
+  errorCode,
   pendingDecisions,
   paneForRequest,
   sheetRequest,
@@ -562,7 +563,7 @@ export function questionRow(view: ThreadView, profiles: readonly api.AgentProfil
     message: lastMessage(view),
     asked: view.state === "awaiting_input" ? askedQuestions(view) : [],
     runtime: view.runtimeId,
-    running: view.info !== null,
+    running: view.info?.running ?? false,
     check: (questionId) =>
       api.agentQuestion(api.agentQuestionRef(view.id, questionId)).then(
         ({ text_sha256 }) => ({ digest: text_sha256 }),
@@ -579,7 +580,11 @@ export function questionRow(view: ThreadView, profiles: readonly api.AgentProfil
         })
         .then(
           ({ decision }) => (decision ? ("sent" as const) : ("held" as const)),
-          (e: unknown) => ({ why: describeError(e) }),
+          (e: unknown) => {
+            // The agent took it, so its settlement can take the card away before this is read.
+            if (errorCode(e) === "board_unwritable") useWorkspace.getState().pushNotice(describeError(e));
+            return { why: describeError(e) };
+          },
         ),
     // Not said: the countdown runs on, and an answer that came too late says so itself.
     engage: (questionId) => void api.threadQuestionEngaged(view.id, questionId).catch(() => undefined),

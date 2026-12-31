@@ -2202,6 +2202,11 @@ pub fn run() -> anyhow::Result<()> {
             if going_on > 0 {
                 tracing::info!("left {going_on} agent(s) running on the way out");
             }
+            // An answer an agent has already taken is on the board before the process goes (#828).
+            let answers = agent_questions::quit(&link_state, recorder::QUIT_WAIT);
+            if !tauri::async_runtime::block_on(answers) {
+                tracing::warn!("Tervin quit with an answer to an agent still unrecorded");
+            }
             // Before anything is ended, so what is ended can clean up (#1006).
             link_state.agent_pause.go_on_all();
             // After the hand-over above and with every window's session saved (#992).

@@ -27,7 +27,7 @@ Only Muse emits `question.asked`. A later adapter joins by answering the two `Ag
   `labels` holds the labels picked, exactly as offered, because one question can take several.
 - `QuestionResolved.decision` becomes optional. Null is an answer held until the prompt's other questions have one.
 - `agent_question` (new, reads only): asks the running session whether the question can be answered now. It answers the
-  digest `question_resolve` is then given, or refuses with why not. The window draws no option before it answered, so
+  digest `question_resolve` is then given, or refuses with why not. No option can be pressed before it answered, so
   a Thread that ended, a Tervin that restarted and a runtime that takes no answer are all told by the host and
   guessed by nobody.
 - `thread_answer_question` goes. It sent an answer and recorded none, and two routes to one answer could disagree.
@@ -35,7 +35,9 @@ Only Muse emits `question.asked`. A later adapter joins by answering the two `Ag
 Order in `agent_questions::answer`: a decision already on record refuses; the words are compared with the digest shown;
 the adapter sends; only then the row. One press at a time per Thread, so a second press is refused by the first one's
 row and never sent. An adapter's error writes nothing. Where Muse took the answer and the row could not be written, the
-message says exactly that.
+message names the question and the answer, and stays as a notice after the card went.
+
+At a quit, `agent_questions::quit` waits for answers under way until their rows are written, five seconds at most.
 
 ## The record
 

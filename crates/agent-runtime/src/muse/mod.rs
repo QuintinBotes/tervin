@@ -839,6 +839,9 @@ struct Prompt {
     commands: Vec<String>,
     /// The fewest and most labels each question that takes several will take.
     bounds: HashMap<String, (u64, u64)>,
+    /// The labels each question offered. An answer is recorded as the person's, so none is taken
+    /// that was not one of these.
+    offered: HashMap<String, Vec<String>>,
     /// How Muse settled it, once Tervin has seen the settlement.
     settled: Option<String>,
 }
@@ -846,6 +849,24 @@ struct Prompt {
 /// A question's id as events and the window carry it: the prompt's id, then the question's.
 fn question_id(prompt: &str, question: &str) -> String {
     format!("{prompt}/{question}")
+}
+
+/// The prompt and the question an id names. Both parts are Muse's own words and either can hold a
+/// slash, so two questions can share one id: an answer could then reach the other one.
+fn named(prompts: &HashMap<String, Prompt>, id: &str) -> Result<(String, String)> {
+    let mut found = prompts.iter().flat_map(|(prompt, asked)| {
+        (asked.questions.iter())
+            .filter(move |(question, _, _)| question_id(prompt, question) == id)
+            .map(move |(question, _, _)| (prompt.clone(), question.clone()))
+    });
+    let one = found.next().ok_or_else(|| never_asked(id))?;
+    match found.next() {
+        None => Ok(one),
+        Some(_) => Err(MuseRuntime::refuse(format!(
+            "answering `{id}`: Muse asked two questions under this id, so Tervin cannot tell \
+             which one an answer is for"
+        ))),
+    }
 }
 
 fn never_asked(question_id: &str) -> RuntimeError {
@@ -1226,6 +1247,7 @@ fn ask(shared: &Shared, params: &Value, message: &Value) {
                 .filter_map(|o| o["label"].as_str().map(String::from))
                 .collect();
             let offered = options.len() as u64;
+            prompt.offered.insert(id.clone(), options.clone());
             events.push(n.event(
                 format!("Asks: {text}"),
                 EventPayload::QuestionAsked {
@@ -2006,14 +2028,14 @@ impl AgentSession for MuseSession {
         if shared.stopped.load(Ordering::SeqCst) || !shared.running.load(Ordering::SeqCst) {
             return Err(RuntimeError::SessionEnded);
         }
-        let (prompt_id, question) = question_id.split_once('/').unwrap_or((question_id, ""));
         let prompts = shared.prompts.lock();
-        let prompt = prompts.get(prompt_id);
-        if let Some(outcome) = prompt.and_then(|p| p.settled.as_ref()) {
+        let (prompt_id, question) = named(&prompts, question_id)?;
+        let prompt = &prompts[&prompt_id];
+        if let Some(outcome) = &prompt.settled {
             return Err(RuntimeError::Protocol(too_late(outcome)));
         }
-        prompt
-            .and_then(|p| p.questions.iter().find(|(id, _, _)| id == question))
+        (prompt.questions.iter())
+            .find(|(id, _, _)| *id == question)
             .map(|(_, text, _)| text.clone())
             .ok_or_else(|| never_asked(question_id))
     }
@@ -2024,18 +2046,25 @@ impl AgentSession for MuseSession {
         answers: Vec<String>,
     ) -> Result<Vec<TakenAnswer>> {
         let shared = &self.shared;
-        let (prompt_id, question) = question_id.split_once('/').unwrap_or((question_id, ""));
-        let unknown = || never_asked(question_id);
-        let complete = {
+        let (prompt_id, complete) = {
             let mut prompts = shared.prompts.lock();
-            let prompt = prompts.get_mut(prompt_id).ok_or_else(unknown)?;
+            let (prompt_id, question) = named(&prompts, question_id)?;
+            let prompt = (prompts.get_mut(&prompt_id)).ok_or_else(|| never_asked(question_id))?;
             if let Some(outcome) = &prompt.settled {
                 return Err(RuntimeError::Protocol(too_late(outcome)));
             }
-            if !prompt.questions.iter().any(|(id, _, _)| id == question) {
-                return Err(unknown());
+            let offered = prompt.offered.get(&question).map_or(&[][..], Vec::as_slice);
+            let distinct: std::collections::HashSet<_> = answers.iter().collect();
+            let one = !prompt.bounds.contains_key(&question);
+            if answers.iter().any(|label| !offered.contains(label))
+                || distinct.len() != answers.len()
+                || (one && answers.len() != 1)
+            {
+                return Err(RuntimeError::Protocol(
+                    "That is not a choice this question offered, so nothing was sent.".into(),
+                ));
             }
-            if let Some(&(min, max)) = prompt.bounds.get(question) {
+            if let Some(&(min, max)) = prompt.bounds.get(&question) {
                 if !(min..=max).contains(&(answers.len() as u64)) {
                     // Before it is kept: a prompt of several is sent whole, and one refused
                     // answer would hold the others.
@@ -2046,7 +2075,7 @@ impl AgentSession for MuseSession {
                     )));
                 }
             }
-            prompt.answers.insert(question.to_string(), answers);
+            prompt.answers.insert(question, answers);
             // MSP answers every question of a prompt at once, so a prompt is sent when its
             // last question has the person's answer.
             let all: Option<Vec<Value>> = prompt
@@ -2063,7 +2092,7 @@ impl AgentSession for MuseSession {
                         })
                 })
                 .collect();
-            all.map(|all| {
+            let complete = all.map(|all| {
                 let command = uuid7();
                 // Kept rather than refused in flight: smaller, and a failed press can be retried.
                 prompt.commands.push(command.clone());
@@ -2071,13 +2100,14 @@ impl AgentSession for MuseSession {
                     .questions
                     .iter()
                     .map(|(id, text, _)| TakenAnswer {
-                        question_id: self::question_id(prompt_id, id),
+                        question_id: self::question_id(&prompt_id, id),
                         question: text.clone(),
                         answers: prompt.answers.get(id).cloned().unwrap_or_default(),
                     })
                     .collect();
                 (command, all, taken)
-            })
+            });
+            (prompt_id, complete)
         };
         let Some((command, all, taken)) = complete else {
             return Ok(Vec::new());
@@ -2090,7 +2120,7 @@ impl AgentSession for MuseSession {
                 "Muse did not say that it accepted this answer; it said {}.",
                 said["status"]
             ))),
-            Err((-32056, _)) => Err(RuntimeError::Protocol(match shared.prompts.lock().get(prompt_id).and_then(|p| p.settled.clone()) {
+            Err((-32056, _)) => Err(RuntimeError::Protocol(match shared.prompts.lock().get(&prompt_id).and_then(|p| p.settled.clone()) {
                 Some(outcome) => too_late(&outcome),
                 None => "This question was already settled before your answer arrived; Muse did not receive it.".into(),
             })),
@@ -2103,24 +2133,17 @@ impl AgentSession for MuseSession {
 
     async fn question_engaged(&self, question_id: &str) -> Result<()> {
         let shared = &self.shared;
-        let (prompt_id, question) = question_id.split_once('/').unwrap_or((question_id, ""));
-        let first = {
+        let (prompt_id, first) = {
             let mut prompts = shared.prompts.lock();
             // The whole id is checked before anything changes: touching a question Muse
             // never asked is not touching the one whose countdown this would disarm.
-            let prompt = prompts
-                .get_mut(prompt_id)
-                .filter(|p| p.questions.iter().any(|(id, _, _)| id == question))
-                .ok_or_else(|| {
-                    MuseRuntime::refuse(format!(
-                        "engaging with `{question_id}`: Muse asked no such question in this Thread"
-                    ))
-                })?;
+            let (prompt_id, _) = named(&prompts, question_id)?;
+            let prompt = (prompts.get_mut(&prompt_id)).ok_or_else(|| never_asked(question_id))?;
             // Once per prompt, and never after it settled: a settled countdown has
             // nothing left to disarm.
             let first = !prompt.engaged && prompt.settled.is_none();
             prompt.engaged |= first;
-            first
+            (prompt_id, first)
         };
         if first {
             shared

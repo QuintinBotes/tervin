@@ -916,11 +916,12 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
   });
 
   it("a_question_is_asked_about_again_when_its_session_goes_and_its_options_go_with_it", async () => {
-    const running = { ...askedBy(branch), info: {} as api.ThreadInfo };
+    const running = { ...askedBy(branch), info: { running: true } as api.ThreadInfo };
     const card = await drawn(running);
     expect(within(card).getByRole("button", { name: "main" })).toBeTruthy();
     vi.mocked(api.agentQuestion).mockRejectedValue(new Error("no longer running here"));
-    await act(async () => useWorkspace.setState({ threads: { muse: { ...running, info: null } } }));
+    // The host still knows the Thread and says its agent stopped.
+    await act(async () => useWorkspace.setState({ threads: { muse: { ...running, info: { running: false } as api.ThreadInfo } } }));
     expect(within(card).queryByRole("button", { name: "main" })).toBeNull();
     expect(card.textContent).toContain("no longer running here");
   });
@@ -937,6 +938,31 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     const card = await drawn(askedBy(branch, { ...branch, question_id: "u-1/q-2", question: "Which name?", options: ["x"] }));
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "dev" })));
     expect(within(card).getByRole("status").textContent).toBe("Picked: dev. Nothing is sent until the other questions have an answer.");
+    // Not sent, so it can still be changed.
+    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "main" })));
+    expect(within(card).getByRole("status").textContent).toContain("Picked: main.");
+    // The other one's answer takes it along, and it no longer says that nothing was sent.
+    vi.mocked(api.questionResolve).mockResolvedValue(decided("x"));
+    vi.mocked(api.agentQuestion).mockRejectedValue(new Error("Answered at 10:00, and the agent has that answer."));
+    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "x" })));
+    expect(card.textContent).not.toContain("Nothing is sent");
+    expect(card.textContent).toContain("Answered at 10:00");
+  });
+
+  it("an_answer_the_agent_has_and_the_board_has_not_is_said_after_its_card_went", async () => {
+    let fail: (why: unknown) => void = () => {};
+    vi.spyOn(api, "questionResolve").mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    vi.spyOn(api, "threadQuestionEngaged").mockResolvedValue();
+    const card = await drawn(askedBy(branch));
+    fireEvent.click(within(card).getByRole("button", { name: "dev" }));
+    act(() => useWorkspace.setState({ threads: {}, notices: [] }));
+    await act(async () => fail({ code: "board_unwritable", message: "The agent has this answer, and Tervin could not record it." }));
+    expect(useWorkspace.getState().notices.join()).toContain("could not record it");
+  });
+
+  it("a_question_whose_id_holds_a_line_break_is_still_asked_about_whole", async () => {
+    await drawn(askedBy({ ...branch, question_id: "u-1/q\n1" }));
+    expect(api.agentQuestion).toHaveBeenCalledExactlyOnceWith("muse#u-1/q\n1");
   });
 
   it("a_question_that_takes_several_is_sent_once_with_every_label_picked", async () => {

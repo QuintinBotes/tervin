@@ -7,16 +7,16 @@
 //! way and changes nothing the Spec says, as an Orbit run's is.
 
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use agent_runtime::AgentSession;
 use parking_lot::Mutex;
 use serde::Serialize;
 use tauri::State;
 use tervin_core::ThreadId;
-use tervin_work::{Decision, DecisionSource, MoveActor, WorkError};
+use tervin_work::{Decision, DecisionSource, MoveActor};
 
-use crate::commands::{blocking, session_for, CommandError, Result};
+use crate::commands::{blocking, relative_within, session_for, CommandError, Result};
 use crate::state::AppState;
 use crate::work::{project_key, DecisionView, QuestionAnswer, QuestionResolved};
 
@@ -27,6 +27,24 @@ pub struct AgentQuestion {
     pub text_sha256: String,
 }
 
+/// Answers on their way to an agent and to the board.
+#[derive(Default)]
+pub struct Answers {
+    /// One press at a time per Thread: the second then meets the first one's row, where both sent
+    /// at once could have the runtime take one and the record hold the other.
+    turns: Mutex<HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>>,
+    /// Read by each answer until its rows are written, and taken whole by a quit.
+    leaving: tokio::sync::RwLock<()>,
+}
+
+/// Let every answer under way be written, for `within` at most, and take no more. An agent that has
+/// an answer the board has not is a record lost, and nothing else at a quit waits for these.
+pub async fn quit(state: &AppState, within: std::time::Duration) -> bool {
+    let all = tokio::time::timeout(within, state.agent_answers.leaving.write()).await;
+    // Never given back: the process is ending.
+    all.map(std::mem::forget).is_ok()
+}
+
 /// `<thread id>#<question id>`, parted, with the session that asked.
 fn asked<'a>(
     state: &AppState,
@@ -35,12 +53,7 @@ fn asked<'a>(
     let (thread, question) = question_ref
         .split_once('#')
         .ok_or_else(|| CommandError::new("no_such_question", "That names no agent's question."))?;
-    let session = session_for(state, thread).map_err(|e| {
-        CommandError::new(
-            &e.code,
-            "The agent that asked this is no longer running here, so it cannot be answered.",
-        )
-    })?;
+    let session = session_for(state, thread).map_err(|_| gone())?;
     Ok((
         ThreadId::from_external(thread.to_string()),
         question,
@@ -50,7 +63,12 @@ fn asked<'a>(
 
 /// Whether the question can be answered now, or a refusal that says why not. Reads only.
 pub fn read(state: &AppState, question_ref: &str) -> Result<AgentQuestion> {
-    let (_, question, session) = asked(state, question_ref)?;
+    let (thread, question, session) = asked(state, question_ref)?;
+    let (project, _) = place(state, &thread)?;
+    // A board that cannot be read does not close the question: the press meets it and says so.
+    if let Ok(Some(first)) = (state.work).decision(&project, DecisionSource::Agent, question_ref) {
+        return Err(answered_at(first.created_at));
+    }
     let text = session
         .open_question(question)
         .map_err(|e| CommandError::new("question_not_open", e))?;
@@ -65,7 +83,8 @@ pub async fn agent_question(
     state: State<'_, Arc<AppState>>,
     question_ref: String,
 ) -> Result<AgentQuestion> {
-    read(&state, &question_ref)
+    let state = state.inner().clone();
+    blocking(move || read(&state, &question_ref)).await
 }
 
 /// Pass a person's answer to the agent that asked, and record what its runtime took.
@@ -78,13 +97,11 @@ pub async fn answer(state: &Arc<AppState>, request: &QuestionAnswer) -> Result<Q
     }
     let (thread, question, session) = asked(state, &request.question_ref)?;
     // Counted as an answer is, so a quit waits for the row of what it sent (#911).
-    let _answering = (state.holds.answering(&thread))
-        .ok_or_else(|| CommandError::new("answer_question", "Tervin is closing."))?;
-    // One press at a time per Thread: the second then meets the first one's row, where both sent
-    // at once could have the runtime take one and the record hold the other.
-    type Turns = HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>;
-    static TURNS: LazyLock<Mutex<Turns>> = LazyLock::new(Default::default);
-    let turn = TURNS.lock().entry(thread.clone()).or_default().clone();
+    let closing = || CommandError::new("answer_question", "Tervin is closing.");
+    let _answering = state.holds.answering(&thread).ok_or_else(closing)?;
+    let _leaving = (state.agent_answers.leaving.try_read()).map_err(|_| closing())?;
+    let turns = &state.agent_answers.turns;
+    let turn = turns.lock().entry(thread.clone()).or_default().clone();
     let _turn = turn.lock().await;
 
     let (host, on) = (state.clone(), thread.clone());
@@ -129,7 +146,7 @@ pub async fn answer(state: &Arc<AppState>, request: &QuestionAnswer) -> Result<Q
                 [label] => Some(label.clone()),
                 _ => None,
             },
-            answer: one.answers.join(", "),
+            answer: joined(&one.answers),
             spec_id: None,
             task_id: task.clone(),
             unblocks: Vec::new(),
@@ -145,7 +162,7 @@ pub async fn answer(state: &Arc<AppState>, request: &QuestionAnswer) -> Result<Q
         .map(DecisionView::from);
     let board = state.work.clone();
     blocking(move || {
-        let mut failed = None;
+        let mut lost = Vec::new();
         for mut row in rows {
             // The agent already has it; a Task deleted meanwhile must not lose the answer.
             if let Some(task) = &row.task_id {
@@ -154,17 +171,23 @@ pub async fn answer(state: &Arc<AppState>, request: &QuestionAnswer) -> Result<Q
                 }
             }
             if let Err(e) = board.record_decision(&row) {
-                failed.get_or_insert(e);
+                lost.push(format!(
+                    "\"{}\", answered {}: {e}.",
+                    row.question, row.answer
+                ));
             }
         }
-        match failed {
-            None => Ok(()),
-            Some(WorkError::AlreadyDecided { at }) => Err(answered_at(at)),
-            Some(e) => Err(CommandError::new(
-                "board_unwritable",
-                format!("The agent took this answer; Tervin could not record it: {e}"),
-            )),
+        if lost.is_empty() {
+            return Ok(());
         }
+        // Named whole: the card can be gone by now, and this is the only record of it.
+        Err(CommandError::new(
+            "board_unwritable",
+            format!(
+                "The agent has this answer, and Tervin could not record it. {}",
+                lost.join(" ")
+            ),
+        ))
     })
     .await?;
     Ok(QuestionResolved {
@@ -174,19 +197,33 @@ pub async fn answer(state: &Arc<AppState>, request: &QuestionAnswer) -> Result<Q
     })
 }
 
+/// The labels as one line. Quoted where one holds a comma, so "A, B" and C are not A, B and C.
+fn joined(labels: &[String]) -> String {
+    let quoted = labels.len() > 1 && labels.iter().any(|label| label.contains(','));
+    let each = labels.iter().map(|label| match quoted {
+        true => format!("{label:?}"),
+        false => label.clone(),
+    });
+    each.collect::<Vec<_>>().join(", ")
+}
+
 /// The project and the Task an answer to this Thread is kept under.
 fn place(state: &AppState, thread: &ThreadId) -> Result<(String, Option<tervin_core::TaskId>)> {
     let unreadable = |e| CommandError::new("board_unreadable", e);
-    let (held, root) = match state.threads.read().get(thread) {
-        Some(runtime) => (
-            // A lane of an arena is on a Task whose row names another Thread.
-            runtime.task_hold.as_ref().map(|hold| hold.task.clone()),
-            match runtime.placement.worktree() {
-                Some(worktree) => worktree.repo.clone(),
-                None => runtime.placement.cwd().to_path_buf(),
-            },
-        ),
-        None => (None, state.project_root()),
+    let (held, placement) = {
+        let threads = state.threads.read();
+        let runtime = threads.get(thread).ok_or_else(gone)?;
+        // A lane of an arena is on a Task whose row names another Thread.
+        let held = runtime.task_hold.as_ref().map(|hold| hold.task.clone());
+        (held, runtime.placement.clone())
+    };
+    let root = match placement.worktree() {
+        // Its own checkout stands at the same folder of the repository as the project does.
+        Some(own) => match relative_within(&own.cwd, &own.path) {
+            Some(inner) => own.repo.join(inner),
+            None => own.repo.clone(),
+        },
+        None => placement.cwd().to_path_buf(),
     };
     let task = match held {
         Some(id) => state.work.task(&id).map_err(unreadable)?,
@@ -198,12 +235,19 @@ fn place(state: &AppState, thread: &ThreadId) -> Result<(String, Option<tervin_c
     })
 }
 
+fn gone() -> CommandError {
+    CommandError::new(
+        "no_thread",
+        "The agent that asked this is no longer running here, so it cannot be answered.",
+    )
+}
+
 /// A second answer to a question that has one on record.
 fn answered_at(at: tervin_core::Timestamp) -> CommandError {
     CommandError::new(
         "already_decided",
         format!(
-            "Answered at {}. The agent has that answer, and this one was not sent.",
+            "Answered at {}, and the agent has that answer. No other one is sent.",
             at.local().strftime("%H:%M")
         ),
     )

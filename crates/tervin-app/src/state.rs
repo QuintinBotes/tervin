@@ -1354,6 +1354,8 @@ pub struct AppState {
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
     /// The agents blocked on a person right now. See [`Holds`].
     pub holds: Arc<Holds>,
+    /// Answers to agents' questions, under way (spec 032 US5).
+    pub agent_answers: crate::agent_questions::Answers,
     /// A form answers only the host request that opened it. It grants no permission.
     pub(crate) thread_forms: Arc<ThreadForms>,
     /// What each Thread launched for a Task is held to. See [`LaunchTerms`].
@@ -1848,6 +1850,7 @@ impl AppState {
         let state = Arc::new(Self {
             held: crate::holds::Held::default(),
             holds: Arc::default(),
+            agent_answers: Default::default(),
             thread_forms: Arc::default(),
             launch_terms: Arc::default(),
             token_limits: Mutex::default(),
