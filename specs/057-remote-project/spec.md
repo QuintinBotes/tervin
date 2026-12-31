@@ -286,12 +286,13 @@ All against the loopback `sshd` and a real `tmux`.
   neither a status nor a signal there: that tmux can miss that its process ended, and Tervin then says so.
 - **Logout there.** `KillUserProcesses` is off. A session was still there 20 seconds after the last `ssh`
   connection closed. That account lingers (`loginctl`: `Linger=yes`); one that does not was not tried.
-- **Alpine 3.23, tmux 3.6: worked**, on BusyBox. Its `pgrep` has no `-g`, so a launch with "Pause the run" is refused there.
+- **Alpine 3.23, tmux 3.6: worked**, on BusyBox. Its `pgrep` has no `-g`, so a launch with "Pause the run" should be refused there.
+  That refusal was tested here with a stand-in `pgrep`, and not on Alpine.
 - **tmux 2.6 and 2.9a: typing does not work.** They know no `send-keys -H` and refuse the size Tervin gives.
   A run starts and goes on, but **what is typed into its pane is dropped and Tervin does not say so**.
-- **tmux 3.0a, 3.2a and 3.3a: not verified.** Built from source on Alpine. On 3.0a the test did not see what it
-  typed; on 3.2a and 3.3a the whole file did not end, though
-  the kept shell alone passed on 3.3a. Whether that is Tervin, tmux or those builds was not found out.
+- **tmux 3.0a, 3.2a and 3.3a: not verified.** Built from source on Alpine. By hand, all three take `send-keys -H` and the
+  size. The runs of the whole test file say nothing about them: a 2.6 server that an earlier run had left still answered.
+  With that server gone, the kept-shell test passed on 3.3a. Nothing else was run on them.
 
 ## Not verified
 

@@ -1,8 +1,8 @@
 //! Tasks, kept shells and reads (specs 045 and 057) on a machine that is not this one.
 //!
 //! Skipped unless `TERVIN_TEST_SSH_HOST` names an alias; `TERVIN_TEST_SSH_CONFIG` is the ssh config
-//! it is in, where that is not the person's own. That machine needs `git`, `tmux` and a login that
-//! asks nothing. The agent is a stand-in script and never a real one. It goes in `~/.local/bin`
+//! it is in, where that is not the person's own. That machine needs `git`, `tmux` 3 (an older one keeps
+//! the test's sessions) and a login that asks nothing. The agent is a stand-in script and never a real one. It goes in `~/.local/bin`
 //! there, where Claude Code's installer puts `claude` and where a command sent by `ssh` does not
 //! look on Ubuntu. Everything else goes in a folder under `~/rh`. Both, and the sessions started
 //! in that folder, are taken away at the end.
