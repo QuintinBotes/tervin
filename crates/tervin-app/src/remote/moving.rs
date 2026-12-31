@@ -698,14 +698,17 @@ impl Found {
     }
 }
 
-/// Reads and changes nothing there.
+/// Reads and changes nothing there. `claude` is looked for in `~/.local/bin` too, as
+/// [`super::LOCAL_BIN`] says, and the run is given the `PATH` it was found on.
 fn asking(repo: &str) -> String {
     format!(
         "echo\n\
          set -u\n\
          repo={repo}\n\
          missing=\n\
-         for b in git tmux tar claude; do command -v \"$b\" >/dev/null 2>&1 || missing=\"$missing $b\"; done\n\
+         for b in git tmux tar; do command -v \"$b\" >/dev/null 2>&1 || missing=\"$missing $b\"; done\n\
+         command -v claude >/dev/null 2>&1 || PATH=$PATH:$HOME/.local/bin\n\
+         command -v claude >/dev/null 2>&1 || missing=\"$missing claude\"\n\
          command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || missing=\"$missing sha256sum\"\n\
          if [ -n \"$missing\" ]; then echo \"tervin: missing$missing\"; exit 0; fi\n\
          if ! cd \"$repo\" 2>/dev/null || [ ! -d .git ] || [ \"$(cd .git && pwd -P)\" != \"$(pwd -P)/.git\" ]; then echo 'tervin: no repository'; exit 0; fi\n\

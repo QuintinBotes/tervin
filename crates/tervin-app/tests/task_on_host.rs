@@ -121,6 +121,9 @@ impl Host {
         }
         let tmux_tmpdir = work_path.join("tmux");
         std::fs::create_dir(&tmux_tmpdir).map_err(|e| e.to_string())?;
+        // Not the person's own, where a launch looks for the CLI in `~/.local/bin`.
+        let host_home = work_path.join("host-home");
+        std::fs::create_dir(&host_home).map_err(|e| e.to_string())?;
         let mut path = vec![bin.display().to_string()];
         if options.tmux {
             path.push(tmux.parent().unwrap().display().to_string());
@@ -128,9 +131,10 @@ impl Host {
         path.push(git.parent().unwrap().display().to_string());
         path.push("/usr/bin:/bin:/usr/sbin:/sbin".into());
         let mut extra = format!(
-            "SetEnv PATH={} TMUX_TMPDIR={}\n",
+            "SetEnv PATH={} TMUX_TMPDIR={} HOME={}\n",
             path.join(":"),
-            tmux_tmpdir.display()
+            tmux_tmpdir.display(),
+            host_home.display()
         );
         let recorded = options.record.then(|| work_path.join("recorded"));
         if let Some(dir) = &recorded {
@@ -1758,6 +1762,32 @@ fn a_run_killed_by_a_signal_reports_the_signal_tmux_recorded() {
     );
 }
 
+/// Seen on tmux 3.4 of Ubuntu 24.04, and on a tmux before 3.3 for a run a signal ended.
+#[test]
+fn a_run_tmux_calls_dead_without_saying_how_has_ended_and_can_be_fetched() {
+    let host = host_or_return!(Options::default());
+    let (board, run) = launched(&host);
+    work_and_end(&host, &run);
+    stand_in(
+        &host,
+        "tmux",
+        &format!(
+            "#!/bin/sh\n[ \"$1\" = -C ] || exec '{tmux}' \"$@\"\n\
+             '{tmux}' \"$@\" | /usr/bin/sed -l 's/^\\(1|[0-9]*|[0-9]*|\\)5|/\\1|/'\n",
+            tmux = host.tmux.display()
+        ),
+    );
+    let back = reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    assert_eq!(back.heard, remote::Heard::Ended);
+    assert_eq!(
+        back.report,
+        format!("ended on {ALIAS}; tmux recorded neither a status nor a signal")
+    );
+    let task = board.board.task(&board.task).unwrap().unwrap();
+    assert_eq!(task.status, tervin_work::status::TaskStatus::InReview);
+    fetch(&host, &board, tempfile::tempdir().unwrap().path()).unwrap();
+}
+
 /// Every connection after a launch, each refused for the same changed key.
 fn every_later_connection(host: &Host, board: &Board) -> Vec<String> {
     let trees = tempfile::tempdir().unwrap();
@@ -2411,6 +2441,50 @@ fn stand_in(host: &Host, name: &str, script: &str) {
     let path = host.repo.with_file_name("bin").join(name);
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Claude Code's installer puts its CLI there, and an `ssh` command on Ubuntu has no such folder on
+/// its `PATH`.
+#[test]
+fn an_agent_only_in_the_hosts_local_bin_is_found_and_the_preview_says_where_it_was_looked_for() {
+    let host = host_or_return!(Options::default());
+    let board = Board {
+        runtime: "claude-code",
+        ..board_with(&host, &[])
+    };
+    let prepared = host.preview(&board).unwrap();
+    let shown = prepared.view.host.clone().unwrap();
+    assert!(
+        shown.crosses.iter().any(|s| s.contains("~/.local/bin")),
+        "{:?}",
+        shown.crosses
+    );
+    let on_path = host.repo.with_file_name("bin").join("fake-agent");
+    let local = host.repo.with_file_name("host-home").join(".local/bin");
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::rename(&on_path, local.join("fake-agent")).unwrap();
+    remote::launch(&board.board, &board.ledger, &prepared, &host.conn(), || ())
+        .map_err(|e| e.message)
+        .unwrap();
+    let run = board.board.remote_run(&board.task).unwrap().unwrap();
+    host.pane_shows(&run.session, "agent started in");
+
+    // A resume finds it there too.
+    work_and_end(&host, &run);
+    let board = Arc::new(board);
+    reconnect(&host, &board, &TmuxCc::new(), &Events::default()).unwrap();
+    remote::offer_resume(&board.ledger, &board.task, resume_level);
+    resume(&host, &board).unwrap();
+    host.pane_shows(&run.session, "arg: --continue");
+
+    // In neither place, the refusal names both.
+    std::fs::remove_file(local.join("fake-agent")).unwrap();
+    let other = board_with(&host, &[]);
+    let refused = launch(&host, &other).unwrap_err();
+    assert!(
+        refused.contains("has no fake-agent") && refused.contains("~/.local/bin"),
+        "{refused}"
+    );
 }
 
 #[test]
