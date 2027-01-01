@@ -291,8 +291,9 @@ pub async fn git_pull_offer(
     branch: Option<String>,
     base: Option<String>,
 ) -> Result<BranchPullView> {
-    let at = at_checkout(&state, root, |_, checkout| Ok(checkout.path.clone())).await?;
-    crate::work::pull_requests(&state, None)
+    let checkout = at_checkout(&state, root, |_, checkout| Ok(checkout.clone())).await?;
+    let at = checkout.path.clone();
+    crate::work::pull_requests(&state, Some(checkout))
         .await?
         .branch(&at, branch, base)
         .await

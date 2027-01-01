@@ -22,7 +22,11 @@
 //! each subscriber's **bounded** queue and returns; the per-client writer thread
 //! does the blocking write.
 //!
-//! A queue that fills is not drained quietly. The connection is closed with a
+//! Nothing is lost that way, because a pane that fills a queue is not read until the
+//! queue is shorter: its reader asks a [`Hold`] first (#1073). That is one thread of one
+//! pane, so input, other panes and every request go on meanwhile.
+//!
+//! A queue that fills all the same is not drained quietly. The connection is closed with a
 //! stated reason, because a pane that has silently lost output is exactly the
 //! "looks live and is not" failure this subsystem exists to prevent.
 //!
@@ -90,6 +94,7 @@ use crate::daemon::protocol::{
     Request, SpawnConfig, PROTOCOL_VERSION,
 };
 use crate::daemon::screen::{Screen, ScreenReplay};
+use crate::hold::Hold;
 use crate::osc::{PendingMarker, PrivateMode};
 use crate::pty::{PositionedSignal, PtyChunk, PtyError, PtyEvent, PtySession, GRAPHEMES_ON};
 use crate::registry::TerminalRegistry;
@@ -104,16 +109,38 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 use tervin_core::PaneId;
 
 /// Most bytes the daemon will hold for one connection before closing it.
 ///
-/// The pump flushes at 32 KiB, so this is roughly 256 flushes of backlog: a
-/// client that is merely busy drains it, and a client that has stopped reading
-/// altogether reaches it in well under a second of heavy output. Past this the
-/// choice is between delaying the terminal and dropping bytes, and both are worse
-/// than saying so and hanging up.
-const MAX_CLIENT_BACKLOG_BYTES: usize = 8 * 1024 * 1024;
+/// A client that is merely busy drains it, and the panes that fill it are made to wait long
+/// before, above [`BEHIND_BYTES`]. What comes on top is what each of them had read by then: 256
+/// KiB on macOS, several times that on the wire where it is all titles and marks. So this is room
+/// for a dozen such panes at once, or for several attaches. Past it the choice is between memory
+/// without a bound and dropping bytes, and both are worse than saying so and hanging up.
+const MAX_CLIENT_BACKLOG_BYTES: usize = 32 * 1024 * 1024;
+
+/// How far behind a connection may be before a pane that writes to it is made to wait
+/// (#1073), and how far down it has to come before that pane goes on.
+///
+/// Far more than a socket needs to stay busy, so a program is slowed to the pace of its slowest
+/// reader and never below it, and little beside what a window may have waiting itself.
+const BEHIND_BYTES: usize = 2 * 1024 * 1024;
+const CAUGHT_UP_BYTES: usize = BEHIND_BYTES / 4;
+
+/// How much of such a queue has to be one pane's before it is that pane that waits: two flushes
+/// of its pump, so a prompt or an echo beside a busy pane never is.
+const BUSY_BYTES: usize = 64 * 1024;
+
+/// How long a connection that is behind may take nothing at all before it is ended.
+///
+/// Its panes wait for it meanwhile, and another window may be showing them. Under one
+/// [`LEASE`](crate::hold::LEASE), so the first output after a lease runs out finds it over.
+const STOPPED_READING: Duration = Duration::from_secs(10);
+
+/// Size of each write to a client: read within [`STOPPED_READING`] by one that takes 7 KiB a second.
+const WRITE_PIECE: usize = 64 * 1024;
 
 /// Size of each read from a client connection.
 ///
@@ -316,7 +343,7 @@ impl Supervisor {
             id,
             stream,
             panes: Mutex::new(HashSet::new()),
-            outbox: Mutex::new(Outbox::default()),
+            outbox: Mutex::new(Outbox::new()),
             wake: Condvar::new(),
         });
         self.clients.lock().push(client.clone());
@@ -361,6 +388,9 @@ impl Supervisor {
         self.clients.lock().retain(|other| other.id != client.id);
         let panes: Vec<PaneId> = client.panes.lock().iter().cloned().collect();
         for pane_id in panes {
+            // At once, rather than when its lease runs out.
+            self.registry.hold(&pane_id, client.window_hold(), false);
+            self.registry.hold(&pane_id, client.queue_hold(), false);
             let Some(backlog) = self.backlog_of(&pane_id) else {
                 continue;
             };
@@ -440,6 +470,13 @@ impl Supervisor {
                         reason: format!("could not resize pane {pane_id}: {err}"),
                         about: Some(Request::Resize { pane_id }),
                     });
+                }
+                true
+            }
+            Message::Control(ControlMessage::Hold { pane_id, on }) => {
+                // Only for a pane it is watching, and a pane that has gone holds nobody up.
+                if client.subscribes_to(&pane_id) {
+                    self.registry.hold(&pane_id, client.window_hold(), on);
                 }
                 true
             }
@@ -563,6 +600,7 @@ impl Supervisor {
             secure_input: backlog.secure_input,
             size: Some(backlog.size),
             watchers: u32::try_from(self.subscribers(session.pane_id()).len()).ok(),
+            holds: true,
         }
     }
 
@@ -624,6 +662,8 @@ impl Supervisor {
         let open = held.as_deref_mut().filter(|backlog| !backlog.ended);
         if let (Some(backlog), Some(session)) = (open, self.registry.get(&pane_id)) {
             client.subscribe(&pane_id);
+            // A window that takes its pane back has drawn none of what follows yet.
+            session.hold().set(client.window_hold(), false);
             let status = self.status(&session, backlog);
             let alive = status.alive;
             client.send_control(&ControlMessage::Panes {
@@ -685,6 +725,7 @@ impl Supervisor {
                     secure_input: false,
                     size: None,
                     watchers: None,
+                    holds: true,
                 }],
             });
             // No boundary here, and none is owed. A boundary marks where a replay
@@ -805,6 +846,9 @@ impl Supervisor {
         if subscribers.is_empty() {
             return;
         }
+        // Gone for a pane already reaped, which has nothing more to say, and for one not yet
+        // stored, whose next flush finds it.
+        let hold = self.registry.get(&chunk.pane_id).map(|pane| pane.hold());
         let mut wire = Vec::new();
         match encode_chunk(chunk, &mut wire) {
             Ok(()) => {
@@ -812,7 +856,7 @@ impl Supervisor {
                 // several connections, and none of them modifies it.
                 let frame = Arc::new(wire);
                 for client in subscribers {
-                    client.push(frame.clone());
+                    client.push_live(frame.clone(), hold.as_ref());
                 }
             }
             Err(err) => {
@@ -860,6 +904,7 @@ impl Supervisor {
                     secure_input: false,
                     size: None,
                     watchers: None,
+                    holds: true,
                 });
             }
         }
@@ -1367,17 +1412,83 @@ struct Client {
     wake: Condvar,
 }
 
-#[derive(Default)]
+/// A frame, and the pane that printed it where that can be made to wait.
+type Queued = (Arc<Vec<u8>>, Option<Arc<Hold>>);
+
 struct Outbox {
-    queued: VecDeque<Arc<Vec<u8>>>,
+    queued: VecDeque<Queued>,
     /// Bytes across `queued`, tracked rather than summed: the check runs on the
     /// pump thread once per flush.
     bytes: usize,
     /// Nothing more will be queued. The writer sends what is left and hangs up.
     closing: bool,
+    /// The panes with output in `queued`, and the ones waiting for this connection to catch up.
+    live: Vec<Live>,
+    /// When the writer last took something, or last had nothing to take.
+    moved: Instant,
+}
+
+struct Live {
+    hold: Arc<Hold>,
+    bytes: usize,
+    waits: bool,
+}
+
+impl Outbox {
+    fn new() -> Self {
+        Self {
+            queued: VecDeque::new(),
+            bytes: 0,
+            closing: false,
+            live: Vec::new(),
+            moved: Instant::now(),
+        }
+    }
+
+    /// Let the panes that waited for this connection go on.
+    fn caught_up(&mut self, who: u64) {
+        for pane in self.live.iter_mut().filter(|pane| pane.waits) {
+            pane.hold.set(who, false);
+            pane.waits = false;
+        }
+        self.live.retain(|pane| pane.bytes > 0);
+    }
+
+    /// The next frame to write, and the panes that go on for it.
+    fn take(&mut self, who: u64) -> Option<Arc<Vec<u8>>> {
+        let (frame, hold) = self.queued.pop_front()?;
+        self.bytes = self.bytes.saturating_sub(frame.len());
+        self.moved = Instant::now();
+        if let Some(at) = hold.and_then(|hold| self.of(&hold)) {
+            self.live[at].bytes -= frame.len();
+            if self.live[at].bytes == 0 && !self.live[at].waits {
+                self.live.swap_remove(at);
+            }
+        }
+        if self.bytes <= CAUGHT_UP_BYTES {
+            self.caught_up(who);
+        }
+        Some(frame)
+    }
+
+    fn of(&self, hold: &Arc<Hold>) -> Option<usize> {
+        self.live
+            .iter()
+            .position(|pane| Arc::ptr_eq(&pane.hold, hold))
+    }
 }
 
 impl Client {
+    /// Who holds a pane for this connection's window, and who for its queue. Apart, because one
+    /// catching up says nothing of the other.
+    fn window_hold(&self) -> u64 {
+        self.id * 2
+    }
+
+    fn queue_hold(&self) -> u64 {
+        self.id * 2 + 1
+    }
+
     fn subscribes_to(&self, pane_id: &PaneId) -> bool {
         self.panes.lock().contains(pane_id)
     }
@@ -1407,23 +1518,56 @@ impl Client {
 
     /// Queue bytes for the writer thread. Never blocks: this runs on a pane's pump.
     fn push(&self, frame: Arc<Vec<u8>>) {
-        {
+        self.push_live(frame, None);
+    }
+
+    /// [`Client::push`] for what a pane prints, whose program `hold` can make wait.
+    ///
+    /// Held under the outbox's own lock, so the writer cannot empty the queue between the look
+    /// and the hold and leave a pane waiting for nothing.
+    fn push_live(&self, frame: Arc<Vec<u8>>, hold: Option<&Arc<Hold>>) {
+        let behind = {
             let mut out = self.outbox.lock();
             if out.closing {
                 return;
             }
-            if out.bytes + frame.len() <= MAX_CLIENT_BACKLOG_BYTES {
-                out.bytes += frame.len();
-                out.queued.push_back(frame);
+            if out.queued.is_empty() {
+                out.moved = Instant::now();
+            }
+            let bytes = out.bytes + frame.len();
+            if bytes > BEHIND_BYTES && out.moved.elapsed() > STOPPED_READING {
+                format!("stopped reading for {} seconds", STOPPED_READING.as_secs())
+            } else if bytes > MAX_CLIENT_BACKLOG_BYTES {
+                format!(
+                    "fell more than {} MiB behind",
+                    MAX_CLIENT_BACKLOG_BYTES / (1024 * 1024)
+                )
+            } else {
+                out.bytes = bytes;
+                if let Some(hold) = hold {
+                    let at = out.of(hold).unwrap_or_else(|| {
+                        out.live.push(Live {
+                            hold: Arc::clone(hold),
+                            bytes: 0,
+                            waits: false,
+                        });
+                        out.live.len() - 1
+                    });
+                    let pane = &mut out.live[at];
+                    pane.bytes += frame.len();
+                    if bytes > BEHIND_BYTES && pane.bytes > BUSY_BYTES {
+                        hold.set(self.queue_hold(), true);
+                        pane.waits = true;
+                    }
+                }
+                out.queued.push_back((frame, hold.cloned()));
                 drop(out);
                 self.wake.notify_one();
                 return;
             }
-        }
+        };
         self.refuse_and_close(format!(
-            "this connection fell more than {} MiB behind and was closed; the output it had not \
-             read is gone",
-            MAX_CLIENT_BACKLOG_BYTES / (1024 * 1024)
+            "this connection {behind} and was closed; the output it had not read is gone"
         ));
     }
 
@@ -1440,6 +1584,8 @@ impl Client {
             }
             out.queued.clear();
             out.bytes = 0;
+            out.live.iter_mut().for_each(|pane| pane.bytes = 0);
+            out.caught_up(self.queue_hold());
             let mut wire = Vec::new();
             // About the connection, which is what is ending.
             let refusal = ControlMessage::Refused {
@@ -1448,7 +1594,7 @@ impl Client {
             };
             if encode_control(&refusal, &mut wire).is_ok() {
                 out.bytes = wire.len();
-                out.queued.push_back(Arc::new(wire));
+                out.queued.push_back((Arc::new(wire), None));
             }
             out.closing = true;
         }
@@ -1543,8 +1689,7 @@ fn write_loop(supervisor: Weak<Supervisor>, client: Arc<Client>, mut stream: Uni
         let next = {
             let mut out = client.outbox.lock();
             loop {
-                if let Some(frame) = out.queued.pop_front() {
-                    out.bytes = out.bytes.saturating_sub(frame.len());
+                if let Some(frame) = out.take(client.queue_hold()) {
                     break Some(frame);
                 }
                 if out.closing {
@@ -1554,7 +1699,13 @@ fn write_loop(supervisor: Weak<Supervisor>, client: Arc<Client>, mut stream: Uni
             }
         };
         let Some(frame) = next else { break };
-        if stream.write_all(&frame).is_err() {
+        // In pieces, so that a reader which is slow with one large frame is seen to read.
+        let sent = frame.chunks(WRITE_PIECE).try_for_each(|piece| {
+            stream.write_all(piece)?;
+            client.outbox.lock().moved = Instant::now();
+            Ok::<_, std::io::Error>(())
+        });
+        if sent.is_err() {
             break;
         }
     }
@@ -1603,7 +1754,7 @@ mod tests {
                 let _ = tx.send(exit_code);
             }
         });
-        let held = supervisor.registry.hold();
+        let held = supervisor.registry.hold_back();
         let spawning = {
             let client = Arc::clone(&client);
             let config = PtyConfig::command(

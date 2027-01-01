@@ -49,7 +49,7 @@ pub(crate) fn spawn_name(binary: &str) -> String {
 ///
 /// Skipped when the profile pins a `PATH`: that path is then the only one consulted,
 /// so no answer from the shell could change the result and the wait would buy nothing.
-pub(crate) fn spawn_name_for(binary: &str, env: &[(String, String)]) -> String {
+pub fn spawn_name_for(binary: &str, env: &[(String, String)]) -> String {
     if core::path_override(env).is_none() {
         core::retry_login_search_path();
     }

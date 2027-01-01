@@ -188,6 +188,16 @@ import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 def send(obj):
     print(json.dumps(obj), flush=True)
+def opened():
+    # What Claude Code's own SessionStart hook would say, straight to Tervin's socket.
+    import socket
+    if "--settings" not in sys.argv: return
+    hooks = json.load(open(sys.argv[sys.argv.index("--settings") + 1]))["hooks"]
+    with socket.socket(socket.AF_UNIX) as tervin:
+        tervin.connect(hooks["SessionStart"][0]["hooks"][0]["args"][1])
+        tervin.sendall(b'{"hook_event_name": "SessionStart"}\n')
+        tervin.recv(4096)
+opened()
 for line in sys.stdin:
     msg = json.loads(line)
     if msg.get("type") == "control_request":

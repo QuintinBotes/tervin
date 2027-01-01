@@ -43,6 +43,8 @@ use tervin_work::{Criterion, Task};
 use tokio::io::AsyncReadExt;
 use tokio::sync::Notify;
 
+use crate::project_extras::services::{MayAsk, SCF};
+
 /// The one envelope id Tervin reads. SCF has not renamed it (`cli_remote.py`'s `SCHEMA`); a
 /// new id is added beside this one with its fixture when SCF ships it, never guessed.
 pub const SCHEMA: &str = "forge.cli/v1";
@@ -985,6 +987,13 @@ pub struct Approval {
     pub context: Value,
     /// Why SCF would refuse this token's answer, in SCF's words.
     pub cannot_decide: Option<String>,
+    /// SCF said neither that this token may answer nor that it may not, as an older one does not.
+    pub decider_unsaid: bool,
+    /// SCF's votes on it, whole. Not in the digest: they are not what is decided on, and a read
+    /// of them that fails takes no answer away.
+    pub votes: Vec<Value>,
+    /// Why the votes could not be read, which is not the same as none.
+    pub votes_unread: Option<String>,
     /// Whether a deciding token was held for the read.
     pub held: bool,
     /// The answers offered: SCF's `available_actions`, without Approve where SCF says the
@@ -1029,6 +1038,7 @@ pub(crate) async fn get(
 }
 
 async fn read_gate(
+    may: &MayAsk,
     base: &str,
     id: &str,
     token: &str,
@@ -1041,6 +1051,9 @@ async fn read_gate(
             .as_str()
             .is_some_and(|said| said.eq_ignore_ascii_case(id))
     };
+    // Before each of the three, which can take thirty seconds to answer.
+    let may = || may.now().map_err(|why| (Outcome::Interrupted, why));
+    may()?;
     let approval = get(
         Feature::Scf,
         base,
@@ -1049,6 +1062,7 @@ async fn read_gate(
         secrets,
     )
     .await?;
+    may()?;
     let context = get(
         Feature::Scf,
         base,
@@ -1064,8 +1078,12 @@ async fn read_gate(
         ));
     }
     let pending = approval["status"] == "pending";
-    // SCF says who may decide only in its list, for the token that asks.
-    let cannot_decide = if held && pending {
+    // SCF says who may decide for the token that asks, and an older one only in its list.
+    let said = if !(held && pending) {
+        Some(Value::Null)
+    } else if let Some(said) = approval.get("cannot_decide") {
+        Some(said.clone())
+    } else {
         let mut path = "/approvals?status=pending".to_string();
         for name in ["gate_type", "project_id"] {
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -1073,16 +1091,21 @@ async fn read_gate(
                 path.push_str(&format!("&{name}={value}"));
             }
         }
+        may()?;
         let list = get(Feature::Scf, base, &path, token, secrets).await?;
         let row = list
             .as_array()
             .and_then(|rows| rows.iter().find(|row| named(row, "id")));
         match row {
-            Some(row) => word(row, "cannot_decide"),
-            None => Some("SCF's list of pending approvals did not name this one.".into()),
+            Some(row) => row.get("cannot_decide").cloned(),
+            // Not in the list is not a no: SCF said nothing of it.
+            None => None,
         }
-    } else {
-        None
+    };
+    let (cannot_decide, decider_unsaid) = match said {
+        Some(Value::String(why)) => (Some(why), false),
+        Some(Value::Null) => (None, false),
+        _ => (None, true),
     };
     let offered = context["available_actions"].as_array();
     let missing = !context["details_missing"].is_null();
@@ -1102,21 +1125,45 @@ async fn read_gate(
         approval,
         context,
         cannot_decide,
+        decider_unsaid,
+        votes: Vec::new(),
+        votes_unread: None,
         held,
         actions,
     })
+}
+
+/// SCF's votes on one approval, or why they could not be read.
+async fn read_votes(
+    base: &str,
+    id: &str,
+    token: &str,
+    secrets: &[&str],
+) -> Result<Vec<Value>, String> {
+    let path = format!("/approvals/{id}/decisions");
+    let said = get(Feature::Scf, base, &path, token, secrets).await;
+    let about = |vote: &Value| {
+        let of = vote["approval_request_id"].as_str();
+        of.is_some_and(|of| of.eq_ignore_ascii_case(id))
+    };
+    match said.map_err(|(_, why)| why)? {
+        Value::Array(votes) if votes.iter().all(about) => Ok(votes),
+        _ => Err("SCF did not answer with this approval's votes.".into()),
+    }
 }
 
 /// Read one approval for a person to look at: with the deciding token where one is held, and
 /// with the named variable's otherwise, which reads and offers no answer.
 pub async fn approval(
     store: &block_engine::Store,
+    may: &MayAsk,
     desk: &Desk,
     id: &str,
     env: impl Fn(&str) -> Option<String>,
     login: impl Fn(&str) -> Result<LoginVar, String>,
 ) -> Result<Approval, String> {
     let id = checked_id(id)?;
+    may.now()?;
     let (url, name) = connection(store)?;
     let deciding = desk.deciding(&url);
     let start = token(&name, &env, &login);
@@ -1124,9 +1171,20 @@ pub async fn approval(
         (Some(value), _) | (None, Ok(value)) => value.clone(),
         (None, Err(why)) => return Err(why.clone()),
     };
+    may.now()?;
     let secrets = [using.as_str(), start.as_deref().unwrap_or_default()];
     let started_at = tervin_core::now();
-    let read = read_gate(&url, id, &using, deciding.is_some(), &secrets).await;
+    let mut read = read_gate(may, &url, id, &using, deciding.is_some(), &secrets).await;
+    if let Ok(read) = &mut read {
+        let votes = match may.now() {
+            Ok(()) => read_votes(&url, id, &using, &secrets).await,
+            Err(why) => Err(why),
+        };
+        match votes {
+            Ok(votes) => read.votes = votes,
+            Err(why) => read.votes_unread = Some(why),
+        }
+    }
     let outcome = match &read {
         Ok(_) => Outcome::Ok,
         Err((outcome, _)) => *outcome,
@@ -1156,6 +1214,12 @@ impl Sent {
             refused: None,
         }
     }
+
+    /// Say a refusal in plain words, before SCF's own.
+    fn plainly(&mut self, plain: &str) {
+        let scfs = self.words.trim_start_matches("Refused. ");
+        self.words = format!("Refused. {plain} {scfs}");
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1175,9 +1239,11 @@ pub(crate) struct Act<'a> {
     pub feature: Feature,
     /// The Ledger's words: ids and the host, never the text sent.
     pub intent: String,
+    pub method: reqwest::Method,
     pub base: &'a str,
     pub path: String,
     pub token: &'a str,
+    /// `Null` is no body at all.
     pub body: Value,
     pub secrets: &'a [&'a str],
     /// Whether a success, its status and body, is about what was asked. One that is not says
@@ -1186,8 +1252,10 @@ pub(crate) struct Act<'a> {
 }
 
 /// Send one acting request and write its one Ledger row: SCF's answer, or what became of it.
+/// `may` is asked last, and is `None` only for what ends a lease, which SCF waits for.
 pub(crate) async fn act(
     store: &block_engine::Store,
+    may: Option<&MayAsk>,
     act: Act<'_>,
 ) -> Result<Result<Value, Sent>, String> {
     let started_at = tervin_core::now();
@@ -1198,20 +1266,24 @@ pub(crate) async fn act(
     store
         .kv_set(&marker, &act.intent)
         .map_err(|e| format!("Nothing was sent. {e}"))?;
+    // After the write, which can wait for another window that is switching SCF off.
+    if let Some(Err(why)) = may.map(MayAsk::now) {
+        let _ = store.kv_delete(&marker);
+        return Err(why);
+    }
     let sent = |state, words: String| Err(Sent::new(state, words));
     let unseen = |why: String| {
         let words = format!("Sent, and SCF's answer was not seen. {why} SCF may have recorded it.");
         let said = " (answer not seen)".to_string();
         (Outcome::Unobserved, said, sent(SentState::Unseen, words))
     };
-    let post = reqwest::Method::POST;
     let answer = request(
         act.feature,
-        post,
+        act.method,
         act.base,
         &act.path,
         act.token,
-        Some(&act.body),
+        Some(&act.body).filter(|body| !body.is_null()),
         act.secrets,
     )
     .await;
@@ -1265,6 +1337,7 @@ pub(crate) async fn act(
 )]
 pub async fn decide(
     store: &block_engine::Store,
+    may: &MayAsk,
     desk: &Desk,
     id: &str,
     action: &str,
@@ -1277,17 +1350,19 @@ pub async fn decide(
     if !ACTIONS.contains(&action) {
         return Err(format!("{action:?} is not one of SCF's answers."));
     }
+    may.now()?;
     let (url, name) = connection(store)?;
     let deciding = desk
         .deciding(&url)
         .ok_or("Tervin holds no deciding token for this server. Nothing was sent.")?;
     let _sending = desk.press(&format!("approval:{id}"), shown)?;
     let start = token(&name, &env, &login).unwrap_or_default();
+    may.now()?;
     let secrets = [deciding.as_str(), start.as_str()];
     let intent = format!("{action} SCF approval {id} at {}", host_of(&url));
 
     let started_at = tervin_core::now();
-    let now = match read_gate(&url, id, &deciding, true, &secrets).await {
+    let now = match read_gate(may, &url, id, &deciding, true, &secrets).await {
         Ok(now) if now.digest != shown => Err(
             "This approval changed in SCF after it was shown. Nothing was sent. Read it again."
                 .to_string(),
@@ -1326,11 +1401,17 @@ pub async fn decide(
     ) {
         body["fact_ids"] = facts.iter().map(|f| f["fact_id"].clone()).collect();
     }
+    // Of the same read, so SCF refuses an answer to anything else. An older SCF names none.
+    if let Some(revision) = now.context["revision"].as_str().filter(|r| !r.is_empty()) {
+        body["revision"] = revision.into();
+    }
     let answer = act(
         store,
+        Some(may),
         Act {
             feature: Feature::Scf,
             intent,
+            method: reqwest::Method::POST,
             base: &url,
             path: format!("/approvals/{id}/decision"),
             token: &deciding,
@@ -1345,7 +1426,18 @@ pub async fn decide(
         },
     )
     .await?;
-    Ok(answer.map_or_else(|sent| sent, |said| recorded(action, &now.approval, &said)))
+    Ok(match answer {
+        Ok(said) => recorded(action, &now.approval, &said),
+        Err(mut sent) => {
+            if sent.refused == Some(409) && sent.words.contains("approval_changed") {
+                sent.plainly(
+                    "This approval changed in SCF after you read it, so SCF recorded no answer. \
+                     Read it again before you answer.",
+                );
+            }
+            sent
+        }
+    })
 }
 
 /// SCF's resolution in words. "In SCF" in every one: SCF recorded it, and SCF enforces it.
@@ -1370,12 +1462,14 @@ fn recorded(action: &str, approval: &Value, said: &Value) -> Sent {
 
 // ------------------------------------------------------------------ one run started
 
-/// What a press of Start in SCF would send, whole but for the SCF task the person then names.
+/// What a press of Start in SCF would send, whole but for an SCF task the person may then name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StartSheet {
     pub server: String,
     pub body: Value,
-    /// Of the server and the body, which the press hands back.
+    /// What was asked of SCF from this Task before, which a second start has to be told of.
+    pub link: Option<Link>,
+    /// Of all of the above, which the press hands back.
     pub digest: String,
 }
 
@@ -1383,7 +1477,8 @@ pub struct StartSheet {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Link {
     pub server: String,
-    pub scf_task_id: String,
+    /// The one the person named, or the one SCF made where they named none.
+    pub scf_task_id: Option<String>,
     /// The last run SCF said it accepted, absent where it has said so of none.
     pub run_id: Option<String>,
     pub workflow_run_id: Option<String>,
@@ -1426,7 +1521,9 @@ fn compose(
     task: &Task,
     criteria: &[Criterion],
     remote: Option<&str>,
+    link: Option<&str>,
 ) -> Result<StartSheet, String> {
+    let link: Option<Link> = link.and_then(|link| serde_json::from_str(link).ok());
     let repo = remote.and_then(repository_of).ok_or(
         "SCF starts a run on a repository it is connected to, and this project's origin remote \
          names none Tervin can read.",
@@ -1444,12 +1541,18 @@ fn compose(
     if !task.body.trim().is_empty() {
         body["description"] = task.body.clone().into();
     }
-    let all = serde_json::json!([server, body]);
+    let all = serde_json::json!([server, body, link]);
     Ok(StartSheet {
+        link,
         digest: crate::handoff_snapshots::sha256_hex(&all.to_string()),
         server,
         body,
     })
+}
+
+fn link_before(store: &block_engine::Store, task: &TaskId) -> Result<Option<String>, String> {
+    let key = format!("{LINK_PREFIX}{}", task.as_str());
+    store.kv_get(&key).map_err(|e| e.to_string())
 }
 
 /// What a start from `task` would send, for a person to read. Nothing is sent.
@@ -1460,44 +1563,52 @@ pub fn start_sheet(
     criteria: &[Criterion],
     remote: Option<&str>,
 ) -> Result<StartSheet, String> {
-    let sheet = compose(connection(store)?.0, task, criteria, remote)?;
+    let (url, _) = connection(store)?;
+    let before = link_before(store, &task.id)?;
+    let sheet = compose(url, task, criteria, remote, before.as_deref())?;
     desk.show(format!("start:{}", task.id.as_str()), &sheet.digest);
     Ok(sheet)
 }
 
-/// Start one run from `task`: one press, one request, and only of the text that was shown.
+/// Start one run from `task`: one press, one request, and only of the text that was shown. With no
+/// `scf_task_id`, SCF makes a task on its own board for it, which it does for a person's token only.
 #[allow(
     clippy::too_many_arguments,
     reason = "the press's own words, and the seams scf_act.rs swaps"
 )]
 pub async fn start(
     store: &block_engine::Store,
+    may: &MayAsk,
     desk: &Desk,
     task: &Task,
     criteria: &[Criterion],
     remote: Option<&str>,
-    scf_task_id: &str,
+    scf_task_id: Option<&str>,
     shown: &str,
     env: impl Fn(&str) -> Option<String>,
     login: impl Fn(&str) -> Result<LoginVar, String>,
 ) -> Result<Sent, String> {
-    let scf_task_id = checked_id(scf_task_id)?;
+    let scf_task_id = scf_task_id.map(checked_id).transpose()?;
     let (url, name) = connection(store)?;
-    let sheet = compose(url.clone(), task, criteria, remote)?;
+    let before = link_before(store, &task.id)?;
+    let sheet = compose(url.clone(), task, criteria, remote, before.as_deref())?;
+    let changed =
+        "This Task, its run in SCF or the server changed after it was shown. Nothing was \
+                   sent. Open it again.";
     if sheet.digest != shown {
-        return Err(
-            "This Task or the server changed after it was shown. Nothing was sent. Open it again."
-                .into(),
-        );
+        return Err(changed.into());
     }
+    may.now()?;
     let secret = token(&name, &env, &login)?;
     let _sending = desk.press(&format!("start:{}", task.id.as_str()), shown)?;
     let mut body = sheet.body;
-    body["task_id"] = scf_task_id.into();
+    if let Some(id) = scf_task_id {
+        body["task_id"] = id.into();
+    }
 
     let link = Link {
         server: url.clone(),
-        scf_task_id: scf_task_id.to_string(),
+        scf_task_id: scf_task_id.map(str::to_string),
         run_id: None,
         workflow_run_id: None,
         at: tervin_core::now(),
@@ -1505,8 +1616,8 @@ pub async fn start(
     };
     let key = format!("{LINK_PREFIX}{}", task.id.as_str());
     let text = |link: &Link| serde_json::to_string(link).map_err(|e| e.to_string());
-    let before = store.kv_get(&key).map_err(|e| e.to_string())?;
-    // Written first, so a window closed mid-request still says a run may have been started.
+    // Written first, so a window closed mid-request still says a run may have been started, and
+    // over what was shown only, so of two windows that showed the same one sends.
     let asked = Link {
         unseen_at: Some(tervin_core::now()),
         ..before
@@ -1514,9 +1625,11 @@ pub async fn start(
             .and_then(|before| serde_json::from_str(before).ok())
             .unwrap_or_else(|| link.clone())
     };
-    store
-        .kv_set(&key, &text(&asked)?)
-        .map_err(|e| format!("Nothing was sent. {e}"))?;
+    let asked = text(&asked)?;
+    let claimed = store.kv_swap(&key, before.as_deref(), &asked);
+    if !claimed.map_err(|e| format!("Nothing was sent. {e}"))? {
+        return Err(changed.into());
+    }
     let held = desk.deciding(&url).unwrap_or_default();
     let is_id = |from: &Value, name: &str| {
         from[name]
@@ -1526,9 +1639,11 @@ pub async fn start(
     };
     let answer = act(
         store,
+        Some(may),
         Act {
             feature: Feature::Scf,
             intent: format!("start SCF run for {} at {}", task.key, host_of(&url)),
+            method: reqwest::Method::POST,
             base: &url,
             path: "/agent/runs".into(),
             token: &secret,
@@ -1537,8 +1652,9 @@ pub async fn start(
             ours: &|_, said| {
                 is_id(said, "run_id").is_some()
                     && (said["task_id"].is_null()
-                        || is_id(said, "task_id")
-                            .is_some_and(|about| about.eq_ignore_ascii_case(scf_task_id)))
+                        || is_id(said, "task_id").is_some_and(|about| {
+                            scf_task_id.is_none_or(|id| about.eq_ignore_ascii_case(id))
+                        }))
             },
         },
     )
@@ -1550,18 +1666,42 @@ pub async fn start(
             .map(|why| format!(" Tervin could not keep this beside the Task: {why}"))
             .unwrap_or_default()
     };
-    // Where SCF was given nothing or took nothing, what was there before stands.
-    let undo = || match &before {
-        Some(before) => keep(before.clone()),
-        None => {
-            unlink(store, &task.id);
-            String::new()
-        }
+    // Where SCF was given nothing or took nothing, what was there before stands. Only over this
+    // start's own claim: another window may have started a run since.
+    let undo = || {
+        let undone = match &before {
+            Some(before) => store.kv_swap(&key, Some(&asked), before),
+            None => store.kv_take(&key, &asked),
+        };
+        undone.err().map_or_else(String::new, |why| {
+            format!(" Tervin could not take back that a run was asked for: {why}")
+        })
     };
     let said = match answer {
         Ok(Ok(said)) => said,
-        Ok(Err(sent)) if sent.state == SentState::Unseen => return Ok(sent),
+        Ok(Err(mut sent)) if sent.state == SentState::Unseen => {
+            if scf_task_id.is_none() {
+                sent.words.push_str(
+                    " SCF may have made a task for it too. Look on SCF's board before you start \
+                     it again.",
+                );
+            }
+            return Ok(sent);
+        }
         Ok(Err(mut sent)) => {
+            if scf_task_id.is_none() && sent.refused == Some(409) {
+                if sent.words.contains("governed_run_requires_task") {
+                    sent.plainly(
+                        "This SCF makes no task for the run: it is an older one, or the token \
+                         belongs to no person. Open this again and pick a task on SCF's board.",
+                    );
+                } else if sent.words.contains("has no project") {
+                    sent.plainly(
+                        "SCF has no project to make the run's task in. Make one in SCF, then \
+                         start this again.",
+                    );
+                }
+            }
             sent.words.push_str(&undo());
             return Ok(sent);
         }
@@ -1570,10 +1710,18 @@ pub async fn start(
     let link = Link {
         run_id: is_id(&said, "run_id"),
         workflow_run_id: is_id(&said, "workflow_run_id"),
+        scf_task_id: link.scf_task_id.or_else(|| is_id(&said, "task_id")),
         ..link
     };
     let run = link.run_id.as_deref().unwrap_or_default();
     let mut words = format!("SCF accepted this as run {run}.");
+    match &link.scf_task_id {
+        Some(made) if scf_task_id.is_none() => {
+            words.push_str(&format!(" Its task on SCF's board is {made}."));
+        }
+        None => words.push_str(" SCF named no task for it."),
+        Some(_) => {}
+    }
     if link.workflow_run_id.is_some() {
         words.push_str(
             " SCF's gates come first: until they pass its agent has not started, and there are no \
@@ -1627,6 +1775,7 @@ pub fn locate_cli(name: &str) -> Located {
 /// `runs`), through whichever of the two names is installed.
 pub async fn read_with(
     ledger: &block_engine::Store,
+    may: &MayAsk,
     command: &str,
     argument: Option<String>,
     locate: impl Fn(&str) -> Located,
@@ -1647,9 +1796,11 @@ pub async fn read_with(
         }
         _ => {}
     }
+    may.now()?;
     let (url, name) = connection(ledger)?;
     let (cli, path) = find_cli(&locate)?;
     let secret = token(&name, &env, &login)?;
+    may.now()?;
 
     let mut argv: Vec<String> = vec![command.to_string()];
     match (command, argument) {
@@ -2052,8 +2203,9 @@ pub async fn follow_with(
     }
 }
 
-/// The follows running now: SCF run id to the Thread it draws and the follow's stop.
-type Following = Mutex<HashMap<String, (ThreadId, Arc<Notify>)>>;
+/// The follows running now: SCF run id to the Thread it draws, the follow's stop, and the project
+/// it was pressed in.
+type Following = Mutex<HashMap<String, (ThreadId, Arc<Notify>, MayAsk)>>;
 
 fn following() -> &'static Following {
     static FOLLOWING: OnceLock<Following> = OnceLock::new();
@@ -2064,6 +2216,7 @@ fn following() -> &'static Following {
 /// ends, SCF refuses, or [`unfollow`] is pressed, and writes one Ledger Run when it does.
 pub fn follow(
     store: Arc<block_engine::Store>,
+    may: MayAsk,
     run_id: &str,
     timing: Timing,
     env: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
@@ -2078,6 +2231,7 @@ pub fn follow(
     {
         return Err(format!("{run_id:?} is not an SCF run id."));
     }
+    may.now()?;
     let (base, name) = connection(&store)?;
     let mut linked = links(&store).into_values();
     if let Some(link) = linked.find(|l| l.run_id.as_ref() == Some(&run_id) && l.server != base) {
@@ -2090,7 +2244,7 @@ pub fn follow(
     let mut map = following()
         .lock()
         .map_err(|_| "the follow list is poisoned")?;
-    if let Some((thread, _)) = map.get(&run_id) {
+    if let Some((thread, ..)) = map.get(&run_id) {
         return Err(format!(
             "Tervin is already following SCF run {run_id} as Thread {}.",
             thread.as_str()
@@ -2112,13 +2266,18 @@ pub fn follow(
     store.kv_set(&marker, &intent).map_err(|e| e.to_string())?;
 
     let stop = Arc::new(Notify::new());
-    map.insert(run_id.clone(), (thread.id.clone(), stop.clone()));
+    let listed = (thread.id.clone(), stop.clone(), may.clone());
+    map.insert(run_id.clone(), listed);
     drop(map);
 
     let shown = thread.clone();
     tauri::async_runtime::spawn(async move {
         let started_at = tervin_core::now();
-        let read = move || token(&name, &env, &login);
+        // At every connection, after the login shell has taken its time.
+        let read = move || {
+            let token = token(&name, &env, &login)?;
+            may.now().map(|()| token)
+        };
         let end = follow_with(
             &store,
             &base,
@@ -2225,13 +2384,25 @@ pub fn unfollow(id: &str) -> bool {
     };
     match map
         .iter()
-        .find(|(run, (thread, _))| run.as_str() == id || thread.as_str() == id)
+        .find(|(run, (thread, ..))| run.as_str() == id || thread.as_str() == id)
     {
-        Some((_, (_, stop))) => {
+        Some((_, (_, stop, _))) => {
             stop.notify_one();
             true
         }
         None => false,
+    }
+}
+
+/// Stop each follow of a project that SCF was switched off for.
+pub(crate) fn stop_switched_off() {
+    let Ok(map) = following().lock() else {
+        return;
+    };
+    for (_, stop, may) in map.values() {
+        if may.now().is_err() {
+            stop.notify_one();
+        }
     }
 }
 
@@ -2240,6 +2411,11 @@ pub fn unfollow(id: &str) -> bool {
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::state::AppState;
 use tauri::{Emitter, State};
+
+/// For the project a person presses in.
+fn may_ask(state: &AppState) -> MayAsk {
+    MayAsk::of(&state.store, &state.project_root(), SCF)
+}
 
 #[tauri::command]
 pub async fn scf_settings_get(state: State<'_, Arc<AppState>>) -> CommandResult<Settings> {
@@ -2266,11 +2442,12 @@ pub async fn scf_read(
     command: String,
     argument: Option<String>,
 ) -> CommandResult<Read> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     blocking(move || {
         tokio::runtime::Handle::current()
             .block_on(read_with(
-                &store,
+                &state.store,
+                &may_ask(&state),
                 &command,
                 argument,
                 locate_cli,
@@ -2316,11 +2493,12 @@ pub async fn scf_deciding_held(state: State<'_, Arc<AppState>>) -> CommandResult
 
 #[tauri::command]
 pub async fn scf_approval(state: State<'_, Arc<AppState>>, id: String) -> CommandResult<Approval> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     blocking(move || {
         tokio::runtime::Handle::current()
             .block_on(approval(
-                &store,
+                &state.store,
+                &may_ask(&state),
                 desk(),
                 &id,
                 |name| std::env::var(name).ok(),
@@ -2341,11 +2519,12 @@ pub async fn scf_decide(
     note: Option<String>,
     shown: String,
 ) -> CommandResult<Sent> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     blocking(move || {
         tokio::runtime::Handle::current()
             .block_on(decide(
-                &store,
+                &state.store,
+                &may_ask(&state),
                 desk(),
                 &id,
                 &action,
@@ -2392,20 +2571,23 @@ pub async fn scf_start_sheet(
 pub async fn scf_start(
     state: State<'_, Arc<AppState>>,
     task_id: String,
-    scf_task_id: String,
+    scf_task_id: Option<String>,
     shown: String,
 ) -> CommandResult<Sent> {
     let state = state.inner().clone();
     blocking(move || {
         let (task, criteria, remote) = on_board(&state, task_id)?;
+        // The Task's own project: another can be in front by now.
+        let may = MayAsk::of(&state.store, task.project_root.as_ref(), SCF);
         tokio::runtime::Handle::current()
             .block_on(start(
                 &state.store,
+                &may,
                 desk(),
                 &task,
                 &criteria,
                 remote.as_deref(),
-                &scf_task_id,
+                scf_task_id.as_deref(),
                 &shown,
                 |name| std::env::var(name).ok(),
                 tervin_core::binaries::login_env_var,
@@ -2421,7 +2603,7 @@ pub async fn scf_follow(
     state: State<'_, Arc<AppState>>,
     run_id: String,
 ) -> CommandResult<Thread> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     blocking(move || {
         let draw: Arc<dyn Fn(Drawn) + Send + Sync> = Arc::new(move |drawn| match drawn {
             Drawn::Thread(thread) => {
@@ -2433,7 +2615,8 @@ pub async fn scf_follow(
             Drawn::Unstored(event) => crate::commands::tell_unstored(&app, &event),
         });
         follow(
-            store,
+            state.store.clone(),
+            may_ask(&state),
             &run_id,
             Timing::SCF,
             |name| std::env::var(name).ok(),

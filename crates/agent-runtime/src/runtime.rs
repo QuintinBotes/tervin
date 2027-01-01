@@ -498,6 +498,9 @@ pub struct LaunchConfig {
     /// person who has not switched that on, is a child of this process.
     #[serde(skip)]
     pub hold: Option<crate::hold::Hold>,
+    /// What the project this launch is for has switched off (#1070). `None` leaves out nothing.
+    #[serde(default)]
+    pub leave_out: Option<crate::leave_out::LeaveOut>,
 }
 
 /// Apply a launch environment to a command, honouring removals.
@@ -557,6 +560,7 @@ impl LaunchConfig {
             role_tools: None,
             token_limited: false,
             hold: None,
+            leave_out: None,
         }
     }
 

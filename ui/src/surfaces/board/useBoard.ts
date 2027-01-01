@@ -442,7 +442,7 @@ function scfLine(link: api.ScfLink | null | undefined): string | null {
   ].filter(Boolean).join(" ");
 }
 
-/** `scf` is whether an SCF server is named, without which nothing about SCF is offered. */
+/** `scf` is whether an SCF server is named and SCF is on for this project, without which nothing about SCF is offered. */
 export function useBoard(scf = false): BoardView {
   const threads = useWorkspace((s) => s.threads);
   const pendingApprovals = useWorkspace((s) => s.pendingApprovals);
@@ -947,7 +947,7 @@ export function useBoard(scf = false): BoardView {
       ...(scf && !entry.lease
         ? [{ label: t("scf.start.row"), onSelect: () => { if (stillThisProject()) setScfId(task.id); } }]
         : []),
-      ...(entry.scf?.run_id
+      ...(scf && entry.scf?.run_id
         ? [{ label: t("scf.start.follow"), onSelect: () => void followScf(entry.scf!.run_id!) }]
         : []),
       ...(orbitRuns.get(task.id)?.resume_offered

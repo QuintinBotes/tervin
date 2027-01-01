@@ -737,7 +737,17 @@ impl AcpRuntime {
 
             // Under ACP the client supplies MCP servers — the agent has no config of its
             // own to read — so without this an ACP agent would have no MCP at all.
-            let (mcp, mcp_error) = crate::mcp::McpConfig::load();
+            let (mut mcp, mcp_error) = crate::mcp::McpConfig::load();
+            if let (true, Some(_)) = (shared.contained, &config.leave_out) {
+                let said = "What this project has switched off is not left out of an agent in a \
+                            container.";
+                shared.note(Severity::Warning, said.to_string());
+            } else if let Some(leave) = &config.leave_out {
+                mcp.servers.retain(|name, _| !leave.has_off(name, None));
+                for note in &leave.notes {
+                    shared.note(Severity::Warning, note.clone());
+                }
+            }
             if let Some(error) = mcp_error {
                 shared.note(Severity::Warning, error);
             }

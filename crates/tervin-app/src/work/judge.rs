@@ -17,6 +17,7 @@ use crate::commands::{
     blocking, execution_identity, launched_thread, register_launched_thread, resolve_launch,
     CommandError, ResolvedLaunch, Result, ThreadPlacement,
 };
+use crate::project_extras::agents;
 use crate::state::{AppState, RoleHold, ThreadRuntime};
 use agent_runtime::profile::AgentProfile;
 use agent_runtime::runtime::{LaunchConfig, LaunchedSession};
@@ -398,6 +399,10 @@ pub async fn start(state: &AppState, id: &str) -> Result<StartedJudge> {
         .map(String::from)
         .to_vec();
     let config = config.with_agent_marker(&profile.runtime_id);
+    // The directory it runs in is its own, and in no project. Not the one in front, which can be
+    // another by now.
+    let root = Path::new(&ticket.project);
+    let config = agents::without(&state.store, config, &profile.runtime_id, root).await;
 
     let hold = RoleHold {
         id: "arena-judge".into(),

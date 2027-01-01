@@ -453,8 +453,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Cel",
   "scf.start.description": "Opis",
   "scf.start.criteria": "Kryteria akceptacji",
-  "scf.start.needsTask":
-    "SCF uruchamia swoje bramki na tasku na własnym boardzie, a token uruchamiający runy może takiego nie utworzyć. Wybierz task SCF, dla którego jest ten run; jeśli go nie ma, najpierw utwórz go w SCF. Jego identyfikator też jest wysyłany.",
   "scf.start.readBoard": "Odczytaj board SCF",
   "scf.start.pick": "Taski na boardzie SCF",
   "scf.start.taskId": "Identyfikator taska SCF",

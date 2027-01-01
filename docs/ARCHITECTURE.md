@@ -607,7 +607,10 @@ through `scf::request`, which sends it once: a success read in part, a server er
 connection is `Unseen` and never repeated, because the request may have been carried out. What was on
 the screen is named by a digest; the host reads the gate, or composes the Task's text, again at the
 press and sends nothing where the digest differs. A digest is good for one press, and nothing is sent
-for a gate or a Task that has a request on its way already. A success counts only where it names the
+for a gate or a Task that has a request on its way already. A decision also carries the `revision` of that second
+read, which SCF compares again (#1071); an SCF that names none gets none. A start may leave the SCF task out, and the
+link keeps the one SCF made. What an older SCF does not say (who may decide, whether a vote counted) is drawn as
+unsaid. A success counts only where it names the
 approval, or carries a run's id. The deciding
 token is the one credential Tervin takes from a paste. It is in `Desk`, in memory, for one server: a
 variable would hand it to every agent in a pane, and an agent could then approve its own gate. The
@@ -675,7 +678,9 @@ the run that was shown, and only where SCF's board task for it names one reposit
 open project is. The lease becomes a Task: SCF's text is its body, the launch sheet shows it, the
 worktree starts at SCF's commit, and only a person's launch carries it. The lease token is in `Runner`,
 in memory, and dies with the process; a `flock`ed file (`scf-lease`) allows one lease over every
-window and tells a lease whose window closed from one that is held. What is kept is a `scf.lease.` row
+window and tells a lease whose window closed from one that is held. Removing a runner takes that same file while it is
+sent, whichever runner it is: SCF voids the lease of a removed one and names no lease in its list (#1071). Its own registration is forgotten before SCF is asked and put back only where
+SCF refuses, since SCF can still be removing it after its answer was lost. What is kept is a `scf.lease.` row
 in `kv` with the last words said of it, and a lease that ends any other way than by a result is "lease
 lost", never a failed Task. `Live::take` names every field of an event that is sent: a tool's name and
 kind, a decision, counts. An event is `gated` only for a decision Tervin's arbiter made or a call the
@@ -1104,8 +1109,46 @@ A client going away removes a subscriber and does nothing else, because `impl Dr
 kills the child and only an explicit `Close` should do that: a reload that tidied up after itself
 would kill the build the daemon exists to keep. When a child does exit, the supervisor records the
 pane and its status before reaping, so a client attaching afterwards is told the pane finished
-rather than refused. A subscriber's queue is bounded, and a full one is not drained quietly: the
-backlog is discarded, a refusal *naming the loss* is queued in its place, and the connection ends.
+rather than refused. A subscriber's queue is bounded. Over 2 MiB, each pane with more than 64 KiB in it waits until it is
+down to 512 KiB (next section). One that fills all the same, or that takes nothing for 10 seconds, is not
+drained quietly: the backlog is discarded, a refusal *naming the loss* is queued in its place, and the
+connection ends.
+
+### A program that outruns its window waits
+
+xterm.js throws away what is written once 50,000,000 bytes wait to be parsed, so a pane's program is made
+to wait long before (#1073). `terminal-core/src/hold.rs` is a `Hold` per session, which the pane's reader
+thread asks before each read: while it is held the kernel's buffer fills and the program's own write waits.
+Typing, a resize, a signal and every other pane use other threads and go on
+(`a_pane_that_waits_stops_no_other_pane_and_still_takes_ctrl_c`).
+
+`tervin-app/src/output_flow.rs` counts, for each pane's `Route`, what was sent to its channel less what the
+window said it has parsed, with `pty_output_read`, from xterm's write callback
+(`ui/src/lib/outputread.ts`). Over 16 MiB the pane is held and under 4 MiB it goes on; the file says why
+those. The daemon's panes are held with the `hold` message, per pane, and the daemon's own queue for a
+connection holds them too.
+
+- **A hold is a lease of 15 seconds**, which the host takes again every five while it waits. So a page that reloaded, a
+  process that hung and a message that was lost all end by themselves. A report is a total since the channel
+  began, so a later one makes up for it, and a channel is one pane to one page, so a stale one counts for
+  nothing (`a_lost_report_is_made_up_for_by_the_next`).
+- **With each, the window is asked where it is**, on the output's channel, which reaches a page whose timers
+  WebKit slows. No output is sent for it, so a window that answers and draws nothing is sent no more however
+  long it lasts (`a_window_that_answers_and_draws_nothing_is_sent_nothing_more`). One silent for half a minute
+  is taken for gone, and its program runs on until it is heard
+  (`a_program_whose_window_never_says_what_it_read_goes_on_and_ends`).
+- **A hidden page goes on parsing.** xterm parses in slices with a `setTimeout` of no delay between them, which
+  WebKit holds back for seconds in a page whose window is covered or whose Mac is locked. That page still
+  answers, so its program would wait on it for minutes. `ui/src/terminal/hiddentimers.ts` makes such a timer a
+  message while the page is hidden, and a message is not held back. The e2e build keeps its page visible, so
+  only a release build behind a locked screen shows this
+  (`output_is_parsed_to_its_end_while_the_page_is_hidden_and_its_timers_are_held_back` stands in for it).
+- **`PaneStatus.holds` says a daemon can**, so the protocol took no step and no live pane has to end for
+  this. An older one is never sent the message, which it would hang up on, and its panes, new ones too, do not wait
+  (`a_daemon_from_before_this_keeps_working_and_is_never_asked_to_hold`).
+- **A pane's program goes at the pace of its slowest viewer**, `tervin attach` included.
+- **tmux control mode is not covered.** Every pane of a session is on one stream from tmux, so there is no
+  reader to stop for one. Output xterm refuses, there or in a pane of an older daemon, is said in a notice.
 
 ### A reattached pane is given its screen, and its bytes when there is none
 
@@ -2561,8 +2604,8 @@ steprunner, and `hostinstall.scan.test.ts` holds that no other file names a host
 
 ### The hook client is the same binary
 
-Tervin's hook (on `PreToolUse`, and from Claude Code 2.1.325 on five more events registered beside
-it, of which four have been observed firing and `TaskCompleted` has not) is Tervin itself, invoked as `tervin --tervin-hook <socket>`, and
+Tervin's hook (on `PreToolUse`, and with `SessionStart` to show that its file was read, and from Claude Code 2.1.325 on five more events registered beside
+them, of which four have been observed firing and `TaskCompleted` has not) is Tervin itself, invoked as `tervin --tervin-hook <socket>`, and
 `main()` checks for the flag before any window or database opens. This avoids a second artefact to
 install and makes the hook's path exact: `std::env::current_exe()` rather than a `PATH` lookup that
 might resolve to something else. `--tervin-daemon` is dispatched beside it;
@@ -5005,7 +5048,7 @@ It asks only when something runs or cannot be judged (#1025). Idle is what a she
 itself, and for a kept terminal the supervisor must also see the shell in front, because a hook can be late. The
 unsaved files are each window's own list, with notebooks and specs in it (`components/drafts.ts`): paths, never text.
 
-**`project_extras.rs` is the one answer to which of Tervin's own screens a project has (#1070).** One row a project in
+**`project_extras.rs` is the one answer to which extras a project has: Tervin's own screens, what its agents load, and the services Tervin asks for it (#1070).** One row a project in
 `kv`, never in the project's files, since a repository could otherwise switch something on by being cloned. `folder` says
 whose row a directory has, for every reader and writer: the outermost repository, a linked worktree's main checkout only
 where that checkout's own record names the worktree back, and nothing for home and above. Nothing is inherited from a
@@ -5014,6 +5057,21 @@ with its rows and its marker in one transaction; until then everything is on. `l
 window, and its `isOff` is the one predicate for the sidebar, More, the palette and the chords. What waits on a person does
 not ask it. A hidden Agents or Review is not mounted to read Orbit's questions or the Tasks in review, so the shell reads
 them for the waiting slot.
+
+`project_extras/agents.rs` turns the row into one launch's `LeaveOut`, and every place that makes a `LaunchConfig`
+asks it. A plain project asks the host for its plugins at each launch, which took 0.2 s with Claude Code and 0.5 s with
+Codex, and keeps no list. `agent-runtime/src/leave_out.rs` writes it, for Claude Code into the file with Tervin's hooks.
+Claude Code drops that whole file, without a word, for one value of the wrong type, and then runs commands nobody
+checked. So only names of letters, digits, `-` and `_` are written, and each session must show that it read the file:
+`Shared::has_its_gate` ends one that names itself or acts before Tervin's `SessionStart` hook was heard, and a
+launch whose gate could not be made starts nothing. A Codex that
+does not start with its overrides is an error and never `exec`.
+
+`project_extras/services.rs` holds `MayAsk`, which everything that asks Slack, GitHub or SCF carries. It is given the places the
+thing is about, taken where it arose and never from the project in front as it is sent, and `now` reads the row again after the last await. It fails closed where
+the screens do not: a row that cannot be read, or one place whose project cannot be told, asks nothing. `connect::may_tell` is its
+one maker for a post, `Gh::for_project` the one way to a `gh` and `scf::act` the last check before SCF is written to. What ends a lease is
+not under it, so `set` holds the `scf-switch` lock, which every lease is taken under too, and refuses to switch SCF off while this project holds a run.
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and
@@ -5337,7 +5395,7 @@ The window giving the pane away reads its terminal (`ui/src/terminal/paneparcel.
 body, and keeps the terminal. The other draws all of it, registers its listeners, and only then calls
 `pane_move_take`, which sets the pane's owner and its channel and sends what was held. **Setting a move's
 `ending` is the one decision**: the taking window, the 15-second limit, a closing window and a full hold (64
-MiB) all do it, and whoever is second finds it set. The entry stays until its panes are let go, so no second move
+MiB, which only a program that cannot be made to wait reaches) all do it, and whoever is second finds it set. The entry stays until its panes are let go, so no second move
 or reattach begins on a pane that is still being read out. Anything but a take gives the pane back to the
 window that never put its terminal down. That window cannot close meanwhile: `window::waits_for_a_move` holds
 its close back, and one whose pane came back stays open. Until the take, the receiving window's copy is

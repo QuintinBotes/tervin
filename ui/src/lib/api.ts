@@ -22,6 +22,7 @@ import type { Screen } from "../terminal/screen";
 // that already imports `api` does not import the same union from two modules, and so
 // there is still only one list of the eight words.
 import type { TaskStatus } from "./board";
+import { outputRead } from "./outputread";
 import { t } from "./strings";
 
 export type { TaskStatus };
@@ -1744,8 +1745,11 @@ interface SignedMarks {
  *
  * The host checks the signatures and this window cannot, so a mark that is not named here is
  * output, whatever it looks like.
+ *
+ * `parsed` is to be called once these bytes are, or are never going to be: until then the host
+ * counts them as waiting, and has the program wait where that is too many (#1073).
  */
-export type OnOutput = (bytes: Uint8Array, signedMarks?: string[]) => void;
+export type OnOutput = (bytes: Uint8Array, signedMarks?: string[], parsed?: () => void) => void;
 
 /** The last byte this window gets of a pane, unless the pane comes back: it is moving (#980). */
 interface Held {
@@ -1754,7 +1758,12 @@ interface Held {
   move: number;
 }
 
-export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held>;
+/** The pane's program waits for this window, and the host asks what it has parsed. */
+interface Waiting {
+  kind: "waiting";
+}
+
+export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held | Waiting>;
 
 /** One pane's output, told apart from the statements about it by shape: bytes are bytes. */
 export function outputChannel(
@@ -1763,19 +1772,21 @@ export function outputChannel(
   onHeld?: (move: number) => void,
 ): OutputChannel {
   const channel: OutputChannel = new Channel();
+  const read = outputRead((total) => invoke<void>("pty_output_read", { channel: channel.id, total }));
   let signed: string[] | undefined;
   channel.onmessage = (message) => {
     if (message instanceof ArrayBuffer || Array.isArray(message)) {
       const marks = signed;
       signed = undefined;
-      onOutput(
-        message instanceof ArrayBuffer ? new Uint8Array(message) : Uint8Array.from(message),
-        marks,
-      );
+      const bytes = message instanceof ArrayBuffer ? new Uint8Array(message) : Uint8Array.from(message);
+      const size = bytes.length;
+      onOutput(bytes, marks, () => read.parse(size));
     } else if (message.kind === "marks") {
       signed = message.marks;
     } else if (message.kind === "held") {
       onHeld?.(message.move);
+    } else if (message.kind === "waiting") {
+      read.say();
     } else {
       onReplayed?.(message);
     }
@@ -1856,16 +1867,41 @@ export const noticeMutedPanes = () => invoke<string[]>("notice_muted_panes");
 export const NOTICE_MUTES_EVENT = "notice://mutes";
 export const NOTICE_LISTED_EVENT = "notice://listed";
 
-/** Which of Tervin's own screens are on for the project in front (#1070). */
+/** Which of Tervin's own screens and outside services are on for the project in front (#1070). */
 export interface ProjectExtras {
   /** The folder they are kept for, which a change names back. Null where no project is open. */
   project: string | null;
-  /** False where what is stored could not be read, so everything is on. */
+  /** False where what is stored could not be read, so every screen is on and every service off. */
   readable: boolean;
   screens: { id: string; on: boolean }[];
+  services: { id: string; on: boolean }[];
 }
 
 export const projectExtrasGet = () => invoke<ProjectExtras>("project_extras_get");
+/** Something an agent could load here. */
+export interface AgentSwitch {
+  id: string;
+  name: string;
+  /** The marketplace a plugin is from. */
+  from: string | null;
+  /** What is asked for when Tervin starts the agent. */
+  on: boolean;
+  /** Why it has no switch: it is always kept, or a start cannot carry its name. */
+  fixed: "kept" | "name" | null;
+  /** Whether the last start had it. Null where that is not known. */
+  seen: boolean | null;
+}
+
+export interface AgentSwitches {
+  host: "claude" | "codex" | "tervin";
+  kind: "plugin" | "mcp" | "skill";
+  rows: AgentSwitch[];
+  /** Why the list is not whole. */
+  problem: string | null;
+}
+
+/** What the agents Tervin starts could have in the project in front. Runs each agent's own list. */
+export const projectExtrasAgents = () => invoke<AgentSwitches[]>("project_extras_agents");
 /** Refused where `project`, the folder that was drawn, is not the one in front any more. */
 export const projectExtrasSet = (project: string, extra: string, on: boolean) =>
   invoke<ProjectExtras>("project_extras_set", { project, extra, on });
@@ -2746,6 +2782,12 @@ export interface ScfApproval {
   context: Record<string, unknown>;
   /** Why SCF would refuse this token's answer, in SCF's words. */
   cannot_decide: string | null;
+  /** SCF said neither that this token may answer nor that it may not. */
+  decider_unsaid: boolean;
+  /** SCF's votes, whole. An older SCF gives none a `counted`. */
+  votes: Array<Record<string, unknown>>;
+  /** Why the votes could not be read, which is not the same as none. */
+  votes_unread: string | null;
   /** Whether a deciding token was held for the read. */
   held: boolean;
   actions: ScfAction[];
@@ -2910,14 +2952,14 @@ export const mcpChoiceFound = (name: string, source: string) =>
 export const mcpRegistryRead = (address: string, words: string) =>
   invoke<McpRegistryPage>("mcp_registry_read", { address, words });
 
-/** One press, two or three reads of SCF, one Ledger row. */
+/** One press, three or four reads of SCF, one Ledger row. */
 export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });
 
 /** One person's press: at most one decision sent. `shown` is the digest of the read on screen. */
 export const scfDecide = (id: string, action: ScfAction, note: string | null, shown: string) =>
   invoke<ScfSent>("scf_decide", { id, action, note, shown });
 
-/** What Start in SCF would send for one Task, whole but for the SCF task the person names. */
+/** What Start in SCF would send for one Task, whole but for an SCF task the person may name. */
 export interface ScfStartSheet {
   server: string;
   body: {
@@ -2927,13 +2969,16 @@ export interface ScfStartSheet {
     acceptance_criteria: Array<{ id: string; text: string }>;
     repo_targets: Array<{ repo: string }>;
   };
+  /** What was asked of SCF from this Task before, as the press is checked against. */
+  link: ScfLink | null;
   digest: string;
 }
 
 /** What SCF was last asked to run for one Task. */
 export interface ScfLink {
   server: string;
-  scf_task_id: string;
+  /** The one the person named, or the one SCF made where they named none. */
+  scf_task_id: string | null;
   /** The last run SCF said it accepted, and null where it has said so of none. */
   run_id: string | null;
   workflow_run_id: string | null;
@@ -2946,8 +2991,11 @@ export interface ScfLink {
 export const scfStartSheet = (taskId: string) =>
   invoke<ScfStartSheet>("scf_start_sheet", { taskId });
 
-/** One person's press: one request, and only of the sheet whose digest is handed back. */
-export const scfStart = (taskId: string, scfTaskId: string, shown: string) =>
+/**
+ * One person's press: one request, and only of the sheet whose digest is handed back. With no SCF
+ * task named, SCF makes one.
+ */
+export const scfStart = (taskId: string, scfTaskId: string | null, shown: string) =>
   invoke<ScfSent>("scf_start", { taskId, scfTaskId, shown });
 
 /** Tervin as a runner of the saved SCF server (#328), before anything is pressed. */
@@ -3010,6 +3058,20 @@ export interface ScfResultSheet {
 export const scfRunnerState = () => invoke<ScfRunnerState>("scf_runner_state");
 
 export const scfRunnerRegister = (shown: string) => invoke<ScfSent>("scf_runner_register", { shown });
+
+/** The runners SCF has for this token's person. `here` is the one this Tervin registered. */
+export interface ScfRunnerList {
+  server: string;
+  runners: Array<{ id: string; name: string; observed_by: string; here: boolean }>;
+  digest: string;
+}
+
+/** One press, one read of SCF. */
+export const scfRunnerList = () => invoke<ScfRunnerList>("scf_runner_list");
+
+/** One person's press: a runner that was listed is removed, which ends a run it holds. */
+export const scfRunnerRemove = (runnerId: string, shown: string) =>
+  invoke<ScfSent>("scf_runner_remove", { runnerId, shown });
 
 /** Reads one run and its board task. Nothing is leased. */
 export const scfLeaseLook = (runId: string) => invoke<ScfLeaseSheet>("scf_lease_look", { runId });

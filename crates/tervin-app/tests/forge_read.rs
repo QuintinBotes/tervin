@@ -7,14 +7,16 @@ use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use tervin_app::scf;
+use std::sync::Arc;
+use tervin_app::project_extras::services::{MayAsk, SCF};
+use tervin_app::{project_extras, scf};
 use tervin_core::binaries::{locate_with, Located, LoginVar};
 
 const TOKEN: &str = "scfpat_fixture_value_that_must_stay_in_the_variable";
 
 struct Fixture {
     dir: tempfile::TempDir,
-    ledger: block_engine::Store,
+    ledger: Arc<block_engine::Store>,
     bin: PathBuf,
 }
 
@@ -24,7 +26,9 @@ impl Fixture {
         let ledger = block_engine::Store::open(&dir.path().join("tervin.sqlite3")).unwrap();
         let bin = dir.path().join("bin");
         fs::create_dir(&bin).unwrap();
+        let ledger = Arc::new(ledger);
         scf::save_settings(&ledger, "https://scf.test", "SCF_FIXTURE_TOKEN").unwrap();
+        switch(&ledger, dir.path(), true);
         Self { dir, ledger, bin }
     }
 
@@ -50,9 +54,14 @@ impl Fixture {
         move |name| locate_with(name, Some(self.bin.as_os_str()), Ok(OsStr::new("")))
     }
 
+    fn may(&self) -> MayAsk {
+        MayAsk::of(&self.ledger, self.dir.path(), SCF)
+    }
+
     async fn read(&self, command: &str, argument: Option<&str>) -> Result<scf::Read, String> {
         scf::read_with(
             &self.ledger,
+            &self.may(),
             command,
             argument.map(str::to_string),
             self.locate(),
@@ -129,9 +138,17 @@ async fn exit_2_says_which_variable_is_not_set_and_exit_3_says_what_forge_cli_sa
     let f = Fixture::new();
     f.cli("forge-cli", "", 2);
     // Unset everywhere: named before anything is spawned.
-    let unset = scf::read_with(&f.ledger, "board", None, f.locate(), |_| None, no_login)
-        .await
-        .unwrap_err();
+    let unset = scf::read_with(
+        &f.ledger,
+        &f.may(),
+        "board",
+        None,
+        f.locate(),
+        |_| None,
+        no_login,
+    )
+    .await
+    .unwrap_err();
     assert!(unset.starts_with("SCF_FIXTURE_TOKEN is not set"), "{unset}");
     assert!(f.recorded("forge-cli", "argv").is_empty(), "nothing ran");
 
@@ -171,7 +188,7 @@ async fn a_missing_forge_cli_is_unproven_when_the_login_shell_did_not_answer() {
             Err("the login shell timed out"),
         )
     };
-    let unproven = scf::read_with(&f.ledger, "board", None, locate, env, no_login)
+    let unproven = scf::read_with(&f.ledger, &f.may(), "board", None, locate, env, no_login)
         .await
         .unwrap_err();
     assert!(
@@ -338,4 +355,36 @@ async fn a_token_echoed_with_an_escape_is_taken_out_of_the_rows_too() {
     f.cli("forge-cli", &envelope(scf::SCHEMA, "board", &data), 0);
     let read = f.read("board", None).await.unwrap();
     assert_eq!(read.envelope.rows[0]["title"], "<token>");
+}
+
+/// SCF on or off for the project in `dir`, by its row.
+fn switch(store: &block_engine::Store, dir: &Path, on: bool) {
+    let row = match on {
+        true => r#"{"v":1,"base":"all","except":[]}"#,
+        false => r#"{"v":1,"base":"all","except":["service:scf"]}"#,
+    };
+    let folder = project_extras::folder(dir).unwrap();
+    let key = format!("{}{folder}", project_extras::PREFIX);
+    store.kv_set(&key, row).unwrap();
+}
+
+#[tokio::test]
+async fn forge_cli_is_not_run_for_a_project_scf_is_off_for() {
+    let f = Fixture::new();
+    f.cli("forge-cli", &envelope(scf::SCHEMA, "board", BOARD), 0);
+    // Switched off while the login shell was read.
+    let login = |_: &str| {
+        switch(&f.ledger, f.dir.path(), false);
+        Ok(LoginVar::Set(TOKEN.into()))
+    };
+    let may = f.may();
+    let late = scf::read_with(&f.ledger, &may, "board", None, f.locate(), |_| None, login);
+    for said in [late.await, f.read("board", None).await] {
+        let said = said.unwrap_err();
+        assert!(
+            said.starts_with("SCF is off for this project") && said.contains("Settings"),
+            "{said}"
+        );
+    }
+    assert!(f.recorded("forge-cli", "argv").is_empty(), "it ran");
 }

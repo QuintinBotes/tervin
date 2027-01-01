@@ -44,6 +44,16 @@ if '--version' in sys.argv:
  print('2.1.325 (Claude Code)'); sys.exit()
 json.dump(sys.argv[1:],open('argv','w'))
 def say(message): print(json.dumps(message),flush=True)
+def opened():
+    # What Claude Code's own SessionStart hook would say, straight to Tervin's socket.
+    import socket
+    if "--settings" not in sys.argv: return
+    hooks = json.load(open(sys.argv[sys.argv.index("--settings") + 1]))["hooks"]
+    with socket.socket(socket.AF_UNIX) as tervin:
+        tervin.connect(hooks["SessionStart"][0]["hooks"][0]["args"][1])
+        tervin.sendall(b'{"hook_event_name": "SessionStart"}\n')
+        tervin.recv(4096)
+opened()
 ask=json.loads(os.environ['FAKE_ASK'])
 for line in sys.stdin:
  with open('heard','a') as f: f.write(line)

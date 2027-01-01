@@ -17,6 +17,7 @@ import { PartnerSheet } from "../../components/PartnerSheet";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { focusedHost, focusedKept } from "../../lib/hostpane";
 import { heldFor, holdHost, useHostRead } from "../../lib/hostread";
+import { isServiceOn, useExtras } from "../../lib/extras";
 import { useWorkspace, type BoardView as BoardShows } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { Button } from "../../components/ui/button";
@@ -76,7 +77,9 @@ export function BoardSurface() {
 }
 
 function MacBoard() {
-  const view = useWorkspace((s) => s.boardView);
+  const scfOn = useExtras((s) => isServiceOn("service:scf", s.now));
+  const shown = useWorkspace((s) => s.boardView);
+  const view = shown === "scf" && !scfOn ? "tasks" : shown;
   const show = useWorkspace((s) => s.showBoard);
   /**
    * The board's own heading, which is where the keyboard lands when the last card goes.
@@ -101,11 +104,15 @@ function MacBoard() {
     setNewTaskAt(asked.root);
     useWorkspace.getState().newTaskShown();
   }, [asked]);
-  /** SCF's view is offered only once a server is named (spec 042 T009), and never mixed into a column. */
-  const [scf, setScf] = useState(false);
+  /**
+   * SCF's view is offered only once a server is named (spec 042 T009) and while SCF is on for this
+   * project, and never mixed into a column.
+   */
+  const [named, setNamed] = useState(false);
+  const scf = named && scfOn;
   useEffect(() => {
     let live = true;
-    api.scfSettingsGet().then((saved) => { if (live) setScf(Boolean(saved?.url)); }, () => {});
+    api.scfSettingsGet().then((saved) => { if (live) setNamed(Boolean(saved?.url)); }, () => {});
     return () => { live = false; };
   }, []);
   return (

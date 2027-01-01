@@ -6,9 +6,10 @@
  * holds what the host does with a real spawn.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
+import { useExtras } from "../../lib/extras";
 import { useWorkspace } from "../../lib/store";
 import { BoardSurface } from "./BoardSurface";
 import { ScfView } from "./ScfView";
@@ -30,6 +31,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   useWorkspace.setState({ boardView: "tasks" });
+  useExtras.setState({ now: null });
 });
 
 async function readAs(kind: api.ScfCommand, rows: Array<Record<string, unknown>>) {
@@ -49,12 +51,20 @@ function approval(over: Partial<api.ScfApproval>): api.ScfApproval {
     approval: { gate_type: "pr", status: "pending" },
     context: {},
     cannot_decide: null,
+    decider_unsaid: false,
+    votes: [],
+    votes_unread: null,
     held: true,
     actions: ["approve", "reject"],
     digest: "digest-1",
     ...over,
   };
 }
+
+const switched = (on: boolean) =>
+  useExtras.setState({ now: { project: "/p", readable: true, screens: [], services: [{ id: "service:scf", on }] } });
+
+beforeEach(() => switched(true));
 
 const HELD: api.ScfDeciding = { server: "https://scf.test", held: true, digest: "server-1" };
 
@@ -140,6 +150,33 @@ describe("Board, SCF", () => {
     await openGate();
     expect(await screen.findByText(/^Read only\. Hold a deciding token/)).toBeTruthy();
     expect(answers()).toEqual([]);
+  });
+
+  it("what_scf_does_not_say_is_said_to_be_unsaid_and_never_guessed", async () => {
+    const read = vi.spyOn(api, "scfApproval");
+    const vote = { decision: "approve", approver_user_id: "u-1", created_at: "2027-01-01T09:00:00Z", note: "Reads right" };
+    read.mockResolvedValue(approval({
+      context: { revision: "abc" },
+      votes: [{ ...vote, counted: true }, { ...vote, decision: "reject", counted: false }, { ...vote, approver_user_id: "u-3" }],
+    }));
+    await openGate();
+    const rows = within(await screen.findByTestId("scf-votes")).getAllByRole("listitem").map((row) => row.textContent);
+    expect(rows).toEqual([
+      "approve by u-1, 2027-01-01T09:00:00Z Counted.Reads right",
+      "reject by u-1, 2027-01-01T09:00:00Z Not counted: SCF refused this vote because the approval was decided first.Reads right",
+      "approve by u-3, 2027-01-01T09:00:00Z This SCF does not say whether it counted.Reads right",
+    ]);
+    expect(screen.queryByText(/^This SCF cannot refuse an answer/)).toBeNull();
+    expect(screen.queryByText(/^This SCF does not say whether you may answer/)).toBeNull();
+    cleanup();
+
+    read.mockResolvedValue(approval({ decider_unsaid: true, votes_unread: "SCF answered HTTP 500." }));
+    await openGate();
+    expect((await screen.findByTestId("scf-votes")).textContent).toContain("Tervin could not read the votes, so it cannot say who voted: SCF answered HTTP 500.");
+    expect(screen.queryByText("SCF has no vote on this yet.")).toBeNull();
+    expect(screen.getByText(/^This SCF does not say whether you may answer/)).toBeTruthy();
+    expect(screen.getByText(/^This SCF cannot refuse an answer/)).toBeTruthy();
+    expect(answers()).toEqual(["Approve in SCF", "Reject in SCF"]);
   });
 
   it("two_presses_send_one_answer_with_the_note_and_the_digest_that_was_shown", async () => {
@@ -264,6 +301,7 @@ describe("Board, SCF", () => {
   });
   const SHEET: api.ScfStartSheet = {
     server: "https://scf.test",
+    link: null,
     digest: "digest-2",
     body: {
       objective: "Port the gate", description: "Every call goes through it.",
@@ -280,9 +318,7 @@ describe("Board, SCF", () => {
     for (const words of ["https://scf.test", "acme/widgets", "Port the gate", "Every call goes through it.", "AC-1 It ports all of it"]) {
       expect(body.textContent).toContain(words);
     }
-    // Nothing can be sent before a task on SCF's board is named, and why is said.
-    expect(screen.getByText(/a token that starts runs may not make one/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Send and start in SCF" })).toBeNull();
+    expect(screen.getByText(/Name none, and SCF makes one from this text/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Read SCF's board" }));
     fireEvent.click(await screen.findByRole("button", { name: "SCF-9 · READY · Nine" }));
     const press = screen.getByRole("button", { name: "Send and start in SCF" });
@@ -290,6 +326,28 @@ describe("Board, SCF", () => {
     await waitFor(() => expect(screen.getByTestId("scf-started").textContent).toBe("SCF accepted this as run r-1."));
     expect(start.mock.calls).toEqual([["tk-1", "scf-task-9", "digest-2"]]);
     expect(screen.queryByRole("button", { name: "Send and start in SCF" })).toBeNull();
+  });
+
+  it("a_start_names_no_scf_task_until_one_is_known_and_then_the_same_one_again", async () => {
+    const read = vi.spyOn(api, "scfStartSheet");
+    const start = vi.spyOn(api, "scfStart").mockResolvedValue({ state: "recorded", words: "SCF accepted this as run r-1." });
+    const link: api.ScfLink = { server: "https://scf.test", scf_task_id: "scf-task-9", run_id: "r-1", workflow_run_id: null, at: "2026-12-24T09:00:00Z", unseen_at: null };
+    // Never started, started on this server, and started on another one.
+    for (const before of [null, link, { ...link, server: "https://other.test" }]) {
+      // The card was read before the other window's start: the sheet says it, and the card does not.
+      read.mockResolvedValue({ ...SHEET, link: before });
+      render(<StartScf card={card()} onClose={() => {}} />);
+      const press = await screen.findByRole("button", { name: "Send and start in SCF" });
+      expect(screen.queryByTestId("scf-start-before") !== null).toBe(before !== null);
+      fireEvent.click(press);
+      await screen.findByTestId("scf-started");
+      cleanup();
+    }
+    expect(start.mock.calls).toEqual([
+      ["tk-1", null, "digest-2"],
+      ["tk-1", "scf-task-9", "digest-2"],
+      ["tk-1", null, "digest-2"],
+    ]);
   });
 
   it("a_card_says_the_run_is_scfs_and_an_unseen_start_is_not_a_run", async () => {
@@ -344,6 +402,30 @@ describe("Board, SCF", () => {
     expect(screen.queryByRole("menuitem", { name: "Start in SCF" })).toBeNull();
   });
 
+  it("the_scf_view_goes_when_scf_is_off_for_the_project_and_the_board_falls_back_to_its_tasks", async () => {
+    const link: api.ScfLink = { server: "https://scf.test", scf_task_id: "s", run_id: "r-1", workflow_run_id: null, at: "2026-12-24T09:00:00Z", unseen_at: null };
+    vi.spyOn(api, "taskList").mockResolvedValue([card(link)]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: "https://scf.test", token_env: "SCF_TOKEN" });
+    const read = vi.spyOn(api, "scfRead");
+    useWorkspace.setState({ boardView: "scf" });
+    render(<BoardSurface />);
+    await screen.findByRole("tab", { name: "SCF" });
+    const before = read.mock.calls.length;
+
+    // Nothing of it is drawn on no answer either.
+    act(() => useExtras.setState({ now: null }));
+    expect(screen.queryByRole("tab", { name: "SCF" })).toBeNull();
+    act(() => switched(true));
+    await screen.findByRole("tab", { name: "SCF" });
+    act(() => switched(false));
+    expect(screen.queryByRole("tab", { name: "SCF" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Task actions" }));
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    for (const name of ["Start in SCF", "Follow its SCF run"]) expect(screen.queryByRole("menuitem", { name })).toBeNull();
+    expect(read.mock.calls.length).toBe(before);
+  });
+
   it("follow_takes_the_run_that_was_read_and_not_what_the_field_says_now", async () => {
     vi.spyOn(api, "scfRead").mockResolvedValue(answer("runs", [{ id: "r-1", status: "running" }]));
     const follow = vi.spyOn(api, "scfFollow").mockResolvedValue({} as never);
@@ -391,6 +473,36 @@ describe("Board, SCF", () => {
     expect(await screen.findByRole("button", { name: "Look at this run" })).toBeTruthy();
     expect(register.mock.calls).toEqual([["server-1"]]);
     expect(screen.getByRole("status").textContent).toBe("SCF registered this runner as rn-1.");
+  });
+
+  it("a_runner_is_removed_on_a_second_press_that_says_what_it_can_end", async () => {
+    vi.spyOn(api, "scfRunnerState").mockResolvedValue(RUNNER);
+    const list = vi.spyOn(api, "scfRunnerList").mockResolvedValue({
+      server: "https://scf.test", digest: "list-1",
+      runners: ["rn-1", "rn-2", "rn-3"].map((id) => ({ id, name: "Tervin", observed_by: `external-runner:${id}`, here: id === "rn-1" })),
+    });
+    const remove = vi.spyOn(api, "scfRunnerRemove").mockResolvedValue({ state: "recorded", words: "SCF removed runner rn-2." });
+    render(<ScfRunner />);
+    await screen.findByLabelText("Id of the SCF run to take");
+    expect(list).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "List my runners in SCF" }));
+    const rows = () => within(screen.getByTestId("scf-runners")).getAllByRole("listitem").map((row) => row.textContent);
+    await waitFor(() => expect(rows()).toEqual(["Tervinrn-1This Tervin'sRemove", "Tervinrn-2Remove", "Tervinrn-3Remove"]));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Tervin rn-2" }));
+    expect(screen.getByText(/SCF ends that run as failed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Tervin rn-2" }));
+    const press = screen.getByRole("button", { name: "Remove it from SCF" });
+    act(() => { press.click(); press.click(); });
+    await waitFor(() => expect(rows()).toEqual(["Tervinrn-1This Tervin'sRemove", "Tervinrn-3Remove"]));
+    expect(remove.mock.calls).toEqual([["rn-2", "list-1"]]);
+    // One SCF did not say is gone leaves no list that could be out of date.
+    remove.mockResolvedValue({ state: "unseen", words: "Sent, and SCF's answer was not seen." });
+    fireEvent.click(screen.getByRole("button", { name: "Remove Tervin rn-3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove it from SCF" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("was not seen"));
+    expect(screen.queryByTestId("scf-runners")).toBeNull();
   });
 
   it("a_run_is_leased_only_after_it_was_shown_and_once", async () => {

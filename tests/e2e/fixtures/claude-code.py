@@ -47,6 +47,14 @@ def say(message):
     print(json.dumps({**message, "session_id": SESSION}), flush=True)
 
 
+def opened():
+    """The SessionStart hook, which Claude Code runs before it names its session."""
+    for entry in settings.get("hooks", {}).get("SessionStart", []):
+        for hook in entry["hooks"]:
+            subprocess.run([hook["command"], *hook["args"]], text=True, capture_output=True, timeout=hook["timeout"],
+                           input=json.dumps({"session_id": SESSION, "hook_event_name": "SessionStart"}))
+
+
 def assistant(content):
     message = {"id": "msg_" + uuid.uuid4().hex, "role": "assistant", "model": "stand-in", "content": [content]}
     say({"type": "assistant", "message": message})
@@ -106,6 +114,7 @@ def act(tool, given):
     assistant({"type": "text", "text": ("Refused: " if why else "Done: ") + out.strip()})
 
 
+opened()
 for line in sys.stdin:
     message = json.loads(line)
     if message["type"] == "control_request":

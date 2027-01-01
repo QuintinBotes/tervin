@@ -1,8 +1,10 @@
 /**
- * Which of Tervin's own screens are on for the project in front (#1070).
+ * Which of Tervin's own screens and outside services are on for the project in front (#1070).
  *
  * The host decides; this holds its answer. Until it has answered, and where it cannot, nothing is
- * off. Only ordinary navigation asks {@link isOff}: what waits on a person opens its screen anyway.
+ * off but the services. Only ordinary navigation asks {@link isOff}: what waits on a person opens its screen anyway.
+ * A service is the other way about, {@link isServiceOn}: nothing of it is drawn until the host said it is on, and
+ * the host reads the switch again at each request.
  */
 
 import { useEffect } from "react";
@@ -24,8 +26,13 @@ const GOES_WITH: readonly (readonly [screen: string, ids: RegExp])[] = [
 /** Whether an action, a palette row or a screen is switched off here. The one place that says so. */
 export function isOff(id: string, now = useExtras.getState().now): boolean {
   const screen = GOES_WITH.find(([, ids]) => ids.test(id))?.[0];
-  return screen !== undefined && (now?.screens.some((one) => one.id === screen && !one.on) ?? false);
+  if (screen === undefined || !now) return false;
+  return now.screens.some((one) => one.id === screen && !one.on);
 }
+
+/** Whether the host said that a service is on for the project in front. */
+export const isServiceOn = (id: string, now: api.ProjectExtras | null): boolean =>
+  now?.services.some((one) => one.id === id && one.on) ?? false;
 
 /** A screen has its place in the navigation while it is on, and while the person stands on it. */
 export const isDrawn = (surface: Surface, here: Surface, now: api.ProjectExtras | null) =>
@@ -40,14 +47,17 @@ async function read(): Promise<void> {
   if (mine === asked) useExtras.setState({ now });
 }
 
-/** Switch one for the project that is drawn. The host refuses it where another is in front by now. */
-export async function switchExtra(project: string, extra: string, on: boolean): Promise<void> {
-  try {
-    await api.projectExtrasSet(project, extra, on);
-  } catch (e) {
-    useWorkspace.getState().pushNotice(describeError(e));
-  }
+/** Switch one for the project that is drawn. The host refuses it, which is false, where another is in front by now. */
+export async function switchExtra(project: string, extra: string, on: boolean): Promise<boolean> {
+  const done = await api.projectExtrasSet(project, extra, on).then(
+    () => true,
+    (e) => {
+      useWorkspace.getState().pushNotice(describeError(e));
+      return false;
+    },
+  );
   await read();
+  return done;
 }
 
 const scopeNow = () => {
@@ -125,6 +135,8 @@ export function useProjectExtras(): void {
   const surface = useWorkspace((s) => s.surface);
   const now = useExtras((s) => s.now);
   useEffect(() => {
+    // What the project before this one asks says nothing of this one.
+    useExtras.setState((s) => (s.now ? { now: { ...s.now, services: [] } } : s));
     void read();
   }, [root, switches]);
   useEffect(() => {

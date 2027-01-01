@@ -462,8 +462,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Cuspóir",
   "scf.start.description": "Cur síos",
   "scf.start.criteria": "Critéir ghlactha",
-  "scf.start.needsTask":
-    "Ritheann SCF a gheataí ar task ar a bhord féin, agus ní fhéadfaidh comhartha a thosaíonn run ceann a dhéanamh. Roghnaigh an task SCF a bhfuil an run seo dó; mura bhfuil ceann ann, déan in SCF ar dtús é. Seoltar a aitheantas freisin.",
   "scf.start.readBoard": "Léigh bord SCF",
   "scf.start.pick": "Task ar bhord SCF",
   "scf.start.taskId": "Aitheantas task SCF",

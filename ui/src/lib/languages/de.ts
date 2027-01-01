@@ -455,8 +455,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Ziel",
   "scf.start.description": "Beschreibung",
   "scf.start.criteria": "Akzeptanzkriterien",
-  "scf.start.needsTask":
-    "SCF führt seine Gates an einem Task auf seinem eigenen Board aus, und ein Token, das Runs startet, darf vielleicht keinen anlegen. Wähle den SCF-Task, für den dieser Run ist; gibt es keinen, lege ihn zuerst in SCF an. Seine ID wird mitgesendet.",
   "scf.start.readBoard": "SCF-Board lesen",
   "scf.start.pick": "Tasks auf SCFs Board",
   "scf.start.taskId": "SCF-Task-ID",

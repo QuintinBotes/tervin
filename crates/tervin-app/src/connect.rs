@@ -10,9 +10,12 @@
 
 use crate::commands::{blocking, CommandError, Result};
 use crate::macos::notify::SlackCells;
+use crate::past_notices::Source;
+use crate::project_extras::services::{MayAsk, GITHUB, SLACK};
 use crate::state::AppState;
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use tauri::State;
 use tervin_connect::{github, slack, trackers, Variable};
@@ -449,15 +452,45 @@ pub fn is_command_text(kind: &rules_engine::ActionKind) -> bool {
     matches!(kind, rules_engine::ActionKind::Command)
 }
 
+/// Whether Slack may be told of something that happened at `source`. Blocking: it reads git's files.
+///
+/// The Thread's project counts beside the folder's, because a post names the Thread. What happened
+/// on another computer, or in a folder that is gone, is of a project nobody can tell.
+pub fn may_tell(store: &Arc<block_engine::Store>, source: &Source) -> MayAsk {
+    let nowhere = || MayAsk::about(store, [], SLACK);
+    let thread = match source.thread.as_ref().map(|id| store.get_thread(id)) {
+        None | Some(Ok(None)) => None,
+        Some(Ok(Some(thread))) if thread.host == crate::commands::LOCAL_HOST => Some(thread),
+        Some(_) => return nowhere(),
+    };
+    if source.elsewhere {
+        return nowhere();
+    }
+    let mut places: Vec<PathBuf> = source.dir.iter().map(PathBuf::from).collect();
+    if let Some(thread) = thread {
+        // Its worktree is the repository's it was cut from, and can go before the repository does.
+        let repo = thread.launch.and_then(|launch| launch.repo);
+        let of = [repo, thread.worktree, Some(thread.cwd)];
+        let mut there = of.into_iter().flatten().map(PathBuf::from);
+        let Some(there) = there.find(|dir| dir.is_dir()) else {
+            return nowhere();
+        };
+        places.push(there);
+    }
+    MayAsk::about(store, places.iter().map(PathBuf::as_path), SLACK)
+}
+
 /// Post `event` to Slack if its cell is on, and record the delivery whatever came of it.
-/// `None` when the cell is off, or when `still_due` says the event was settled before the
-/// post went (an approval answered meanwhile): nothing was sent and nothing is recorded.
+/// `None` when the cell is off, when `may` says Slack is off for the project it is about, or when
+/// `still_due` says the event was settled before the post went (an approval answered meanwhile):
+/// nothing was sent and nothing is recorded. Both are asked again just before the request.
 #[allow(
     clippy::too_many_arguments,
     reason = "each is a seam a test replaces: the store, the switches, the environment, the host check, the recheck"
 )]
 pub async fn deliver_with(
     board: &tervin_work::Store,
+    may: &MayAsk,
     event: Event,
     context: &Context,
     cells: &SlackCells,
@@ -467,6 +500,7 @@ pub async fn deliver_with(
     still_due: impl Fn() -> bool,
 ) -> Option<Delivery> {
     let post = post_for(event, context, cells)?;
+    may.now().ok()?;
     // A board that cannot say which variable was named sends nothing: the default one may
     // be another channel's.
     let named = board.integrations().map(|rows| {
@@ -482,7 +516,7 @@ pub async fn deliver_with(
         ),
         Ok(name) => match tervin_connect::read_variable(&name, &env, &login) {
             Variable::Set(url) => match allow_webhook(&url) {
-                Ok(()) if !still_due() => return None,
+                Ok(()) if !still_due() || may.now().is_err() => return None,
                 Ok(()) => {
                     let answer =
                         slack::send(&url, &slack::text(&post), tervin_connect::TEST_TIMEOUT).await;
@@ -534,16 +568,17 @@ pub(crate) fn window() -> Option<&'static tauri::AppHandle> {
     WINDOW.get()
 }
 
-/// Raise `event` on every channel other than the desktop whose cell is on. Returns at once;
-/// the post runs on the async runtime, so no caller waits on Slack.
-pub fn notify(event: Event, context: Context) {
-    notify_while(event, context, || true);
+/// Raise `event`, which happened at `source`, on every channel other than the desktop whose cell
+/// is on. The post runs on the async runtime, so no caller waits on Slack.
+pub fn notify(event: Event, source: &Source, context: Context) {
+    notify_while(event, source, context, || true);
 }
 
 /// [`notify`], with `still_due` asked just before the post goes: an approval answered while
 /// the variable was read is not posted.
 pub fn notify_while(
     event: Event,
+    source: &Source,
     mut context: Context,
     still_due: impl Fn() -> bool + Send + 'static,
 ) {
@@ -554,8 +589,11 @@ pub fn notify_while(
     if !event.on(&cells) {
         return;
     }
+    let source = source.clone();
     tauri::async_runtime::spawn(async move {
         let _ = tokio::task::spawn_blocking(move || {
+            // Here and not before: a permission waits behind whoever raised this.
+            let may = may_tell(&store, &source);
             if let Some(id) = context.thread_id.clone() {
                 let thread = tervin_core::ThreadId::from_external(&id);
                 if context.thread_title.is_none() {
@@ -572,6 +610,7 @@ pub fn notify_while(
             }
             let delivered = tokio::runtime::Handle::current().block_on(deliver_with(
                 &board,
+                &may,
                 event,
                 &context,
                 &cells,
@@ -650,10 +689,12 @@ pub async fn integration_test(
         state.project_root(),
     );
     blocking(move || {
-        // Only GitHub's test reads the origin; Slack's does not wait on git.
-        let origin = (kind == github::CONNECTOR.id)
-            .then(|| git.remote_web_url(&root))
-            .flatten();
+        // Only GitHub's test reads the origin, and names the open project's repository, so it is
+        // asked as `gh` is. Slack's names no project.
+        let of = (kind == github::CONNECTOR.id).then(|| MayAsk::of(&ledger, &root, GITHUB));
+        let origin = of.is_some().then(|| git.remote_web_url(&root)).flatten();
+        let may = || of.as_ref().map_or(Ok(()), MayAsk::now);
+        may().map_err(|why| CommandError::new("integration_test", why))?;
         tokio::runtime::Handle::current()
             .block_on(test_with(
                 &board,
@@ -662,7 +703,8 @@ pub async fn integration_test(
                 origin,
                 &Endpoints::production(),
                 |name| std::env::var(name).ok(),
-                tervin_core::binaries::login_env_var,
+                // Again after the login shell, which takes its time.
+                |name| tervin_core::binaries::login_env_var(name).and_then(|v| may().map(|()| v)),
             ))
             .map_err(|e| CommandError::new("integration_test", e))
     })

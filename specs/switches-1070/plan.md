@@ -14,6 +14,28 @@ folder. The issue holds what was decided. This file holds how.
 With two `--settings` Claude Code takes the last and drops the other. So the switches go in the per-Thread file that
 already carries Tervin's hooks, never in a second flag. `~/.codex/config.toml` had the same hash before and after.
 
+## What slice 2 measured (2027-01-01, Claude Code 2.1.358, Codex 0.180.0)
+
+Each Claude Code run had a `PreToolUse` hook in the same file and was told to run one command.
+
+| In the settings file | Seen |
+|---|---|
+| The hook alone | The hook ran. 35 servers |
+| `enabledPlugins` false for one, `deniedMcpServers` for one | Both gone. The hook ran |
+| `allowedMcpServers` with one | Only that one. Those of plugins and of claude.ai were gone too |
+| `allowedMcpServers` empty | No server |
+| `enabledPlugins` false for a plugin that is not there | No harm |
+| **One value of the wrong type** | **The whole file was dropped without a word. The hook did not run and the command did** |
+
+- "blocked by enterprise policy" on stderr is what Claude Code says of a server these lists leave out. It is no fault.
+- `SessionStart` hooks run before `init`, and `init` comes before any tool call (the recorded stream).
+- A server's name may hold letters, digits, `-` and `_` only, by the text in the program. So `plugin:x:y` and
+  `claude.ai Gmail` cannot be written, and writing one would drop the file.
+- `claude plugin list --json` took 0.16 s, Codex's list 0.52 s and its `skills/list` up to 0.2 s. No list is kept.
+- Codex, with `codex mcp list` in a folder of its own: `enabled=false` for a server it does not know is an error and it
+  does not start. With a made-up `command` beside it, it starts. A `url` on a server with a `command` is an error.
+- Codex's `skills.config=[{name="x",enabled=false}]` turns a skill off by name, a repository's and its own too.
+
 ## Store
 
 No schema change. One `kv` row per project, `project.extras.<folder>`, written only by its own command and named in
@@ -77,17 +99,28 @@ with what was switched off; anything still loaded is said on the row and in the 
 
 1. Store, resolver, the one-time reading, two commands (`project_extras_get`, `project_extras_set`), the page, screens.
    It changes no launch and sends nothing.
-2. Plugins, skills, MCP. **Blocked on these, which the review found and slice 1 does not touch:**
-   - Claude Code drops a whole settings file it finds invalid, hooks included. So: only settings tried on the version
-     found, refuse the rest, and a live test that a refusal still refuses through the combined file.
-   - A Codex override that stops its server from starting must fail the launch, never fall back to `exec`, which only
-     observes. The profile's own `CODEX_HOME` and its existing `skills.config` are kept.
-   - Every constructor carries the project: ordinary, relaunch, resume, fork, Task, Clarify, the arena's judge, the
-     held settings writer, and a container, which has no settings file.
-   - Two plugins of one name cannot be told apart in `init`, and no `init` is unknown rather than off.
-   - Does `allowedMcpServers` keep out a server Tervin cannot name? A plain project needs that with Claude Code.
-3. Services. Each Slack post carries the project it is about, taken where it arises and not from the root in front. An
-   unknown project is not posted, and the switch is read again just before sending.
+2. Plugins, skills, MCP. Built. What the review asked for, and where it is held:
+   - **The dropped file** (1): only names both hosts take are written (`a_name_a_host_would_refuse_is_said_and_never_written`),
+     and a session that did not run Tervin's `SessionStart` hook is ended, with switches or without
+     (`a_claude_whose_hook_is_never_heard_from_is_stopped_and_the_thread_says_why`).
+   - **Codex** (12): `a_codex_that_will_not_start_with_what_is_switched_off_is_not_run_ungated`. The profile's own
+     `CODEX_HOME` and its `skills.config` are read and kept (`what_off_means_for_codex_byte_for_byte`).
+   - **Every constructor** (13): `every_launch_is_asked_about_its_projects_switches`. A container gets nothing left out,
+     and its Thread says so.
+   - **Two plugins of one name, and no `init`** (14): `a_row_says_what_is_asked_what_was_seen_and_what_cannot_be_told`.
+   - Less than was planned: in a plain project the servers of a plugin that is on stay out of Claude Code.
+3. Services. Built. Each Slack post carries the project it is about, taken where it arises and not from the root in front. An
+   unknown project is not posted, and the switch is read again just before sending. Where each claim is held:
+   - **Slack**: `slack_is_told_nothing_of_a_project_it_is_off_for`, also switched off while the webhook's variable is read, and
+     `a_post_is_about_the_project_it_arose_in_and_is_not_sent_where_none_can_be_told`. Home is no project and is posted as before.
+   - **GitHub**: `gh_is_not_asked_for_a_project_github_is_off_for` and `every_gh_this_crate_finds_is_found_for_a_project`.
+   - **SCF**: `scf_is_sent_no_answer_and_no_start_for_a_project_it_is_off_for`, `forge_cli_is_not_run_for_a_project_scf_is_off_for`,
+     `a_follow_stops_when_scf_is_switched_off_for_its_project_and_none_starts`, `a_runner_asks_scf_nothing_for_a_project_it_is_off_for`
+     and `scf_cannot_be_switched_off_while_a_run_is_leased_for_this_project`.
+   - **A row that cannot be read** asks no service:
+     `a_row_that_cannot_be_read_lets_no_service_be_asked_and_the_next_change_keeps_it_so`. Nor does any project before the
+     one-time reading is done: `no_service_is_on_before_the_projects_used_before_are_worked_out`.
+   - Less than was planned: a follow of a run that another Tervin on the same data shows ends at its next connection, not at once.
 
 A group is drawn on the page only in the slice that makes it work. Until then the page does not name it.
 

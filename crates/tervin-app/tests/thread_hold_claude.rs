@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use agent_runtime::claude::hooks::REGISTERED_EVENTS;
 use agent_runtime::claude::ClaudeCodeRuntime;
 use agent_runtime::hold::{self, Hold, Now};
 use agent_runtime::runtime::{
     AgentRuntime, ArbiterDecision, ArbiterRequest, LaunchConfig, LaunchedSession, PermissionArbiter,
 };
+use agent_runtime::{LeaveOut, Servers};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -175,7 +177,9 @@ impl Peer {
 
 impl Drop for Peer {
     fn drop(&mut self) {
-        let hold = self.hold().clone();
+        let Some(hold) = self.config.hold.clone() else {
+            return;
+        };
         let _ = std::thread::spawn(move || {
             let runtime = tokio::runtime::Runtime::new().unwrap();
             let _ = runtime.block_on(hold::stop_unowned(&hold));
@@ -541,6 +545,140 @@ async fn a_claude_whose_state_nobody_knows_is_not_let_go() {
     let why = first.session.detach().await.unwrap_err().to_string();
     assert!(why.contains("permission mode"), "{why}");
     first.session.shutdown_and_wait().await.unwrap();
+}
+
+/// Refuses every call.
+struct Refuses;
+
+#[async_trait]
+impl PermissionArbiter for Refuses {
+    async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+        ArbiterDecision::Deny {
+            reason: "not here".into(),
+            role: None,
+        }
+    }
+}
+
+/// The same Claude Code as a child of Tervin's and under a holder, so a claim about one is made of
+/// both.
+fn child_and_held() -> Vec<Peer> {
+    let mut peers: Vec<Peer> = (0..2).filter_map(|_| Peer::new()).collect();
+    if let Some(peer) = peers.first_mut() {
+        peer.config.hold = None;
+    }
+    peers
+}
+
+/// What is switched off goes in the file with the gate, and the gate still holds (#1070).
+#[tokio::test]
+async fn a_switched_off_plugin_is_in_the_file_that_still_carries_every_hook() {
+    for mut peer in child_and_held() {
+        peer.config.leave_out = Some(LeaveOut {
+            plugins: vec!["orbit@quintin".into(), "publish-guard@any".into()],
+            servers: Servers::AllBut(vec!["github".into(), "claude.ai Gmail".into()]),
+            ..LeaveOut::default()
+        });
+        let init = json!({ "plugins": [{ "name": "orbit" }, { "name": "publish-guard" }],
+            "mcp_servers": [{ "name": "github", "status": "connected" }, { "name": "late", "status": "connected" }] });
+        (peer.config.env).push(("FAKE_INIT".into(), init.to_string()));
+        let runtime = ClaudeCodeRuntime::new()
+            .with_arbiter(Arc::new(Refuses))
+            .with_executable(env!("CARGO_BIN_EXE_tervin").into());
+        let mut launched = runtime.launch(peer.config.clone()).await.unwrap();
+        peer.touch("refused").await;
+        events_to(&mut launched, "Bash failed").await;
+        assert!(!peer.path("refused").exists(), "it ran");
+
+        let file = std::fs::read_to_string(peer.argument("--settings").unwrap()).unwrap();
+        let file: Value = serde_json::from_str(&file).unwrap();
+        assert_eq!(file["enabledPlugins"], json!({ "orbit@quintin": false }));
+        assert_eq!(
+            file["allowedMcpServers"],
+            json!([{ "serverName": "github" }, { "serverName": "tervin" }])
+        );
+        let hooks: Vec<&String> = file["hooks"].as_object().unwrap().keys().collect();
+        let mut registered: Vec<&str> = REGISTERED_EVENTS.to_vec();
+        registered.sort_unstable();
+        assert_eq!(hooks, registered);
+
+        let said: Vec<String> = (launched.session.diagnostics().into_iter())
+            .map(|d| d.message)
+            .collect();
+        let says = |text: &str| said.iter().any(|one| one.contains(text));
+        assert!(
+            says("loaded one: orbit. It gives no marketplace"),
+            "{said:?}"
+        );
+        assert!(
+            says("MCP server off that Claude Code loaded: late."),
+            "{said:?}"
+        );
+        assert!(!says("enterprise policy"), "no fault: {said:?}");
+        launched.session.shutdown_and_wait().await.unwrap();
+    }
+}
+
+/// Claude Code says nothing when it drops a settings file, and goes on with no gate at all.
+#[tokio::test]
+async fn a_claude_whose_hook_is_never_heard_from_is_stopped_and_the_thread_says_why() {
+    for mut peer in child_and_held() {
+        peer.config.env.push(("FAKE_NO_HOOKS".into(), "1".into()));
+        // It names its session with no prompt given, which nothing it was sent brings about.
+        peer.config.prompt = None;
+        let person = Person::who(ALLOW);
+        let launched = peer.runtime(&person).launch(peer.config.clone()).await;
+        let mut launched = launched.unwrap();
+        peer.say(&[json!({ "type": "system", "subtype": "init" })])
+            .await;
+        let events = events_to(&mut launched, "Stopped").await;
+        let EventPayload::ThreadFailed {
+            reason,
+            recoverable,
+        } = &events.last().unwrap().payload
+        else {
+            panic!("{events:?}");
+        };
+        assert!(reason.contains("without Tervin's hook"), "{reason}");
+        assert_eq!(*recoverable, Some(false));
+        // Gone with nobody having asked it to end: it runs what it finds here as long as it is there.
+        sleep(Duration::from_millis(300)).await;
+        std::fs::write(
+            peer.path("say-2"),
+            json!({ "call": "x", "command": "touch ran" }).to_string(),
+        )
+        .unwrap();
+        sleep(Duration::from_millis(300)).await;
+        assert!(!peer.path("ran").exists(), "it was still at work");
+        let begun = Instant::now();
+        agent_runtime::runtime::AgentSession::shutdown_and_wait(&*launched.session)
+            .await
+            .unwrap();
+        assert!(begun.elapsed() < Duration::from_secs(2));
+        assert!(launched
+            .session
+            .send_input("go on".into(), vec![])
+            .await
+            .is_err());
+    }
+}
+
+/// Between a prompt and the first thing it brings about there is no moment to stop it in, so the
+/// prompt waits for the sign instead (#1070).
+#[tokio::test]
+async fn a_prompt_is_never_given_to_a_claude_whose_hook_was_not_heard_from() {
+    for mut peer in child_and_held() {
+        peer.config.env.push(("FAKE_NO_HOOKS".into(), "1".into()));
+        let runtime =
+            (peer.runtime(&Person::who(ALLOW))).with_prompt_limit(Duration::from_millis(1500));
+        let Err(why) = runtime.launch(peer.config.clone()).await else {
+            panic!("it was launched");
+        };
+        assert!(why.to_string().contains("without Tervin's hook"), "{why}");
+        let heard = peer.lines("heard");
+        assert!(!heard.is_empty(), "it was never started");
+        assert!(heard.iter().all(|line| line["type"] != "user"), "{heard:?}");
+    }
 }
 
 /// What a build that leaves a Claude Code writes has to be read by every later one, or the agent can

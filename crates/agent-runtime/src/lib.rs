@@ -14,6 +14,7 @@
 //!   read them.
 //! - [`handoff`] — the Context Bundle, which moves work between agents by turning
 //!   the provider-neutral event stream into a briefing another agent can read.
+//! - [`leave_out`] — what a project has switched off, left out of one launch (#1070).
 //! - [`local`] — OpenAI-compatible model endpoints, whether one of the loopback
 //!   addresses local servers document as defaults or an address the user typed.
 //!   Conversational, not agentic: they answer and cannot act.
@@ -57,6 +58,7 @@ pub mod hold;
 pub mod holder;
 pub mod instructions;
 pub mod isolation;
+pub mod leave_out;
 pub mod listed;
 pub mod local;
 pub mod mcp;
@@ -79,6 +81,7 @@ pub use instructions::{
     adoption_candidates, discover as discover_instructions, Discovered, InForce, InstructionFile,
     InstructionKind, McpAdoption, McpConfigFile, McpConfigKind, Readership, Scope,
 };
+pub use leave_out::{LeaveOut, Servers};
 pub use local::{known_local_endpoints, LocalEndpoint, LocalModelRuntime};
 pub use mcp::{McpConfig, McpServer};
 pub use path::{resolve_in, Located};

@@ -450,8 +450,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Eesmärk",
   "scf.start.description": "Kirjeldus",
   "scf.start.criteria": "Vastuvõtukriteeriumid",
-  "scf.start.needsTask":
-    "SCF käitab oma gate'e enda tahvli task'il ja run'e käivitav token ei tohi seda luua. Valige SCF-i task, mille jaoks see run on; kui seda pole, looge see enne SCF-is. Ka selle id saadetakse.",
   "scf.start.readBoard": "Loe SCF-i tahvlit",
   "scf.start.pick": "SCF-i tahvli task'id",
   "scf.start.taskId": "SCF-i task'i id",

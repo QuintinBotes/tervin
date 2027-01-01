@@ -180,6 +180,12 @@ pub enum ControlMessage {
         cols: u16,
         rows: u16,
     },
+    /// Make a pane's program wait, or let it go on, because this client has more of its output
+    /// than it has drawn (#1073). Lasts one [`LEASE`](crate::hold::LEASE) unless it is sent again.
+    ///
+    /// Sent only to a daemon whose [`PaneStatus::holds`] says it takes it: one from before it
+    /// cannot read it and would hang up. Never acknowledged, and for a pane that has gone ignored.
+    Hold { pane_id: PaneId, on: bool },
     /// Terminate the child and forget the pane.
     Close { pane_id: PaneId },
     /// Ask what panes the daemon owns.
@@ -392,6 +398,10 @@ pub struct PaneStatus {
     /// it is one of them. `None` as for `size`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watchers: Option<u32>,
+    /// Whether this daemon takes [`ControlMessage::Hold`]. Absent from one that does not, and
+    /// ignored by an older client, so the protocol needs no step and no live pane has to end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holds: bool,
 }
 
 /// The name of a control message, for a refusal or an error that has to say which
@@ -402,6 +412,7 @@ pub fn control_name(control: &ControlMessage) -> &'static str {
         ControlMessage::Spawn { .. } => "spawn",
         ControlMessage::Attach { .. } => "attach",
         ControlMessage::Resize { .. } => "resize",
+        ControlMessage::Hold { .. } => "hold",
         ControlMessage::Close { .. } => "close",
         ControlMessage::List => "list",
         ControlMessage::Panes { .. } => "panes",

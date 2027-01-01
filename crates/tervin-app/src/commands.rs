@@ -308,6 +308,7 @@
 //!   [`save_scrollback`] is: a decision only a `#[tauri::command]` could reach is one no
 //!   test can drive.
 
+use crate::project_extras::agents;
 use crate::recorder::audit_row;
 use crate::state::{AppState, PaneState, TerminalError, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
@@ -675,9 +676,11 @@ fn pane_sink(
     on_output: Channel<InvokeResponseBody>,
     live: Arc<AtomicBool>,
 ) -> Arc<crate::pane_move::Route> {
+    let terminals = Arc::clone(&state);
     crate::pane_move::Route::new(
         on_output,
         Arc::clone(&live),
+        Box::new(move |pane, on| terminals.terminals.hold(pane, on)),
         move |on_output, event| match event {
             PtyEvent::Chunk(chunk) => {
                 // Which prompt marks in these bytes the pane's own shell signed. The window reads
@@ -1363,6 +1366,7 @@ fn notify_long_command(
     ) {
         crate::connect::notify(
             crate::connect::Event::LongCommand,
+            &Source::block(block),
             crate::connect::Context {
                 thread_id: block.thread_id.as_ref().map(|t| t.as_str().to_string()),
                 command: Some(first_line(&block.command)),
@@ -1444,6 +1448,7 @@ fn notify_thread_end(
             } else {
                 event
             },
+            &Source::thread(thread_id),
             crate::connect::Context {
                 thread_id: Some(thread_id.as_str().to_string()),
                 thread_title: task_title
@@ -9358,6 +9363,8 @@ pub async fn start_thread_agent(
     if let Some(hold) = &hold {
         hold.apply(&mut config);
     }
+    let cwd = placement.cwd();
+    let mut config = agents::without(&state.store, config, &profile.runtime_id, cwd).await;
     let task_id = hold.as_ref().map(|hold| hold.task.clone());
     let mut launch = launch_record(profile, &config, &placement, task_id, None);
     if let ThreadPlacement::Shared { path, .. } = &placement {
@@ -10250,6 +10257,11 @@ pub(crate) async fn register_launched_thread(
                     let (host, thread_id, event) =
                         (app_state.clone(), thread_id.clone(), event.clone());
                     let _ = tokio::task::spawn_blocking(move || {
+                        if let Some(said) = host.threads.read().get(&thread_id) {
+                            let (cwd, loaded) =
+                                (said.placement.cwd(), said.session.session_metadata());
+                            agents::saw(&said.runtime_id, cwd, &loaded);
+                        }
                         if let Err(e) = keep_session_id(&host.store, &thread_id, &event) {
                             tracing::warn!("could not keep a Thread's session id: {e}");
                             host.recorder.rows().not_stored(&thread_id);
@@ -11244,6 +11256,8 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     let config = config
         .with_port(launch.port)
         .with_agent_marker(&profile.runtime_id);
+    let cwd = placement.cwd();
+    let config = agents::without_now(&state.store, config, &profile.runtime_id, cwd);
     Ok(PreparedResume {
         thread,
         resolved,

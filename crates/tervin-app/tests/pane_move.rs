@@ -93,6 +93,8 @@ impl App {
         let route = Route::new(
             main.channel(),
             Arc::new(AtomicBool::new(true)),
+            // As a pane kept by an older daemon, which cannot be made to wait.
+            Box::new(|_, _| false),
             move |to, event| match event {
                 PtyEvent::Chunk(chunk) => {
                     let _ = to.send(InvokeResponseBody::Raw(chunk.bytes.clone()));

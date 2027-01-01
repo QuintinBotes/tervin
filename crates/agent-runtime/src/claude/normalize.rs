@@ -2641,6 +2641,19 @@ impl Normalizer {
         )]
     }
 
+    /// Claude Code was at work with Tervin's hook not in place, and was stopped.
+    pub fn no_gate(&mut self) -> Vec<TervinEvent> {
+        self.turn_over();
+        self.state = ThreadState::Failed;
+        vec![self.event(
+            "Stopped: Tervin's checks were not loaded",
+            EventPayload::ThreadFailed {
+                reason: super::NO_GATE.into(),
+                recoverable: Some(false),
+            },
+        )]
+    }
+
     /// Record that the process ended without a result message.
     pub fn disconnected(&mut self, detail: &str) -> Vec<TervinEvent> {
         self.end_refusals();

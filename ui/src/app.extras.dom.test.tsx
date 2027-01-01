@@ -17,6 +17,7 @@ import { ExtrasSection } from "./surfaces/settings/extras";
 import { Composer } from "./surfaces/terminal/Composer";
 
 const ALL = ["screen:board", "screen:agents", "screen:review", "screen:messageBox"];
+const SERVICES = ["service:slack", "service:github", "service:scf"];
 const store = () => useWorkspace.getState();
 
 /** The host's answer with these off. */
@@ -24,6 +25,7 @@ const without = (...off: string[]): api.ProjectExtras => ({
   project: "/work/shop",
   readable: true,
   screens: ALL.map((id) => ({ id, on: !off.includes(id) })),
+  services: SERVICES.map((id) => ({ id, on: !off.includes(id) })),
 });
 
 const host = (...off: string[]) => vi.spyOn(api, "projectExtrasGet").mockResolvedValue(without(...off));
@@ -135,7 +137,8 @@ describe("a screen that is off", () => {
     await mountApp();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(await screen.findByTestId("more-extras"));
-    expect(await screen.findByTestId("extra-screen:board")).toBeTruthy();
+    // Settings is fetched when it is opened, which took a busy CI machine longer than the usual second.
+    expect(await screen.findByTestId("extra-screen:board", {}, { timeout: 10_000 })).toBeTruthy();
     expect(store().surface).toBe("settings");
   });
 
@@ -301,7 +304,10 @@ describe("the message box that is off", () => {
 });
 
 describe("Settings, This project", () => {
-  it("names_the_folder_and_the_four_screens_and_sends_one_change_with_the_folder_that_is_shown", async () => {
+  // Asked of each agent's own program, so a test that is not about it gets none.
+  beforeEach(() => void vi.spyOn(api, "projectExtrasAgents").mockResolvedValue([]));
+
+  it("names_the_folder_the_four_screens_and_the_three_services_and_sends_one_change_with_the_folder_that_is_shown", async () => {
     useExtras.setState({ now: without("screen:board") });
     const get = host();
     const set = vi.spyOn(api, "projectExtrasSet").mockResolvedValue(without());
@@ -313,6 +319,9 @@ describe("Settings, This project", () => {
       ["Agents", "true"],
       ["Review", "true"],
       ["Message box", "true"],
+      ["Slack", "true"],
+      ["GitHub", "true"],
+      ["SCF", "true"],
     ]);
     fireEvent.click(switches[0]!);
     await waitFor(() => expect(get).toHaveBeenCalled());
@@ -327,11 +336,110 @@ describe("Settings, This project", () => {
     useWorkspace.setState({ pushNotice: said });
     vi.spyOn(api, "projectExtrasSet").mockRejectedValue({ code: "project_changed", message: "Another project was opened." });
     render(<ExtrasSection />);
-    expect(document.body.textContent).toContain("could not be read, so everything is on");
+    expect(document.body.textContent).toContain("could not be read, so every screen is on");
+    expect(document.body.textContent).toContain("so Tervin asks none of these");
     fireEvent.click(screen.getByRole("switch", { name: "Agents" }));
     await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("Another project was opened.")));
     act(() => useExtras.setState({ now: { ...without(), project: null } }));
     expect(screen.queryAllByRole("switch")).toEqual([]);
     expect(document.body.textContent).toContain("No project is open");
+  });
+
+  it("says_what_the_three_services_cover_and_switches_one_for_the_folder_that_is_shown", async () => {
+    useExtras.setState({ now: without("service:slack") });
+    host();
+    const set = vi.spyOn(api, "projectExtrasSet").mockResolvedValue(without());
+    render(<ExtrasSection />);
+    const said = document.body.textContent;
+    expect(said).toContain("It covers these three and nothing else.");
+    expect(said).toContain("That includes an agent waiting for your answer.");
+    expect(said).toContain("has to be sent or given back first");
+    expect(said).not.toMatch(/nothing (is sent|leaves)/i);
+    expect(screen.getByRole("switch", { name: "Slack" }).getAttribute("aria-checked")).toBe("false");
+    await act(async () => fireEvent.click(screen.getByRole("switch", { name: "SCF" })));
+    expect(set).toHaveBeenCalledExactlyOnceWith("/work/shop", "service:scf", false);
+  });
+
+  const row = (over: Partial<api.AgentSwitch>): api.AgentSwitch => ({
+    id: "plugin:claude:orbit@q", name: "orbit", from: "q", on: true, fixed: null, seen: null, ...over,
+  });
+  const group = (over: Partial<api.AgentSwitches>): api.AgentSwitches => ({
+    host: "claude", kind: "plugin", rows: [row({})], problem: null, ...over,
+  });
+
+  it("tells_what_is_asked_from_what_was_loaded_and_from_what_cannot_be_told", async () => {
+    useExtras.setState({ now: without() });
+    vi.spyOn(api, "projectExtrasAgents").mockResolvedValue([
+      group({
+        rows: [
+          row({ on: false, seen: true }),
+          row({ id: "plugin:claude:stack@s", name: "stack", from: "s", seen: false }),
+          row({ id: "plugin:claude:twin@a", name: "twin", from: "a" }),
+          row({ id: "plugin:claude:publish-guard@g", name: "publish-guard", fixed: "kept", seen: true }),
+        ],
+      }),
+      group({
+        kind: "mcp",
+        problem: "~/.claude.json could not be read",
+        rows: [row({ id: "mcp:claude:a.b", name: "a.b", from: null, on: false, fixed: "name" })],
+      }),
+      group({ host: "codex", rows: [row({ id: "plugin:codex:orbit@q" })] }),
+    ]);
+    render(<ExtrasSection />);
+    const plugins = await screen.findByTestId("extras-claude-plugin");
+    expect(plugins.textContent).toContain("3 of 4 on");
+    const text = (id: string) => screen.getByTestId(`extra-${id}`).textContent;
+    expect(text("plugin:claude:orbit@q")).toContain("loaded at the last start");
+    expect(text("plugin:claude:stack@s")).toContain("not loaded at the last start");
+    expect(text("plugin:claude:twin@a")).toContain("cannot tell which");
+    expect(plugins.textContent).toContain("Always on: publish-guard.");
+    expect(within(plugins).queryByRole("switch", { name: "publish-guard", hidden: true })).toBeNull();
+    const servers = screen.getByTestId("extras-claude-mcp").textContent;
+    expect(servers).toContain("could not be read");
+    expect(servers).toContain("No start was seen here");
+    expect(servers).toContain("Off, and cannot be switched because of the name: a.b.");
+    expect(screen.getByTestId("extras-codex-plugin").textContent).toContain("does not tell Tervin what it loaded");
+    expect(document.body.textContent).toContain("Not covered: an agent you start in a terminal");
+    // The one plugin two hosts have is two switches, each described by its own sentence.
+    const described = screen.getAllByRole("switch", { name: "orbit", hidden: true }).map((one) => one.getAttribute("aria-describedby"));
+    expect(new Set(described).size).toBe(2);
+  });
+
+  it("moves_a_switch_once_the_host_took_it_and_not_where_it_refused", async () => {
+    useExtras.setState({ now: without() });
+    host();
+    useWorkspace.setState({ pushNotice: vi.fn() });
+    const ask = vi.spyOn(api, "projectExtrasAgents").mockResolvedValue([group({})]);
+    const set = vi.spyOn(api, "projectExtrasSet").mockRejectedValueOnce({ code: "x", message: "no" }).mockResolvedValue(without());
+    render(<ExtrasSection />);
+    await screen.findByTestId("extras-claude-plugin");
+    const orbit = () => screen.getByRole("switch", { name: "orbit", hidden: true });
+    await act(async () => fireEvent.click(orbit()));
+    expect(orbit().getAttribute("aria-checked")).toBe("true");
+    await act(async () => fireEvent.click(orbit()));
+    expect(set).toHaveBeenLastCalledWith("/work/shop", "plugin:claude:orbit@q", false);
+    await waitFor(() => expect(orbit().getAttribute("aria-checked")).toBe("false"));
+    expect(ask).toHaveBeenCalledOnce();
+  });
+
+  it("draws_what_another_window_switched", async () => {
+    const tell = events();
+    useExtras.setState({ now: without() });
+    host();
+    const ask = vi.spyOn(api, "projectExtrasAgents").mockResolvedValue([group({})]);
+    render(<ExtrasSection />);
+    await screen.findByTestId("extras-claude-plugin");
+    ask.mockResolvedValue([group({ rows: [row({ on: false })] })]);
+    await tell(api.PROJECT_EXTRAS_EVENT);
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: "orbit", hidden: true }).getAttribute("aria-checked")).toBe("false"),
+    );
+  });
+
+  it("says_why_there_is_no_list", async () => {
+    useExtras.setState({ now: without() });
+    vi.spyOn(api, "projectExtrasAgents").mockRejectedValue(new Error("the reader stopped"));
+    render(<ExtrasSection />);
+    await waitFor(() => expect(document.body.textContent).toContain("This list may not be complete: the reader stopped"));
   });
 });

@@ -1759,7 +1759,12 @@ pub(crate) async fn pull_requests(
     at: Option<crate::review_git::Checkout>,
 ) -> Result<PullRequests> {
     let (app, root) = (state.clone(), state.project_root());
-    let gh = blocking(|| Ok(Gh::find())).await?;
+    // The checkout's own project: another can have come in front while it was worked out.
+    let of = at
+        .as_ref()
+        .map_or_else(|| root.clone(), |at| at.path.clone());
+    let store = state.store.clone();
+    let gh = blocking(move || Ok(Gh::for_project(&store, &of, Gh::find))).await?;
     Ok(PullRequests {
         gh,
         board: state.work.clone(),
@@ -2499,13 +2504,15 @@ pub async fn clarifications_write(
 async fn issues(state: &Arc<AppState>) -> Result<crate::issues::Issues> {
     let app = state.clone();
     let open = state.clone();
-    let gh = blocking(|| Ok(Gh::find())).await?;
+    let root = state.project_root();
+    let (store, of) = (state.store.clone(), root.clone());
+    let gh = blocking(move || Ok(Gh::for_project(&store, &of, Gh::find))).await?;
     Ok(crate::issues::Issues {
         gh,
         board: state.work.clone(),
         store: state.store.clone(),
         git: state.git.clone(),
-        root: state.project_root(),
+        root,
         permit: Arc::new(move |command| permit(&app, command)),
         open_project: Arc::new(move || open.project_root()),
     })
@@ -10970,6 +10977,12 @@ pub fn attempt_launch<T>(
             });
             config = iso::wrap(config, plan);
         }
+        let config = crate::project_extras::agents::without_now(
+            ledger,
+            config,
+            &prepared.profile.runtime_id,
+            &worktree.cwd,
+        );
         // The checkout is the base commit, not the tree the preview read, and the last read
         // before the agent starts: a project folder of a named skill there, or a folder gone
         // since, is refused here rather than named (review D-2, D-4).

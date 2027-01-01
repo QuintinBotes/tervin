@@ -453,8 +453,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Цел",
   "scf.start.description": "Описание",
   "scf.start.criteria": "Критерии за приемане",
-  "scf.start.needsTask":
-    "SCF изпълнява своите gate-ове върху task от собствения си board, а token, който стартира run, не може да създаде такъв. Изберете SCF task-а, за който е този run; ако няма, първо го създайте в SCF. Идентификаторът му също се изпраща.",
   "scf.start.readBoard": "Прочитане на board-а на SCF",
   "scf.start.pick": "Tasks на board-а на SCF",
   "scf.start.taskId": "Идентификатор на SCF task",

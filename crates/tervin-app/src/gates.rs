@@ -221,6 +221,7 @@ pub(crate) fn host(state: &Arc<AppState>, changed: impl Fn() + Send + 'static) -
                 let (rules, holds, id) = (rules.clone(), holds.clone(), request.id.clone());
                 crate::connect::notify_while(
                     crate::connect::Event::Approval,
+                    &crate::past_notices::Source::request(request),
                     crate::connect::Context {
                         thread_id: request.thread_id.as_ref().map(|t| t.as_str().to_string()),
                         deadline_kind: Some("waits for your answer".to_string()),
@@ -540,6 +541,11 @@ fn check(
         if let Some(event) = crate::connect::gate_event(&held) {
             crate::connect::notify(
                 event,
+                &crate::past_notices::Source {
+                    dir: Some(task.project_root.clone()),
+                    thread: work.thread.cloned(),
+                    ..Default::default()
+                },
                 crate::connect::Context {
                     thread_id: work.thread.map(|thread| thread.as_str().to_string()),
                     command: Some(gate.command.clone()),

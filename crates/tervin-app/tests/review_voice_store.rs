@@ -942,7 +942,10 @@ fn a_queue_with_no_allowlist_is_refused_in_review_voices_words_and_reads_nothing
     voice.review();
     // review-voice refuses before it makes its GitHub client, so this reaches no host.
     let refused =
-        review_voice::queue_with(Ok(voice.bundle.clone()), voice.store(), &voice.repo).unwrap_err();
+        review_voice::queue_with(Ok(voice.bundle.clone()), voice.store(), &voice.repo, || {
+            Ok(())
+        })
+        .unwrap_err();
     assert!(refused.contains("(exit 2)"), "{refused}");
     assert!(refused.contains("allowlisted"), "{refused}");
 }
@@ -975,11 +978,16 @@ console.log(readFileSync(`${here}answer.json`, "utf8"));
     };
     let ask = |answer: &str| {
         std::fs::write(dir.join("answer.json"), answer).unwrap();
-        review_voice::queue_with(Ok(bundle.clone()), Ok(data.clone()), &project)
+        review_voice::queue_with(Ok(bundle.clone()), Ok(data.clone()), &project, || Ok(()))
     };
     // Its configuration would be read at a top this project is not.
     assert!(ask("{}").unwrap_err().contains("not the top of a Git"));
     std::fs::create_dir(project.join(".git")).unwrap();
+    // Switched off while its version was asked (#1070).
+    let off = || Err("GitHub is off".to_string());
+    let refused = review_voice::queue_with(Ok(bundle.clone()), Ok(data.clone()), &project, off);
+    assert_eq!(refused.unwrap_err(), "GitHub is off");
+    assert!(!dir.join("seen.json").exists(), "the queue was asked for");
     std::env::set_var("GITHUB_TOKEN", "not-a-token");
     std::env::set_var("GH_CONFIG_DIR", "bin");
     let read = ask(

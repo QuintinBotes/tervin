@@ -43,6 +43,9 @@ pub struct Source {
     pub thread: Option<ThreadId>,
     /// The folder on this Mac it is about. The pane's own where there is none.
     pub dir: Option<String>,
+    /// It happened on another computer, so `dir` is `None` and a Thread here does not say whose
+    /// project it is of.
+    pub elsewhere: bool,
 }
 
 impl Source {
@@ -65,6 +68,7 @@ impl Source {
             pane: None,
             thread: request.thread_id.clone(),
             dir: (request.host == LOCAL_HOST).then(|| request.cwd.clone()),
+            elsewhere: request.host != LOCAL_HOST,
         }
     }
 
@@ -73,6 +77,7 @@ impl Source {
             pane: Some(block.pane_id.clone()),
             thread: block.thread_id.clone(),
             dir: (block.host == LOCAL_HOST).then(|| block.cwd.clone()),
+            elsewhere: block.host != LOCAL_HOST,
         }
     }
 

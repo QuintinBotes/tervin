@@ -4,9 +4,14 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tervin_app::project_extras::{
+    self,
+    services::{MayAsk, SCF},
+};
 use tervin_app::scf::{self, Drawn, End, Timing};
 use tervin_core::thread::Thread;
 use tervin_core::{EventPayload, ThreadState};
@@ -119,6 +124,11 @@ const QUICK: Timing = Timing {
     longest_retry: Duration::from_millis(80),
     silence: Duration::from_secs(5),
 };
+
+/// Pressed in no project, which no switch is kept for.
+fn anywhere(store: &Arc<block_engine::Store>) -> MayAsk {
+    MayAsk::of(store, Path::new("/"), SCF)
+}
 
 struct Followed {
     end: End,
@@ -535,6 +545,7 @@ async fn a_follow_is_one_ledger_run_by_the_person_with_no_token_in_it() {
     let sink = drawn.clone();
     let thread = scf::follow(
         store.clone(),
+        anywhere(&store),
         RUN,
         QUICK,
         |name| (name == "SCF_STREAM_TOKEN").then(|| TOKEN.to_string()),
@@ -584,6 +595,7 @@ async fn stopping_a_follow_by_its_thread_leaves_the_run_in_scf_and_says_so() {
     let run = "held-open-run";
     let thread = scf::follow(
         store.clone(),
+        anywhere(&store),
         run,
         QUICK,
         |name| (name == "SCF_STREAM_TOKEN").then(|| TOKEN.to_string()),
@@ -594,6 +606,7 @@ async fn stopping_a_follow_by_its_thread_leaves_the_run_in_scf_and_says_so() {
     assert!(
         scf::follow(
             store.clone(),
+            anywhere(&store),
             run,
             QUICK,
             |_| Some(TOKEN.into()),
@@ -717,6 +730,7 @@ async fn a_follow_the_window_closed_on_is_recorded_unobserved_at_the_next_start(
     let run = "closed-window-run";
     let thread = scf::follow(
         store.clone(),
+        anywhere(&store),
         run,
         QUICK,
         |_| Some(TOKEN.into()),
@@ -773,6 +787,7 @@ async fn a_tasks_run_is_not_asked_for_on_another_server_than_its_own() {
     store.kv_set("scf.run.tk-1", &link.to_string()).unwrap();
     let refused = scf::follow(
         store.clone(),
+        anywhere(&store),
         "run-of-the-first",
         QUICK,
         |_| Some(TOKEN.into()),
@@ -782,4 +797,57 @@ async fn a_tasks_run_is_not_asked_for_on_another_server_than_its_own() {
     let why = refused.unwrap_err();
     assert!(why.contains("first.test"), "{why}");
     assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_follow_stops_when_scf_is_switched_off_for_its_project_and_none_starts() {
+    let server = serve(vec![vec![event(1, "agent.message", "observed", "one")]]);
+    let dir = tempfile::tempdir().unwrap();
+    let [ours, theirs] = ["ours", "theirs"].map(|name| {
+        let at = dir.path().join(name);
+        std::fs::create_dir(&at).unwrap();
+        at
+    });
+    let store = Arc::new(block_engine::Store::open(&dir.path().join("tervin.sqlite3")).unwrap());
+    let board = tervin_work::Store::open(&dir.path().join("board.sqlite3")).unwrap();
+    scf::save_settings(&store, &server.base, "SCF_STREAM_TOKEN").unwrap();
+    let switch = |root: &Path, on: bool| {
+        let shown = project_extras::folder(root).unwrap();
+        project_extras::set(&store, &board, root, &shown, SCF, on).unwrap();
+    };
+    switch(&ours, true);
+    switch(&theirs, true);
+    let follow = |run: &str| {
+        scf::follow(
+            store.clone(),
+            MayAsk::of(&store, &ours, SCF),
+            run,
+            QUICK,
+            |_| Some(TOKEN.into()),
+            |_| Ok(tervin_core::binaries::LoginVar::Unset),
+            Arc::new(|_: Drawn| {}),
+        )
+    };
+    follow("switched-off-run").expect("a follow");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    switch(&theirs, false);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(store.all_runs().unwrap().is_empty(), "another project's");
+
+    switch(&ours, false);
+    let mut runs = Vec::new();
+    for _ in 0..100 {
+        runs = store.all_runs().unwrap();
+        if !runs.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(runs[0].run.outcome, block_engine::run::Outcome::Interrupted);
+
+    let asked = server.requests.lock().unwrap().len();
+    let why = follow("another-run").unwrap_err();
+    assert!(why.starts_with("SCF is off for this project"), "{why}");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(server.requests.lock().unwrap().len(), asked);
 }

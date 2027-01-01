@@ -446,8 +446,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Cíl",
   "scf.start.description": "Popis",
   "scf.start.criteria": "Akceptační kritéria",
-  "scf.start.needsTask":
-    "SCF provozuje své brány nad taskem na vlastním boardu a token, který spouští běhy, ho nemusí smět vytvořit. Vyberte task SCF, pro který tento běh je; pokud žádný není, nejprve ho v SCF vytvořte. Pošle se i jeho id.",
   "scf.start.readBoard": "Přečíst board SCF",
   "scf.start.pick": "Tasky na boardu SCF",
   "scf.start.taskId": "Id tasku SCF",

@@ -452,8 +452,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Tavoite",
   "scf.start.description": "Kuvaus",
   "scf.start.criteria": "Hyväksymiskriteerit",
-  "scf.start.needsTask":
-    "SCF ajaa porttinsa oman boardinsa taskille, eikä runeja käynnistävä token välttämättä voi luoda sellaista. Valitse SCF-task, jota tämä run koskee; jos sellaista ei ole, luo se ensin SCF:ssä. Myös sen tunniste lähetetään.",
   "scf.start.readBoard": "Lue SCF:n board",
   "scf.start.pick": "SCF:n boardin taskit",
   "scf.start.taskId": "SCF:n task-tunniste",

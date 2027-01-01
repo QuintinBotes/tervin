@@ -33,6 +33,7 @@ use tervin_core::{EventId, RunId, TaskId, TervinEvent, ThreadId, Timestamp};
 use tokio::sync::Notify;
 
 use crate::handoff_snapshots::sha256_hex;
+use crate::project_extras::services::{MayAsk, SCF};
 use crate::scf::{
     act, checked_id, cleaned, connection, get, host_of, ledger_row, record, repository_of, request,
     said_no, settings, token, Act, Answer, Desk, Sent, SentState,
@@ -50,6 +51,10 @@ const RUNNER_NAME: &str = "Tervin";
 
 /// The lock file that is one lease's, over every window on this board.
 const LOCK: &str = "scf-lease";
+
+/// The lock a lease is taken under and SCF is switched off under, so that neither happens in the
+/// other. Not [`LOCK`], which another project's run can hold all along.
+const SWITCH_LOCK: &str = "scf-switch";
 
 /// Events waiting to be sent. SCF keeps 10,000 for a run, so a tenth of a run can wait out a
 /// server that is away before one is dropped.
@@ -793,6 +798,39 @@ pub fn reconcile(store: &block_engine::Store, board: &tervin_work::Store) {
     }
 }
 
+/// Why SCF cannot be switched off now for the project kept under `folder`, or the lock that keeps a
+/// lease from being taken while the switch is written.
+pub(crate) fn none_leased(
+    store: &block_engine::Store,
+    board: &tervin_work::Store,
+    folder: &str,
+) -> Result<TaskHold, String> {
+    let switching = TaskId::from_external(SWITCH_LOCK.to_string());
+    let switching = hold_task_alone(board, &switching, "switching SCF").map_err(|_| {
+        "Tervin may be leasing an SCF run now, so SCF was left on. Try again in a moment."
+    })?;
+    if let Some(_free) = hold_if_free(board, &TaskId::from_external(LOCK.to_string())) {
+        settle_left(store);
+        return Ok(switching);
+    }
+    // A lease is kept before its taker lets the lock above go, so what is kept now is all there is.
+    let mut held: Vec<(String, Lease)> = leases(store).into_iter().collect();
+    held.retain(|(_, l)| matches!(l.state, LeaseState::Held | LeaseState::Sending));
+    for (id, lease) in held {
+        let task = board.task(&TaskId::from_external(id)).ok().flatten();
+        let of = task.and_then(|t| crate::project_extras::folder(Path::new(&t.project_root)));
+        // One whose project cannot be told is taken to be this one's.
+        if of.is_none_or(|of| of == folder) {
+            return Err(format!(
+                "Tervin holds SCF run {} for this project. Send it to SCF or give it back first, \
+                 from its card on the Board. SCF was left on.",
+                lease.run_id
+            ));
+        }
+    }
+    Ok(switching)
+}
+
 /// Every lease still kept as held is one nobody holds. The caller has the lock.
 fn settle_left(store: &block_engine::Store) {
     for (id, lease) in leases(store) {
@@ -970,6 +1008,25 @@ pub struct RunnerState {
     pub digest: String,
 }
 
+/// One runner as SCF lists it. SCF does not say whether it holds a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedRunner {
+    pub id: String,
+    pub name: String,
+    pub observed_by: String,
+    /// The one registered from this Tervin's data.
+    pub here: bool,
+}
+
+/// The runners SCF has for the person whose token asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunnerList {
+    pub server: String,
+    pub runners: Vec<ListedRunner>,
+    /// Of the server and every runner, which a removal hands back.
+    pub digest: String,
+}
+
 /// A run as it was read, before it is leased.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LeaseSheet {
@@ -1065,6 +1122,12 @@ fn criteria(said: &Value) -> Vec<crate::work::CriterionDraft> {
 }
 
 impl Host<'_> {
+    /// For the open project. What a held lease sends is not under it: SCF cannot be switched off
+    /// while a run is leased ([`none_leased`]), and a run that is not sent back is work lost.
+    fn may_ask(&self) -> MayAsk {
+        MayAsk::of(self.store, self.root, SCF)
+    }
+
     pub fn state(&self) -> Result<RunnerState, String> {
         let (server, _) = connection(self.store)?;
         reconcile(self.store, self.board);
@@ -1080,6 +1143,8 @@ impl Host<'_> {
 
     /// Register with the server that was shown: one press, one request, once for each server.
     pub async fn register(&self, shown: &str) -> Result<Sent, String> {
+        let may = self.may_ask();
+        may.now()?;
         let (url, name) = connection(self.store)?;
         if sha256_hex(&url) != shown {
             return Err(format!(
@@ -1095,9 +1160,11 @@ impl Host<'_> {
         let id = |said: &Value| Some(checked_id(said["id"].as_str()?).ok()?.to_string());
         let answer = act(
             self.store,
+            Some(&may),
             Act {
                 feature: Feature::ScfRunner,
                 intent: format!("register Tervin as a runner at {}", host_of(&url)),
+                method: reqwest::Method::POST,
                 base: &url,
                 path: "/runner/registrations".into(),
                 token: &secret,
@@ -1127,10 +1194,160 @@ impl Host<'_> {
         Ok(Sent::new(SentState::Recorded, words))
     }
 
+    /// What a list is shown under, one runner at a time, so that each can be pressed once.
+    fn runner_key(url: &str, runner: &str) -> String {
+        format!("runner:{url}:{}", runner.to_ascii_lowercase())
+    }
+
+    /// Ask SCF which runners this token's person has registered.
+    pub async fn runners(&self) -> Result<RunnerList, String> {
+        let may = self.may_ask();
+        may.now()?;
+        let (url, name) = connection(self.store)?;
+        let secret = token(&name, self.env, self.login)?;
+        // SCF is not expected to repeat a lease's token, and it is kept out of the window if it does.
+        let held = self.runner.held().and_then(|held| held.token());
+        let secrets = [Some(secret.as_str()), held.as_deref()];
+        let secrets: Vec<&str> = secrets.into_iter().flatten().collect();
+        may.now()?;
+        let started_at = tervin_core::now();
+        let answer = request(
+            Feature::ScfRunner,
+            reqwest::Method::GET,
+            &url,
+            "/runner/registrations",
+            &secret,
+            None,
+            &secrets,
+        )
+        .await;
+        let own = registration(self.store, &url).map(|own| own.id);
+        let row = |said: &Value| {
+            let id = checked_id(said["id"].as_str()?).ok()?.to_string();
+            Some(ListedRunner {
+                here: own
+                    .as_ref()
+                    .is_some_and(|own| own.eq_ignore_ascii_case(&id)),
+                id,
+                name: said["name"].as_str()?.to_string(),
+                observed_by: said["observed_by"].as_str().unwrap_or_default().to_string(),
+            })
+        };
+        let read = match answer {
+            Answer::Said { status, body } if (200..300).contains(&status) => body
+                .as_array()
+                .and_then(|rows| rows.iter().map(row).collect::<Option<Vec<_>>>())
+                .ok_or((
+                    Outcome::Failed,
+                    "SCF did not answer with a list of runners, so none is drawn.".to_string(),
+                )),
+            Answer::Said { status, body } => {
+                let why = match status {
+                    405 => "This SCF is older than its list of runners, so Tervin cannot say which are registered. ",
+                    404 => "Runners are not switched on in this SCF, or it is too old for them. ",
+                    _ => "",
+                };
+                Err((Outcome::Failed, format!("{why}{}", said_no(status, &body))))
+            }
+            Answer::NotSent(why) | Answer::Unseen(why) => Err((Outcome::Unobserved, why)),
+        };
+        let outcome = read
+            .as_ref()
+            .map_or_else(|(outcome, _)| *outcome, |_| Outcome::Ok);
+        let intent = format!("list SCF runners at {}", host_of(&url));
+        record(self.store, &ledger_row(intent, started_at, outcome, None));
+        let runners = read.map_err(|(_, why)| why)?;
+        let digest = sha256_hex(&json!([url, runners]).to_string());
+        for runner in &runners {
+            self.desk.show(Self::runner_key(&url, &runner.id), &digest);
+        }
+        Ok(RunnerList {
+            server: url,
+            runners,
+            digest,
+        })
+    }
+
+    /// Remove one runner that was listed: one press, one request. SCF voids a lease the runner
+    /// holds and ends its run as failed, so none is removed while Tervin holds one.
+    pub async fn remove_runner(&self, runner: &str, shown: &str) -> Result<Sent, String> {
+        let runner = checked_id(runner)?;
+        let may = self.may_ask();
+        may.now()?;
+        let (url, name) = connection(self.store)?;
+        let secret = token(&name, self.env, self.login)?;
+        let _sending = self.desk.press(&Self::runner_key(&url, runner), shown)?;
+        // Every lease is held under this over every window, so none is taken meanwhile either.
+        let lock = TaskId::from_external(LOCK.to_string());
+        // And not where the file system cannot say that no other window holds one.
+        let _none_held = hold_if_free(self.board, &lock).ok_or(
+            "Tervin holds an SCF run, in this window or another, or cannot tell. Removing a runner \
+             can end that run: send it to SCF or give it back first. Nothing was sent.",
+        )?;
+        // This Tervin's own is forgotten before SCF is asked. SCF can still be removing it after
+        // its answer was lost, and no run may be leased through it then.
+        let key = format!("{RUNNER_PREFIX}{}", sha256_hex(&url));
+        let own = self.store.kv_get(&key).map_err(|e| e.to_string())?;
+        let own = own.filter(|own| {
+            let own: Option<Registration> = serde_json::from_str(own).ok();
+            own.is_some_and(|own| own.id.eq_ignore_ascii_case(runner))
+        });
+        if own.is_some() {
+            let forgotten = self.store.kv_delete(&key);
+            forgotten.map_err(|e| format!("Nothing was sent. {e}"))?;
+        }
+        let back = || match &own {
+            Some(own) => match self.store.kv_swap(&key, None, own) {
+                Ok(_) => String::new(),
+                Err(e) => {
+                    format!(" Tervin could not keep its registration, so register again: {e}")
+                }
+            },
+            None => String::new(),
+        };
+        let answer = act(
+            self.store,
+            Some(&may),
+            Act {
+                feature: Feature::ScfRunner,
+                intent: format!("remove SCF runner {runner} at {}", host_of(&url)),
+                method: reqwest::Method::DELETE,
+                base: &url,
+                path: format!("/runner/registrations/{runner}"),
+                token: &secret,
+                body: Value::Null,
+                secrets: &[&secret],
+                ours: &|status, _| status == 204,
+            },
+        )
+        .await
+        .map_err(|why| format!("{why}{}", back()))?;
+        let gone = said_no(404, &json!({ "detail": "runner not found" }));
+        let mut sent = match answer {
+            Ok(_) => {
+                let words = format!("SCF removed runner {runner}. It can lease nothing more.");
+                Sent::new(SentState::Recorded, words)
+            }
+            // Only SCF's own words say the runner is gone; another 404 is a route that is not there.
+            Err(sent) if sent.words == format!("Refused. {gone}") => sent,
+            Err(sent) if sent.state == SentState::Unseen => sent,
+            Err(mut sent) => {
+                sent.words.push_str(&back());
+                return Ok(sent);
+            }
+        };
+        if own.is_some() {
+            sent.words
+                .push_str(" It was this Tervin's own, so register again before you lease.");
+        }
+        Ok(sent)
+    }
+
     /// Read one run and the repository it is on, which SCF names on the run's board task and not
     /// on the run.
     async fn read_run(
         &self,
+        may: &MayAsk,
         url: &str,
         run_id: &str,
         secret: &str,
@@ -1141,6 +1358,9 @@ impl Host<'_> {
                 .as_str()
                 .is_some_and(|said| said.eq_ignore_ascii_case(id))
         };
+        // Before each of the two, which can take thirty seconds to answer.
+        let may = || may.now().map_err(|why| (Outcome::Interrupted, why));
+        may()?;
         let run = get(
             Feature::ScfRunner,
             url,
@@ -1161,6 +1381,7 @@ impl Host<'_> {
         let Some(task) = run["task_id"].as_str().and_then(|id| checked_id(id).ok()) else {
             return Err(not_it(NO_REPOSITORY));
         };
+        may()?;
         let about = get(
             Feature::ScfRunner,
             url,
@@ -1211,10 +1432,12 @@ impl Host<'_> {
     /// Read one run for a person to look at. Nothing is leased.
     pub async fn look(&self, run_id: &str) -> Result<LeaseSheet, String> {
         let run_id = checked_id(run_id)?;
+        let may = self.may_ask();
+        may.now()?;
         let (url, name) = connection(self.store)?;
         let secret = token(&name, self.env, self.login)?;
         let started_at = tervin_core::now();
-        let read = self.read_run(&url, run_id, &secret).await;
+        let read = self.read_run(&may, &url, run_id, &secret).await;
         let outcome = read
             .as_ref()
             .map_or_else(|(outcome, _)| *outcome, |_| Outcome::Ok);
@@ -1228,9 +1451,9 @@ impl Host<'_> {
     /// Lease the run that was shown, by its id, and file it as a Task.
     pub async fn lease(&self, run_id: &str, shown: &str) -> Result<Taken, String> {
         let run_id = checked_id(run_id)?;
+        let may = self.may_ask();
+        may.now()?;
         let (url, name) = connection(self.store)?;
-        let runner = registration(self.store, &url)
-            .ok_or("Tervin is not registered with this server. Nothing was sent.")?;
         let secret = token(&name, self.env, self.login)?;
         let _sending = self.desk.press(&self.lease_key(&url), shown)?;
         // Over every window, and for as long as the lease is held.
@@ -1240,8 +1463,15 @@ impl Host<'_> {
              Nothing was sent."
                 .to_string()
         })?;
+        // Read under the lock: a removal that is out holds it.
+        let runner = registration(self.store, &url)
+            .ok_or("Tervin is not registered with this server. Nothing was sent.")?;
         settle_left(self.store);
-        let now = self.read_run(&url, run_id, &secret).await;
+        // Until the lease is kept, which is what then holds SCF on.
+        let switching = TaskId::from_external(SWITCH_LOCK.to_string());
+        let switching = hold_task_alone(self.board, &switching, "taking an SCF lease")
+            .map_err(|_| "SCF is being switched on or off. Nothing was sent. Try again.")?;
+        let now = self.read_run(&may, &url, run_id, &secret).await;
         let now = now.map_err(|(_, why)| format!("{why} Nothing was leased."))?;
         if now.digest != shown || connection(self.store)?.0 != url {
             return Err(
@@ -1257,9 +1487,11 @@ impl Host<'_> {
         };
         let answer = act(
             self.store,
+            Some(&may),
             Act {
                 feature: Feature::ScfRunner,
                 intent: format!("lease SCF run {run_id} at {}", host_of(&url)),
+                method: reqwest::Method::POST,
                 base: &url,
                 path: "/runner/leases".into(),
                 token: &secret,
@@ -1394,6 +1626,7 @@ impl Host<'_> {
             over: Notify::new(),
             flushing: tokio::sync::Mutex::new(()),
         });
+        drop(switching);
         changed();
         let mut words = format!("SCF leased this run to Tervin as {}.", card.task.key);
         // After the renewals began: a fetch is as long as the remote makes it.
@@ -1723,6 +1956,7 @@ impl Host<'_> {
         };
         let answer = act(
             self.store,
+            None,
             Act {
                 feature: Feature::ScfRunner,
                 intent: format!(
@@ -1730,6 +1964,7 @@ impl Host<'_> {
                     held.run_id,
                     host_of(&held.server)
                 ),
+                method: reqwest::Method::POST,
                 base: &held.server,
                 path: held.path("result"),
                 token: &token,
@@ -1783,6 +2018,11 @@ impl Host<'_> {
     /// Ask SCF what it says of the run now, and keep its words on the card.
     pub async fn ask(&self, task: &TaskId) -> Result<Sent, String> {
         let lease = lease_of(self.store, task).ok_or("This Task is not an SCF run's.")?;
+        // The Task's own project, which need not be the one in front.
+        let row = self.board.task(task).map_err(|e| e.to_string())?;
+        let root = row.as_ref().map(|row| Path::new(&row.project_root));
+        let may = MayAsk::about(self.store, root, SCF);
+        may.now()?;
         let (url, name) = connection(self.store)?;
         if url != lease.server {
             return Err(format!(
@@ -1793,6 +2033,7 @@ impl Host<'_> {
             ));
         }
         let secret = token(&name, self.env, self.login)?;
+        may.now()?;
         let started_at = tervin_core::now();
         let path = format!("/agent/runs/{}", lease.run_id);
         // SCF is not expected to repeat the lease's token, and it is kept out of the words if it does.
@@ -1873,6 +2114,23 @@ pub async fn scf_runner_register(
     shown: String,
 ) -> CommandResult<Sent> {
     pressed(state, move |host, on| on.block_on(host.register(&shown))).await
+}
+
+#[tauri::command]
+pub async fn scf_runner_list(state: State<'_, Arc<AppState>>) -> CommandResult<RunnerList> {
+    pressed(state, |host, on| on.block_on(host.runners())).await
+}
+
+#[tauri::command]
+pub async fn scf_runner_remove(
+    state: State<'_, Arc<AppState>>,
+    runner_id: String,
+    shown: String,
+) -> CommandResult<Sent> {
+    pressed(state, move |host, on| {
+        on.block_on(host.remove_runner(&runner_id, &shown))
+    })
+    .await
 }
 
 #[tauri::command]

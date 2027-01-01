@@ -1,7 +1,7 @@
 /**
  * Start in SCF (spec 042 US4): the exact text and repository one press sends, whole, and the task
- * on SCF's board it is sent for. SCF gives no starting token the right to make that task, so the
- * person picks one that is there. Nothing is sent until Start is pressed, and it is sent once.
+ * on SCF's board it is sent for, if the person names one: SCF makes one otherwise. Nothing is sent
+ * until Start is pressed, and it is sent once.
  */
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,12 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
   useEffect(() => {
     let live = true;
     api.scfStartSheet(card.task.id).then(
-      (answer) => { if (live) setSheet(answer); },
+      (answer) => {
+        if (!live) return;
+        setSheet(answer);
+        // Started before: the same SCF task again, or SCF would make a second one.
+        if (answer.link?.server === answer.server) setScfTask((typed) => typed || (answer.link?.scf_task_id ?? ""));
+      },
       (e) => { if (live) setProblem(describeError(e)); },
     );
     return () => { live = false; };
@@ -54,12 +59,12 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
   }
 
   async function start() {
-    if (!sheet || busy.current || sent || !scfTask.trim()) return;
+    if (!sheet || busy.current || sent) return;
     busy.current = true;
     setSending(true);
     setProblem(null);
     try {
-      setSent(await api.scfStart(card.task.id, scfTask.trim(), sheet.digest));
+      setSent(await api.scfStart(card.task.id, scfTask.trim() || null, sheet.digest));
     } catch (e) {
       // A call that failed here does not say whether the host sent it, so none is offered again.
       setSheet(null);
@@ -71,6 +76,8 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
   }
 
   const body = sheet?.body;
+  /** The sheet's, which the press is checked against: the card's can be older. */
+  const before = sheet ? sheet.link : card.scf;
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !sending) onClose(); }}>
       <DialogContent
@@ -82,11 +89,11 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
           <DialogTitle>{t("scf.start.title", { key: card.task.key })}</DialogTitle>
           <DialogDescription>{t("scf.start.what")}</DialogDescription>
         </DialogHeader>
-        {card.scf && !sent && (
+        {before && !sent && (
           <p className="text-sm" data-testid="scf-start-before">
             {[
-              card.scf.run_id && t("scf.start.before", { id: card.scf.run_id }),
-              card.scf.unseen_at && t("scf.start.beforeUnseen"),
+              before.run_id && t("scf.start.before", { id: before.run_id }),
+              before.unseen_at && t("scf.start.beforeUnseen"),
             ].filter(Boolean).join(" ")}
           </p>
         )}
@@ -112,7 +119,7 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
         )}
         {sheet && !sent && (
           <div className="flex min-w-0 flex-col gap-2 text-sm">
-            <p className="text-xs text-muted-foreground">{t("scf.start.needsTask")}</p>
+            <p className="text-xs text-muted-foreground">{t("scf.start.mayTask")}</p>
             <Button size="sm" variant="outline" className="self-start" disabled={reading} onClick={() => void readBoard()}>
               {reading ? t("scf.reading", { cli: "scf-cli" }) : t("scf.start.readBoard")}
             </Button>
@@ -150,7 +157,7 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
         {sent && <p role="status" data-state={sent.state} data-testid="scf-started" className={`text-sm select-text ${TEXT}`}>{sent.words}</p>}
         <DialogFooter>
           <Button variant="ghost" disabled={sending} onClick={onClose}>{t("scf.start.close")}</Button>
-          {sheet && !sent && scfTask.trim() && (
+          {sheet && !sent && (
             <Button disabled={sending} onClick={() => void start()}>
               {sending ? t("scf.approval.sending") : t("scf.start.press")}
             </Button>

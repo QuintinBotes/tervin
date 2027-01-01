@@ -69,11 +69,18 @@ for line in sys.stdin:
 
 /// A `claude` that answers the handshake and keeps what it was started with.
 const CLAUDE: &str = r#"#!/usr/bin/python3
-import json, os, sys
+import json, os, socket, sys
 if '--version' in sys.argv:
     print('2.1.358 (Claude Code)'); sys.exit(0)
 with open('HOME_DIR/peer.log', 'a') as out:
     out.write(json.dumps({'method': 'started', 'argv': sys.argv[1:], 'cwd': os.getcwd()}) + '\n')
+# What Claude Code's own SessionStart hook would say, straight to Tervin's socket.
+with open(sys.argv[sys.argv.index('--settings') + 1]) as settings:
+    hooks = json.load(settings)['hooks']
+with socket.socket(socket.AF_UNIX) as tervin:
+    tervin.connect(hooks['SessionStart'][0]['hooks'][0]['args'][1])
+    tervin.sendall(b'{"hook_event_name": "SessionStart"}\n')
+    tervin.recv(1)
 for line in sys.stdin:
     m = json.loads(line)
     if m['type'] == 'control_request':

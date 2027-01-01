@@ -1185,6 +1185,19 @@ impl Terminals {
         }
     }
 
+    /// Have a pane's program wait for its window, or go on. False where it cannot be asked to:
+    /// a supervisor from before it could be, or a pane that is not open.
+    pub fn hold(&self, pane_id: &PaneId, on: bool) -> bool {
+        // This window is the only one there is to hold a pane of this process's own.
+        const WINDOW: u64 = 0;
+        match self {
+            Self::InProcess { registry, .. } => registry.hold(pane_id, WINDOW, on),
+            Self::Daemon(daemon) => {
+                daemon.here.hold(pane_id, WINDOW, on) || daemon.current().hold(pane_id, on)
+            }
+        }
+    }
+
     pub fn close(&self, pane_id: &PaneId) -> Result<(), TerminalError> {
         match self {
             Self::InProcess { registry, .. } => Ok(registry.close(pane_id)?),
@@ -5151,6 +5164,11 @@ fn record_refusal(
     if let Some(event) = crate::connect::gate_event(&gate) {
         crate::connect::notify(
             event,
+            &crate::past_notices::Source {
+                thread: Some(thread_id.clone()),
+                dir: Some(ground.cwd.clone()),
+                ..Default::default()
+            },
             crate::connect::Context {
                 thread_id: Some(thread_id.as_str().to_string()),
                 // A tool's input is not command text, whatever the switch says.
@@ -5857,6 +5875,7 @@ impl TervinArbiter {
                         let (rules, holds, id) = (rules.clone(), holds.clone(), asked.id.clone());
                         crate::connect::notify_while(
                             crate::connect::Event::Approval,
+                            &crate::past_notices::Source::request(&asked),
                             crate::connect::Context {
                                 thread_id: asked.thread_id.as_ref().map(|t| t.as_str().to_string()),
                                 deadline_kind: Some(if asked.interceptable {

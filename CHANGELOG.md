@@ -20,7 +20,37 @@ marked superseded. Each entry below says what a person who used one of them does
 - It still opens when something on it waits for you. Orbit's questions and Tasks in Review are then listed under Waiting on
   you, which they were not before.
 - With the message box off, letters from other agents and held prompts are still shown, and a held prompt is still sent.
-- It switches screens only. Plugins, skills, MCP servers and outside services are as they were.
+- Agents that Tervin starts there get none of your plugins, MCP servers or Codex skills until you switch them on, on the
+  same page. publish-guard, circuit-breaker and Tervin's own servers always stay.
+- Slack, GitHub and SCF are off there too, each with its switch on that page. Off, Tervin posts nothing about that project to Slack,
+  not even that an agent waits for you, asks GitHub nothing with `gh`, and asks SCF nothing. It covers those three only.
+- SCF cannot be switched off while Tervin holds a run of it for that project: send the run or give it back first.
+- In every project, what happened on another computer is no longer posted to Slack, because Tervin cannot tell its project.
+- It does not reach an agent you start in a terminal, one in a container, Orbit or a partner.
+
+### Start an SCF run from any Task, and safer approvals
+
+- Start in SCF no longer needs a task on SCF's board first: name none and SCF makes one (#1071). You can still pick one.
+- An answer to an SCF approval says which version you read. If it changed in that moment, SCF refuses it, and Tervin sends
+  nothing more and asks you to read it again.
+- An approval shows its votes and which of them SCF counted, and why SCF would not take yours.
+- Board, SCF, Run lists the runners you registered in SCF and removes one, but never while Tervin holds a run.
+- An older SCF has none of this. It still works as before, and Tervin says what that SCF does not tell it.
+
+### A Claude Code that did not load Tervin's checks is stopped
+
+- Claude Code ignores a whole settings file with one wrong value in it, and says nothing. It then ran commands with
+  nobody checking them. Every start now has to show that it read Tervin's file, or it is ended and the Thread says why.
+- This also stops a Claude Code whose own settings have `disableAllHooks`.
+
+### A program that prints faster than the pane is drawn waits
+
+- Very fast output is no longer lost. Above 16 MiB not drawn yet, the program in that pane waits until the pane has caught
+  up, as in other terminals; typing, Ctrl-C and every other pane go on (#1073).
+- A program that scrolls fast is drawn about a third faster, and no longer slower with every command the pane has run (#335).
+- A tmux pane cannot be made to wait, and neither can any terminal while the process that keeps terminals running is still one from
+  before this. Where output is lost there, Tervin now says so. Nothing has to be closed for it: that process ends by itself five
+  minutes after Tervin is closed with no terminal left in it, and the next launch starts a new one.
 
 ### What a real Claude Code and a real Codex showed
 
