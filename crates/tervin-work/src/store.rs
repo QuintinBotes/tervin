@@ -5187,6 +5187,29 @@ impl Store {
         Ok(Some(gate))
     }
 
+    /// Every project that anything on the board belongs to. The tables are asked for the column,
+    /// so one that is added later is read too.
+    pub fn project_roots(&self) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let tables: Vec<String> = conn
+            .prepare(
+                "SELECT m.name FROM sqlite_master m, pragma_table_info(m.name) c
+                 WHERE m.type = 'table' AND c.name = 'project_root'",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut roots = std::collections::BTreeSet::new();
+        for table in tables {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT DISTINCT project_root FROM \"{table}\" WHERE project_root <> ''"
+            ))?;
+            for root in stmt.query_map([], |row| row.get::<_, String>(0))? {
+                roots.insert(root?);
+            }
+        }
+        Ok(roots.into_iter().collect())
+    }
+
     /// Whether `plan_id` has been filed on this project's board, so a second approval of it
     /// is a replay. Read outside the filing's transaction; the filing decides again inside it.
     pub fn plan_recorded(&self, project_root: &str, plan_id: &str) -> Result<bool> {
@@ -9710,6 +9733,21 @@ mod tests {
             name: name.into(),
             command: format!("run {name}"),
         }
+    }
+
+    #[test]
+    fn every_project_on_the_board_is_named_once_whatever_it_has_there() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.project_roots().unwrap().is_empty());
+        store
+            .save_project_gates("/p", &[], &[check("test")])
+            .unwrap();
+        for project in ["/p", "/q"] {
+            store
+                .add_note(project, "me", "a note", tervin_core::now())
+                .unwrap();
+        }
+        assert_eq!(store.project_roots().unwrap(), ["/p", "/q"]);
     }
 
     #[test]

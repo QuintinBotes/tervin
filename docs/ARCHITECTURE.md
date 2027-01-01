@@ -5005,6 +5005,16 @@ It asks only when something runs or cannot be judged (#1025). Idle is what a she
 itself, and for a kept terminal the supervisor must also see the shell in front, because a hook can be late. The
 unsaved files are each window's own list, with notebooks and specs in it (`components/drafts.ts`): paths, never text.
 
+**`project_extras.rs` is the one answer to which of Tervin's own screens a project has (#1070).** One row a project in
+`kv`, never in the project's files, since a repository could otherwise switch something on by being cloned. `folder` says
+whose row a directory has, for every reader and writer: the outermost repository, a linked worktree's main checkout only
+where that checkout's own record names the worktree back, and nothing for home and above. Nothing is inherited from a
+folder above. Which projects were used before is worked out once, in `AppState::build` before a pane or a root exists,
+with its rows and its marker in one transaction; until then everything is on. `lib/extras.ts` holds the answer for the
+window, and its `isOff` is the one predicate for the sidebar, More, the palette and the chords. What waits on a person does
+not ask it. A hidden Agents or Review is not mounted to read Orbit's questions or the Tasks in review, so the shell reads
+them for the waiting slot.
+
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and
 what programs said. A press sends the entry's number, and the host answers with the pane, the Thread, or that it is gone.

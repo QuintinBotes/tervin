@@ -1856,6 +1856,21 @@ export const noticeMutedPanes = () => invoke<string[]>("notice_muted_panes");
 export const NOTICE_MUTES_EVENT = "notice://mutes";
 export const NOTICE_LISTED_EVENT = "notice://listed";
 
+/** Which of Tervin's own screens are on for the project in front (#1070). */
+export interface ProjectExtras {
+  /** The folder they are kept for, which a change names back. Null where no project is open. */
+  project: string | null;
+  /** False where what is stored could not be read, so everything is on. */
+  readable: boolean;
+  screens: { id: string; on: boolean }[];
+}
+
+export const projectExtrasGet = () => invoke<ProjectExtras>("project_extras_get");
+/** Refused where `project`, the folder that was drawn, is not the one in front any more. */
+export const projectExtrasSet = (project: string, extra: string, on: boolean) =>
+  invoke<ProjectExtras>("project_extras_set", { project, extra, on });
+export const PROJECT_EXTRAS_EVENT = "project://extras";
+
 /** The sound a notice makes. Mirrors `notice_sound::SoundRow`. */
 export interface NoticeSound {
   /** `default` is macOS's own notification sound, `own` the copy of the person's file. */

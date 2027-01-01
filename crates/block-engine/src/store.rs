@@ -3571,6 +3571,14 @@ impl Store {
         Ok(())
     }
 
+    /// Every directory on this machine that a recorded command ran in.
+    pub fn local_block_directories(&self) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT DISTINCT cwd FROM blocks WHERE host = 'local'")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Every remembered directory with its visit count and age in hours.
     ///
     /// Returned unranked so the caller can combine this with a fuzzy match on the query —
@@ -3986,6 +3994,23 @@ impl Store {
             )?,
         };
         Ok(set == 1)
+    }
+
+    /// Set `marker` and every absent one of `rows`, unless `marker` is there. Says whether it was not.
+    ///
+    /// One transaction, so the marker never stands over half of the rows.
+    pub fn kv_once(&self, marker: &str, value: &str, rows: &[(String, String)]) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let absent = "INSERT OR IGNORE INTO kv (key, value) VALUES (?1, ?2)";
+        if tx.execute(absent, params![marker, value])? == 0 {
+            return Ok(false);
+        }
+        for (key, value) in rows {
+            tx.execute(absent, params![key, value])?;
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
@@ -10146,6 +10171,27 @@ mod recent_dir_tests {
         let dirs = store.recent_directories().unwrap();
         assert_eq!(dirs.len(), 1);
         assert_eq!(dirs[0].visits, 2);
+    }
+
+    #[test]
+    fn a_reading_that_is_cut_short_leaves_neither_its_marker_nor_a_row() {
+        let store = Store::open_in_memory().unwrap();
+        let rows = ["a", "b"].map(|key| (key.to_string(), "new".to_string()));
+        let break_b = "CREATE TRIGGER cut BEFORE INSERT ON kv WHEN NEW.key = 'b'
+                       BEGIN SELECT RAISE(ABORT, 'cut'); END";
+        store.conn.lock().execute_batch(break_b).unwrap();
+        assert!(store.kv_once("done", "1", &rows).is_err());
+        assert_eq!(store.kv_get("done").unwrap(), None);
+        assert_eq!(store.kv_get("a").unwrap(), None);
+
+        store.conn.lock().execute_batch("DROP TRIGGER cut").unwrap();
+        store.kv_set("a", "kept").unwrap();
+        assert!(store.kv_once("done", "1", &rows).unwrap());
+        assert!(!store.kv_once("done", "2", &rows).unwrap());
+        let read = |key: &str| store.kv_get(key).unwrap();
+        assert_eq!(read("a").as_deref(), Some("kept"));
+        assert_eq!(read("b").as_deref(), Some("new"));
+        assert_eq!(read("done").as_deref(), Some("1"));
     }
 
     #[test]

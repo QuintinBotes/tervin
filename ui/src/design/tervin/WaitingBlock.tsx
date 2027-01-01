@@ -23,7 +23,7 @@
 import { Check, Pause } from "lucide-react";
 import { OFF_SCREEN, waitingPhrase } from "@/App";
 import { t } from "@/lib/strings";
-import { useWorkspace, waitingItems, type WaitingItem } from "@/lib/store";
+import { useWorkspace, waitingItems, waitingName, type WaitingItem } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 /**
@@ -34,6 +34,8 @@ import { cn } from "@/lib/utils";
  * only when it is all there is: it is not an agent, and the rows below the sentence list it.
  */
 function sentence(items: WaitingItem[]): string {
+  // With a question of Orbit's or a verdict among them, they are not all agents or all commands.
+  if (items.some((item) => item.from)) return t("waiting.things", { n: items.length });
   const agents = items.filter((item) => item.agent !== null).length;
   if (agents > 0) return waitingPhrase(agents);
   return items.length > 0 ? t("waiting.commands", { n: items.length }) : "";
@@ -116,7 +118,7 @@ function slot(
           className="flex flex-col rounded-md bg-attention-item px-2 py-1.5 text-left"
         >
           <span className="font-semibold">
-            {item.agent ?? t("waiting.command")} · {t(`waiting.kind.${item.kind}`)}
+            {waitingName(item)} · {t(`waiting.kind.${item.kind}`)}
           </span>
           <span className="overflow-hidden text-xs text-ellipsis whitespace-nowrap">{item.needs}</span>
         </button>

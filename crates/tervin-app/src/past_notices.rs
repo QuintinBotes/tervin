@@ -260,7 +260,7 @@ fn in_main_checkout(dir: &Path) -> PathBuf {
     linked().unwrap_or_else(|| dir.to_path_buf())
 }
 
-fn muted_projects(store: &block_engine::Store) -> Vec<String> {
+pub(crate) fn muted_projects(store: &block_engine::Store) -> Vec<String> {
     store
         .kv_get(MUTED_PROJECTS_KEY)
         .ok()

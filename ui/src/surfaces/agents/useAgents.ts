@@ -33,6 +33,7 @@ import {
   useWorkspace,
   waitingOnYou,
   type ThreadView,
+  onAgents,
 } from "../../lib/store";
 import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
@@ -981,7 +982,7 @@ export function useAgents() {
   // a way of drawing this list, never a change to which request is next. Stable, so a request
   // arriving with the same reach as one on screen goes under it rather than over it.
   const waiting = pendingDecisions(s)
-    .filter(({ thread_id }) => !threadIds || (thread_id !== null && threadIds.has(thread_id)))
+    .filter(({ thread_id }) => onAgents(s, thread_id))
     .sort((a, b) => reachRank(b) - reachRank(a));
 
   const emptyRoute: EmptyRoute = {
