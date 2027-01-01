@@ -2648,11 +2648,7 @@ impl Normalizer {
         vec![self.event(
             "Stopped: Tervin's checks were not loaded",
             EventPayload::ThreadFailed {
-                reason: "Claude Code started without Tervin's hook, so nothing would have checked \
-                         what it runs, and Tervin stopped it. Look for `disableAllHooks` in its \
-                         settings. If it is not there, Claude Code did not accept the settings \
-                         file Tervin gave it."
-                    .into(),
+                reason: super::NO_GATE.into(),
                 recoverable: Some(false),
             },
         )]

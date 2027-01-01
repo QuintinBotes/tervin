@@ -1828,12 +1828,42 @@ impl ClaudeSession {
     }
 }
 
+/// Why a session whose settings file was not read is stopped.
+const NO_GATE: &str = "Claude Code started without Tervin's hook, so nothing would have checked \
+                       what it runs, and Tervin stopped it. Look for `disableAllHooks` in its \
+                       settings. If it is not there, Claude Code did not accept the settings file \
+                       Tervin gave it.";
+
+/// How long a prompt waits for the sign that the gate was read. 2.1.358 gives it 0.4 s after its
+/// start, resumed and forked too, and before any prompt; the rest is for a loaded machine.
+const GATE_READ_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Whether a Thread in `state` is in a turn.
 fn at_work(state: ThreadState) -> bool {
     !state.is_terminal() && !matches!(state, ThreadState::Starting | ThreadState::Idle)
 }
 
 impl ClaudeSession {
+    /// Return once Claude Code has shown that it read the gate's settings file, or end it (#1070).
+    /// Until a prompt is in the pipe it does nothing, so nothing it does goes unasked.
+    async fn gate_read(&self) -> Result<()> {
+        let read = async {
+            while !self.shared.gate.get().is_none_or(hooks::HookGate::was_read) {
+                if !self.shared.running.load(Ordering::SeqCst) {
+                    return Err(RuntimeError::SessionEnded);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            Ok(())
+        };
+        let limit = self.prompt_limit.min(GATE_READ_WITHIN);
+        if let Ok(read) = tokio::time::timeout(limit, read).await {
+            return read;
+        }
+        self.shared.stop_at_once(Normalizer::no_gate);
+        Err(RuntimeError::Protocol(NO_GATE.into()))
+    }
+
     /// Put one prompt on the timeline and write it, as `wire`. `compacts` is `/compact`, which has
     /// the session to itself.
     async fn send(
@@ -1843,6 +1873,7 @@ impl ClaudeSession {
         wire: Value,
         compacts: bool,
     ) -> Result<Sent> {
+        self.gate_read().await.map_err(RuntimeError::not_sent)?;
         // Emitted before the write, so a reply can never land on the timeline ahead of the
         // prompt it answers; from here a failure may have sent something.
         let mut prompt_event = None;

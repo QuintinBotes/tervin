@@ -6,9 +6,9 @@ run only where the hook exits 0. `{"hook": payload}` runs the hook registered fo
 `{"exit": code}` ends it. A `can_use_tool` marked `"mute"` is given no result, and the mode `plan` is
 answered a second late.
 
-As 2.1.358 does, it runs the `SessionStart` hook before its `init`, and drops a whole settings file for
+As 2.1.358 does, it runs the `SessionStart` hook at its start and says its `init` at a first prompt, and drops a whole settings file for
 one value it does not take, without a word: then a call runs and no hook is asked. `FAKE_NO_HOOKS` is
-`disableAllHooks` in the person's own settings, and `FAKE_INIT` is added to its `init`.
+`disableAllHooks` in the person's own settings, with what `say-N` holds said unasked, and `FAKE_INIT` is added to its `init`.
 """
 import json
 import os
@@ -68,12 +68,16 @@ def result(call, failed, text):
     say({"type": "user", "message": {"role": "user", "content": [block]}})
 
 
-def opened():
-    """What a first prompt brings about, before anything else is done with it."""
+def begun():
+    """What it does by itself at its start, before it is given any prompt."""
     if "SessionStart" in HOOKS:
         handler = HOOKS["SessionStart"][0]["hooks"][0]
         payload = json.dumps({"hook_event_name": "SessionStart", "source": "startup"})
         subprocess.run([handler["command"], *handler["args"]], input=payload, text=True, capture_output=True)
+
+
+def opened():
+    """What a first prompt brings about, before anything else is done with it."""
     if "allowedMcpServers" in SETTINGS:
         print("1 MCP server was blocked by enterprise policy: other", file=sys.stderr, flush=True)
     extra = json.loads(os.environ.get("FAKE_INIT", "{}"))
@@ -132,6 +136,9 @@ def scripted():
 
 asked, running, ready = {}, [], threading.Event()
 threading.Thread(target=scripted, daemon=True).start()
+if "FAKE_NO_HOOKS" in os.environ:
+    ready.set()
+begun()
 for line in sys.stdin:
     message = json.loads(line)
     log("heard", message)

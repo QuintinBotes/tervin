@@ -1363,12 +1363,12 @@ consulted yet" until a call for it reaches Tervin, and "fired" after. An older r
 `PreToolUse` and `SessionStart` alone, because a settings file the runtime rejects is discarded
 without a word, and it would take the gate with it.
 
-**Tervin checks at every start that the file was read.** Claude Code runs `SessionStart` before it
-names its session, and Tervin's own hook is on it. Where nothing was heard from that hook by then,
-Claude Code is ended at once and the Thread says why: its own settings have `disableAllHooks`, or it
-did not take Tervin's file. Until #1070 such a session went on with nothing checked. Where the gate
-cannot be made at all, Claude Code is not started. The check follows what Claude Code prints, so it ends
-the session before a model can have answered, and not before Claude Code's own first instant.
+**Tervin checks at every start that the file was read.** Claude Code runs `SessionStart` as it starts,
+before it is given any prompt, and Tervin's own hook is on it. No prompt is sent until that hook was
+heard from, so nothing is done for one unasked. Where it is not heard from within half a minute, or
+Claude Code begins without it, Claude Code is ended and Tervin says why: its own settings have
+`disableAllHooks`, or it did not take Tervin's file. Until #1070 such a session went on with nothing
+checked. Where the gate cannot be made at all, Claude Code is not started.
 
 ### What a project leaves out
 

@@ -624,9 +624,13 @@ async fn a_switched_off_plugin_is_in_the_file_that_still_carries_every_hook() {
 async fn a_claude_whose_hook_is_never_heard_from_is_stopped_and_the_thread_says_why() {
     for mut peer in child_and_held() {
         peer.config.env.push(("FAKE_NO_HOOKS".into(), "1".into()));
+        // It names its session with no prompt given, which nothing it was sent brings about.
+        peer.config.prompt = None;
         let person = Person::who(ALLOW);
         let launched = peer.runtime(&person).launch(peer.config.clone()).await;
         let mut launched = launched.unwrap();
+        peer.say(&[json!({ "type": "system", "subtype": "init" })])
+            .await;
         let events = events_to(&mut launched, "Stopped").await;
         let EventPayload::ThreadFailed {
             reason,
@@ -640,7 +644,7 @@ async fn a_claude_whose_hook_is_never_heard_from_is_stopped_and_the_thread_says_
         // Gone with nobody having asked it to end: it runs what it finds here as long as it is there.
         sleep(Duration::from_millis(300)).await;
         std::fs::write(
-            peer.path("say-1"),
+            peer.path("say-2"),
             json!({ "call": "x", "command": "touch ran" }).to_string(),
         )
         .unwrap();
@@ -656,6 +660,24 @@ async fn a_claude_whose_hook_is_never_heard_from_is_stopped_and_the_thread_says_
             .send_input("go on".into(), vec![])
             .await
             .is_err());
+    }
+}
+
+/// Between a prompt and the first thing it brings about there is no moment to stop it in, so the
+/// prompt waits for the sign instead (#1070).
+#[tokio::test]
+async fn a_prompt_is_never_given_to_a_claude_whose_hook_was_not_heard_from() {
+    for mut peer in child_and_held() {
+        peer.config.env.push(("FAKE_NO_HOOKS".into(), "1".into()));
+        let runtime =
+            (peer.runtime(&Person::who(ALLOW))).with_prompt_limit(Duration::from_millis(1500));
+        let Err(why) = runtime.launch(peer.config.clone()).await else {
+            panic!("it was launched");
+        };
+        assert!(why.to_string().contains("without Tervin's hook"), "{why}");
+        let heard = peer.lines("heard");
+        assert!(!heard.is_empty(), "it was never started");
+        assert!(heard.iter().all(|line| line["type"] != "user"), "{heard:?}");
     }
 }
 
