@@ -483,17 +483,26 @@ async fn runners_are_listed_and_one_is_removed_by_a_press() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_registration_is_forgotten_only_where_scf_says_the_runner_is_gone() {
+async fn a_registration_is_kept_only_where_scf_says_the_runner_stays() {
     let window = Window::new();
-    window.register().await;
     let host = window.host();
     for (answer, state, kept) in [
         (detail(404, "Not Found"), SentState::Refused, true),
         (detail(403, "missing permission"), SentState::Refused, true),
-        (detail(500, "down"), SentState::Unseen, true),
-        (Act::Json(200, json!({})), SentState::Unseen, true),
+        (
+            detail(404, "route for runner not found"),
+            SentState::Refused,
+            true,
+        ),
+        // SCF may still be removing it, and would end a run leased through it.
+        (detail(500, "down"), SentState::Unseen, false),
+        (Act::Json(200, json!({})), SentState::Unseen, false),
+        (Act::Raw(String::new()), SentState::Unseen, false),
         (detail(404, "runner not found"), SentState::Refused, false),
     ] {
+        if host.state().unwrap().registered.is_none() {
+            window.register().await;
+        }
         window.scf.lock().unwrap().remove = answer;
         let list = host.runners().await.unwrap();
         let sent = host.remove_runner(RUNNER, &list.digest).await.unwrap();
@@ -567,6 +576,26 @@ async fn no_runner_is_removed_while_tervin_holds_a_run() {
     assert_eq!(gone.unwrap().state, SentState::Recorded);
     assert!(leased.is_err());
     assert_eq!(window.asked("/leases").len(), 1, "the first one's only");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_runner_is_removed_while_another_window_holds_the_lock_file() {
+    // A second opening of the file is to the system what another window's is.
+    let window = Window::new();
+    window.register().await;
+    let list = window.host().runners().await.unwrap();
+    let locks = window.dir.path().join("board.sqlite3.task-locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    let file = std::fs::File::create(locks.join("scf-lease")).unwrap();
+    file.lock().unwrap();
+    let why = window.host().remove_runner(RUNNER, &list.digest).await;
+    assert!(why.unwrap_err().contains("Tervin holds an SCF run"));
+    assert!(!window
+        .server
+        .seen()
+        .iter()
+        .any(|s| s.line.starts_with("DELETE ")));
+    assert!(window.host().state().unwrap().registered.is_some());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -936,8 +965,14 @@ async fn the_lease_token_is_in_no_store_ledger_prompt_environment_or_answer() {
     let asked = window.host().ask(&task).await.unwrap();
     assert!(asked.words.contains("leased as"), "{}", asked.words);
 
+    let named = json!([{"id": OTHER, "name": format!("runs {LEASE}"), "observed_by": "scf"}]);
+    window.scf.lock().unwrap().list = Act::Json(200, named);
+    let listed = window.host().runners().await.unwrap();
+    assert!(listed.runners[0].name.starts_with("runs "));
+
     let mut all = vec![
         given,
+        serde_json::to_string(&listed).unwrap(),
         asked.words,
         serde_json::to_string(&(&taken, &sheet, &sent)).unwrap(),
         serde_json::to_string(&window.host().state().unwrap()).unwrap(),

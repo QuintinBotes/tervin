@@ -52,8 +52,10 @@ not say whether a runner holds a run; and the "has no project" refusal is a sent
 | The votes cannot be read | The approval is drawn, and the votes are said to be unread, never "none" |
 | A vote with no `counted` | "This SCF does not say whether it counted" |
 | 404 or 405 to the list | Said as runners switched off, or an SCF older than the list. Never an empty list |
-| A removal is not answered | Unseen. The registration here is kept |
-| 404 `runner not found` for this Mac's own | Forgotten here. Any other 404 forgets nothing |
+| A removal is not answered | Unseen. This Tervin's own registration is forgotten, as SCF may still be removing it, and it registers again |
+| 404 `runner not found` for this Mac's own | Forgotten here. Any other refusal keeps it |
+| The list does not name the approval | SCF does not say who may decide |
+| Two windows show the same start | One sends. The other is told that it changed, and its sheet says so when opened again |
 | The runner is another Tervin's | Tervin cannot see its run, and the confirmation says what would be lost |
 
 ## Tests

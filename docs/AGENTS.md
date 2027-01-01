@@ -461,7 +461,8 @@ under Board, SCF, Run:
 
 1. Press **Register** once for each server. **List my runners in SCF** shows every runner you registered, from
    any machine, and removes one. SCF fails a run that a removed runner holds and does not say whether it holds
-   one, so Tervin removes none while it holds a run itself.
+   one, so Tervin removes none while it holds a run itself. If the answer to removing this Tervin's own is lost,
+   register again.
 2. Paste the id of a run that has not started and press **Look at this run**. Tervin offers it only
    where SCF says it is on one repository and the open project has that repository as a remote.
 3. Press **Lease it and file a Task**. SCF leases a run once, and Tervin holds one at a time.

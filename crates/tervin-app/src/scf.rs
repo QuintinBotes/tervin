@@ -1098,7 +1098,8 @@ async fn read_gate(
             .and_then(|rows| rows.iter().find(|row| named(row, "id")));
         match row {
             Some(row) => row.get("cannot_decide").cloned(),
-            None => Some("SCF's list of pending approvals did not name this one.".into()),
+            // Not in the list is not a no: SCF said nothing of it.
+            None => None,
         }
     };
     let (cannot_decide, decider_unsaid) = match said {
@@ -1257,9 +1258,6 @@ pub(crate) async fn act(
     may: Option<&MayAsk>,
     act: Act<'_>,
 ) -> Result<Result<Value, Sent>, String> {
-    if let Some(may) = may {
-        may.now()?;
-    }
     let started_at = tervin_core::now();
     // Kept until the row is written, so a window closed mid-request is recorded at the next start.
     // It is named by the row's own id, so a marker that outlived its row adds no second one.
@@ -1268,6 +1266,11 @@ pub(crate) async fn act(
     store
         .kv_set(&marker, &act.intent)
         .map_err(|e| format!("Nothing was sent. {e}"))?;
+    // After the write, which can wait for another window that is switching SCF off.
+    if let Some(Err(why)) = may.map(MayAsk::now) {
+        let _ = store.kv_delete(&marker);
+        return Err(why);
+    }
     let sent = |state, words: String| Err(Sent::new(state, words));
     let unseen = |why: String| {
         let words = format!("Sent, and SCF's answer was not seen. {why} SCF may have recorded it.");
@@ -1464,7 +1467,9 @@ fn recorded(action: &str, approval: &Value, said: &Value) -> Sent {
 pub struct StartSheet {
     pub server: String,
     pub body: Value,
-    /// Of the server and the body, which the press hands back.
+    /// What was asked of SCF from this Task before, which a second start has to be told of.
+    pub link: Option<Link>,
+    /// Of all of the above, which the press hands back.
     pub digest: String,
 }
 
@@ -1516,7 +1521,9 @@ fn compose(
     task: &Task,
     criteria: &[Criterion],
     remote: Option<&str>,
+    link: Option<&str>,
 ) -> Result<StartSheet, String> {
+    let link: Option<Link> = link.and_then(|link| serde_json::from_str(link).ok());
     let repo = remote.and_then(repository_of).ok_or(
         "SCF starts a run on a repository it is connected to, and this project's origin remote \
          names none Tervin can read.",
@@ -1534,12 +1541,18 @@ fn compose(
     if !task.body.trim().is_empty() {
         body["description"] = task.body.clone().into();
     }
-    let all = serde_json::json!([server, body]);
+    let all = serde_json::json!([server, body, link]);
     Ok(StartSheet {
+        link,
         digest: crate::handoff_snapshots::sha256_hex(&all.to_string()),
         server,
         body,
     })
+}
+
+fn link_before(store: &block_engine::Store, task: &TaskId) -> Result<Option<String>, String> {
+    let key = format!("{LINK_PREFIX}{}", task.as_str());
+    store.kv_get(&key).map_err(|e| e.to_string())
 }
 
 /// What a start from `task` would send, for a person to read. Nothing is sent.
@@ -1550,7 +1563,9 @@ pub fn start_sheet(
     criteria: &[Criterion],
     remote: Option<&str>,
 ) -> Result<StartSheet, String> {
-    let sheet = compose(connection(store)?.0, task, criteria, remote)?;
+    let (url, _) = connection(store)?;
+    let before = link_before(store, &task.id)?;
+    let sheet = compose(url, task, criteria, remote, before.as_deref())?;
     desk.show(format!("start:{}", task.id.as_str()), &sheet.digest);
     Ok(sheet)
 }
@@ -1575,12 +1590,13 @@ pub async fn start(
 ) -> Result<Sent, String> {
     let scf_task_id = scf_task_id.map(checked_id).transpose()?;
     let (url, name) = connection(store)?;
-    let sheet = compose(url.clone(), task, criteria, remote)?;
+    let before = link_before(store, &task.id)?;
+    let sheet = compose(url.clone(), task, criteria, remote, before.as_deref())?;
+    let changed =
+        "This Task, its run in SCF or the server changed after it was shown. Nothing was \
+                   sent. Open it again.";
     if sheet.digest != shown {
-        return Err(
-            "This Task or the server changed after it was shown. Nothing was sent. Open it again."
-                .into(),
-        );
+        return Err(changed.into());
     }
     may.now()?;
     let secret = token(&name, &env, &login)?;
@@ -1600,8 +1616,8 @@ pub async fn start(
     };
     let key = format!("{LINK_PREFIX}{}", task.id.as_str());
     let text = |link: &Link| serde_json::to_string(link).map_err(|e| e.to_string());
-    let before = store.kv_get(&key).map_err(|e| e.to_string())?;
-    // Written first, so a window closed mid-request still says a run may have been started.
+    // Written first, so a window closed mid-request still says a run may have been started, and
+    // over what was shown only, so of two windows that showed the same one sends.
     let asked = Link {
         unseen_at: Some(tervin_core::now()),
         ..before
@@ -1609,9 +1625,11 @@ pub async fn start(
             .and_then(|before| serde_json::from_str(before).ok())
             .unwrap_or_else(|| link.clone())
     };
-    store
-        .kv_set(&key, &text(&asked)?)
-        .map_err(|e| format!("Nothing was sent. {e}"))?;
+    let asked = text(&asked)?;
+    let claimed = store.kv_swap(&key, before.as_deref(), &asked);
+    if !claimed.map_err(|e| format!("Nothing was sent. {e}"))? {
+        return Err(changed.into());
+    }
     let held = desk.deciding(&url).unwrap_or_default();
     let is_id = |from: &Value, name: &str| {
         from[name]
@@ -1648,20 +1666,23 @@ pub async fn start(
             .map(|why| format!(" Tervin could not keep this beside the Task: {why}"))
             .unwrap_or_default()
     };
-    // Where SCF was given nothing or took nothing, what was there before stands.
-    let undo = || match &before {
-        Some(before) => keep(before.clone()),
-        None => {
-            unlink(store, &task.id);
-            String::new()
-        }
+    // Where SCF was given nothing or took nothing, what was there before stands. Only over this
+    // start's own claim: another window may have started a run since.
+    let undo = || {
+        let undone = match &before {
+            Some(before) => store.kv_swap(&key, Some(&asked), before),
+            None => store.kv_take(&key, &asked),
+        };
+        undone.err().map_or_else(String::new, |why| {
+            format!(" Tervin could not take back that a run was asked for: {why}")
+        })
     };
     let said = match answer {
         Ok(Ok(said)) => said,
         Ok(Err(mut sent)) if sent.state == SentState::Unseen => {
             if scf_task_id.is_none() {
                 sent.words.push_str(
-                    " If it did, SCF made a task for it too. Look on SCF's board before you start \
+                    " SCF may have made a task for it too. Look on SCF's board before you start \
                      it again.",
                 );
             }

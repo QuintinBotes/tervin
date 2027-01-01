@@ -1205,6 +1205,10 @@ impl Host<'_> {
         may.now()?;
         let (url, name) = connection(self.store)?;
         let secret = token(&name, self.env, self.login)?;
+        // SCF is not expected to repeat a lease's token, and it is kept out of the window if it does.
+        let held = self.runner.held().and_then(|held| held.token());
+        let secrets = [Some(secret.as_str()), held.as_deref()];
+        let secrets: Vec<&str> = secrets.into_iter().flatten().collect();
         may.now()?;
         let started_at = tervin_core::now();
         let answer = request(
@@ -1214,7 +1218,7 @@ impl Host<'_> {
             "/runner/registrations",
             &secret,
             None,
-            &[&secret],
+            &secrets,
         )
         .await;
         let own = registration(self.store, &url).map(|own| own.id);
@@ -1275,11 +1279,32 @@ impl Host<'_> {
         let _sending = self.desk.press(&Self::runner_key(&url, runner), shown)?;
         // Every lease is held under this over every window, so none is taken meanwhile either.
         let lock = TaskId::from_external(LOCK.to_string());
-        let _none_held =
-            hold_task_alone(self.board, &lock, "removing an SCF runner").map_err(|_| {
-                "Tervin holds an SCF run, in this window or another, and removing a runner can \
-                 end it. Send the run to SCF or give it back first. Nothing was sent."
-            })?;
+        // And not where the file system cannot say that no other window holds one.
+        let _none_held = hold_if_free(self.board, &lock).ok_or(
+            "Tervin holds an SCF run, in this window or another, or cannot tell. Removing a runner \
+             can end that run: send it to SCF or give it back first. Nothing was sent.",
+        )?;
+        // This Tervin's own is forgotten before SCF is asked. SCF can still be removing it after
+        // its answer was lost, and no run may be leased through it then.
+        let key = format!("{RUNNER_PREFIX}{}", sha256_hex(&url));
+        let own = self.store.kv_get(&key).map_err(|e| e.to_string())?;
+        let own = own.filter(|own| {
+            let own: Option<Registration> = serde_json::from_str(own).ok();
+            own.is_some_and(|own| own.id.eq_ignore_ascii_case(runner))
+        });
+        if own.is_some() {
+            let forgotten = self.store.kv_delete(&key);
+            forgotten.map_err(|e| format!("Nothing was sent. {e}"))?;
+        }
+        let back = || match &own {
+            Some(own) => match self.store.kv_swap(&key, None, own) {
+                Ok(_) => String::new(),
+                Err(e) => {
+                    format!(" Tervin could not keep its registration, so register again: {e}")
+                }
+            },
+            None => String::new(),
+        };
         let answer = act(
             self.store,
             Some(&may),
@@ -1295,29 +1320,25 @@ impl Host<'_> {
                 ours: &|status, _| status == 204,
             },
         )
-        .await?;
+        .await
+        .map_err(|why| format!("{why}{}", back()))?;
+        let gone = said_no(404, &json!({ "detail": "runner not found" }));
         let mut sent = match answer {
             Ok(_) => {
                 let words = format!("SCF removed runner {runner}. It can lease nothing more.");
                 Sent::new(SentState::Recorded, words)
             }
             // Only SCF's own words say the runner is gone; another 404 is a route that is not there.
-            Err(sent) if sent.refused == Some(404) && sent.words.contains("runner not found") => {
-                sent
+            Err(sent) if sent.words == format!("Refused. {gone}") => sent,
+            Err(sent) if sent.state == SentState::Unseen => sent,
+            Err(mut sent) => {
+                sent.words.push_str(&back());
+                return Ok(sent);
             }
-            Err(sent) => return Ok(sent),
         };
-        let own = registration(self.store, &url);
-        if own.is_some_and(|own| own.id.eq_ignore_ascii_case(runner)) {
-            let key = format!("{RUNNER_PREFIX}{}", sha256_hex(&url));
-            match self.store.kv_delete(&key) {
-                Ok(_) => sent
-                    .words
-                    .push_str(" It was this Tervin's own, so register again before you lease."),
-                Err(e) => sent.words.push_str(&format!(
-                    " It was this Tervin's own, and Tervin could not forget it here: {e}"
-                )),
-            }
+        if own.is_some() {
+            sent.words
+                .push_str(" It was this Tervin's own, so register again before you lease.");
         }
         Ok(sent)
     }
@@ -1433,8 +1454,6 @@ impl Host<'_> {
         let may = self.may_ask();
         may.now()?;
         let (url, name) = connection(self.store)?;
-        let runner = registration(self.store, &url)
-            .ok_or("Tervin is not registered with this server. Nothing was sent.")?;
         let secret = token(&name, self.env, self.login)?;
         let _sending = self.desk.press(&self.lease_key(&url), shown)?;
         // Over every window, and for as long as the lease is held.
@@ -1444,6 +1463,9 @@ impl Host<'_> {
              Nothing was sent."
                 .to_string()
         })?;
+        // Read under the lock: a removal that is out holds it.
+        let runner = registration(self.store, &url)
+            .ok_or("Tervin is not registered with this server. Nothing was sent.")?;
         settle_left(self.store);
         // Until the lease is kept, which is what then holds SCF on.
         let switching = TaskId::from_external(SWITCH_LOCK.to_string());

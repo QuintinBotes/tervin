@@ -301,6 +301,7 @@ describe("Board, SCF", () => {
   });
   const SHEET: api.ScfStartSheet = {
     server: "https://scf.test",
+    link: null,
     digest: "digest-2",
     body: {
       objective: "Port the gate", description: "Every call goes through it.",
@@ -328,13 +329,17 @@ describe("Board, SCF", () => {
   });
 
   it("a_start_names_no_scf_task_until_one_is_known_and_then_the_same_one_again", async () => {
-    vi.spyOn(api, "scfStartSheet").mockResolvedValue(SHEET);
+    const read = vi.spyOn(api, "scfStartSheet");
     const start = vi.spyOn(api, "scfStart").mockResolvedValue({ state: "recorded", words: "SCF accepted this as run r-1." });
     const link: api.ScfLink = { server: "https://scf.test", scf_task_id: "scf-task-9", run_id: "r-1", workflow_run_id: null, at: "2026-12-24T09:00:00Z", unseen_at: null };
     // Never started, started on this server, and started on another one.
     for (const before of [null, link, { ...link, server: "https://other.test" }]) {
-      render(<StartScf card={card(before)} onClose={() => {}} />);
-      fireEvent.click(await screen.findByRole("button", { name: "Send and start in SCF" }));
+      // The card was read before the other window's start: the sheet says it, and the card does not.
+      read.mockResolvedValue({ ...SHEET, link: before });
+      render(<StartScf card={card()} onClose={() => {}} />);
+      const press = await screen.findByRole("button", { name: "Send and start in SCF" });
+      expect(screen.queryByTestId("scf-start-before") !== null).toBe(before !== null);
+      fireEvent.click(press);
       await screen.findByTestId("scf-started");
       cleanup();
     }

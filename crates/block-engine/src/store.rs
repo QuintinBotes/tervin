@@ -3996,6 +3996,18 @@ impl Store {
         Ok(set == 1)
     }
 
+    /// Remove a key only if it still holds `expected`, and say whether it did.
+    ///
+    /// One statement, so no other connection can change the key in between.
+    pub fn kv_take(&self, key: &str, expected: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        let taken = conn.execute(
+            "DELETE FROM kv WHERE key = ?1 AND value = ?2",
+            params![key, expected],
+        )?;
+        Ok(taken == 1)
+    }
+
     /// Set `marker` and every absent one of `rows`, unless `marker` is there. Says whether it was not.
     ///
     /// One transaction, so the marker never stands over half of the rows.

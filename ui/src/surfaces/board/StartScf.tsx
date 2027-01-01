@@ -38,12 +38,11 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
         if (!live) return;
         setSheet(answer);
         // Started before: the same SCF task again, or SCF would make a second one.
-        if (card.scf?.server === answer.server) setScfTask((typed) => typed || (card.scf?.scf_task_id ?? ""));
+        if (answer.link?.server === answer.server) setScfTask((typed) => typed || (answer.link?.scf_task_id ?? ""));
       },
       (e) => { if (live) setProblem(describeError(e)); },
     );
     return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one sheet for one opening
   }, [card.task.id]);
 
   async function readBoard() {
@@ -77,6 +76,8 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
   }
 
   const body = sheet?.body;
+  /** The sheet's, which the press is checked against: the card's can be older. */
+  const before = sheet ? sheet.link : card.scf;
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !sending) onClose(); }}>
       <DialogContent
@@ -88,11 +89,11 @@ export function StartScf({ card, onClose }: { card: api.TaskCard; onClose: () =>
           <DialogTitle>{t("scf.start.title", { key: card.task.key })}</DialogTitle>
           <DialogDescription>{t("scf.start.what")}</DialogDescription>
         </DialogHeader>
-        {card.scf && !sent && (
+        {before && !sent && (
           <p className="text-sm" data-testid="scf-start-before">
             {[
-              card.scf.run_id && t("scf.start.before", { id: card.scf.run_id }),
-              card.scf.unseen_at && t("scf.start.beforeUnseen"),
+              before.run_id && t("scf.start.before", { id: before.run_id }),
+              before.unseen_at && t("scf.start.beforeUnseen"),
             ].filter(Boolean).join(" ")}
           </p>
         )}

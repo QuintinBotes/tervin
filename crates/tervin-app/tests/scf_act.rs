@@ -234,6 +234,9 @@ impl Gate {
             }
             if path.starts_with("/approvals?") {
                 let mut row = row;
+                if gate.cannot_decide == "unlisted" {
+                    return Act::Json(200, json!([]));
+                }
                 // Not a word of it, where the test says so.
                 if gate.cannot_decide != "unsaid" {
                     row["cannot_decide"] = gate.cannot_decide.clone();
@@ -426,7 +429,8 @@ async fn who_may_decide_is_read_from_the_approval_then_the_list_and_is_unsaid_wh
         ),
         (none.clone(), json!("The list."), Some("The list."), false),
         (none.clone(), Value::Null, None, false),
-        (none, json!("unsaid"), None, true),
+        (none.clone(), json!("unsaid"), None, true),
+        (none, json!("unlisted"), None, true),
         (json!({"cannot_decide": true}), Value::Null, None, true),
     ] {
         let lists = on_it == json!({});
@@ -978,6 +982,47 @@ async fn the_refusals_of_a_start_with_no_task_are_said_in_plain_words() {
         assert!(w.link(&card).is_none(), "nothing was started");
     }
     assert_eq!(server.seen().len(), 3, "none is sent again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn of_two_windows_that_showed_one_start_one_sends_and_a_refusal_undoes_only_its_own() {
+    let server = serve(|_, before| match before {
+        0 => Act::Slow(
+            std::time::Duration::from_millis(600),
+            Box::new(detail_of("governed_run_active")),
+        ),
+        _ => Act::Json(202, json!({"run_id": RUN, "task_id": TASK})),
+    });
+    let w = Window::on(&server);
+    let other = Window {
+        dir: tempfile::tempdir().unwrap(),
+        store: w.store.clone(),
+        desk: Desk::default(),
+    };
+    switch(&w.store, other.dir.path(), true);
+    let card = a_card("");
+    let sheet = w.sheet(&card).unwrap();
+    let stale = other.sheet(&card).unwrap();
+    let meanwhile = async {
+        while server.seen().is_empty() {
+            soon().await;
+        }
+        let why = other.start_for(&card, None, &stale.digest).await;
+        assert!(why.unwrap_err().contains("changed after it was shown"));
+        assert_eq!(server.seen().len(), 1, "the same start is not sent twice");
+        // Opened again, it says that one was asked for, and a person may still start.
+        let again = other.sheet(&card).unwrap();
+        assert!(again.link.as_ref().unwrap().unseen_at.is_some());
+        other.start_for(&card, None, &again.digest).await.unwrap()
+    };
+    let (refused, started) = tokio::join!(w.start_for(&card, None, &sheet.digest), meanwhile);
+    assert_eq!(refused.unwrap().state, SentState::Refused);
+    assert_eq!(started.state, SentState::Recorded);
+    let link = w
+        .link(&card)
+        .expect("the refusal took the other's run away");
+    assert_eq!(link.run_id.as_deref(), Some(RUN));
+    assert_eq!(link.scf_task_id.as_deref(), Some(TASK));
 }
 
 #[test]

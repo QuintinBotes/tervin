@@ -679,7 +679,8 @@ open project is. The lease becomes a Task: SCF's text is its body, the launch sh
 worktree starts at SCF's commit, and only a person's launch carries it. The lease token is in `Runner`,
 in memory, and dies with the process; a `flock`ed file (`scf-lease`) allows one lease over every
 window and tells a lease whose window closed from one that is held. Removing a runner takes that same file while it is
-sent, whichever runner it is: SCF voids the lease of a removed one and names no lease in its list (#1071). What is kept is a `scf.lease.` row
+sent, whichever runner it is: SCF voids the lease of a removed one and names no lease in its list (#1071). Its own registration is forgotten before SCF is asked and put back only where
+SCF refuses, since SCF can still be removing it after its answer was lost. What is kept is a `scf.lease.` row
 in `kv` with the last words said of it, and a lease that ends any other way than by a result is "lease
 lost", never a failed Task. `Live::take` names every field of an event that is sent: a tool's name and
 kind, a decision, counts. An event is `gated` only for a decision Tervin's arbiter made or a call the

@@ -2969,6 +2969,8 @@ export interface ScfStartSheet {
     acceptance_criteria: Array<{ id: string; text: string }>;
     repo_targets: Array<{ repo: string }>;
   };
+  /** What was asked of SCF from this Task before, as the press is checked against. */
+  link: ScfLink | null;
   digest: string;
 }
 

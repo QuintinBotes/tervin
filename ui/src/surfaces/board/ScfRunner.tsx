@@ -53,7 +53,12 @@ export function ScfRunner() {
     }
   }
 
-  const register = (digest: string) => press(async () => setSaid(await api.scfRunnerRegister(digest)));
+  const register = (digest: string) => press(async () => {
+    // It names no runner that is registered after it was read.
+    setList(null);
+    setRemoving(null);
+    setSaid(await api.scfRunnerRegister(digest));
+  });
   const look = () => press(async () => {
     setSheet(null);
     setSheet(await api.scfLeaseLook(runId.trim()));
