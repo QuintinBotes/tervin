@@ -1185,6 +1185,19 @@ impl Terminals {
         }
     }
 
+    /// Have a pane's program wait for its window, or go on. False where it cannot be asked to:
+    /// a supervisor from before it could be, or a pane that is not open.
+    pub fn hold(&self, pane_id: &PaneId, on: bool) -> bool {
+        // This window is the only one there is to hold a pane of this process's own.
+        const WINDOW: u64 = 0;
+        match self {
+            Self::InProcess { registry, .. } => registry.hold(pane_id, WINDOW, on),
+            Self::Daemon(daemon) => {
+                daemon.here.hold(pane_id, WINDOW, on) || daemon.current().hold(pane_id, on)
+            }
+        }
+    }
+
     pub fn close(&self, pane_id: &PaneId) -> Result<(), TerminalError> {
         match self {
             Self::InProcess { registry, .. } => Ok(registry.close(pane_id)?),

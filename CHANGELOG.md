@@ -34,6 +34,14 @@ marked superseded. Each entry below says what a person who used one of them does
   nobody checking them. Every start now has to show that it read Tervin's file, or it is ended and the Thread says why.
 - This also stops a Claude Code whose own settings have `disableAllHooks`.
 
+### A program that prints faster than the pane is drawn waits
+
+- Very fast output is no longer lost. Above 16 MiB not drawn yet, the program in that pane waits until the pane has caught
+  up, as in other terminals; typing, Ctrl-C and every other pane go on (#1073).
+- A tmux pane cannot be made to wait, and neither can any terminal while the process that keeps terminals running is still one from
+  before this. Where output is lost there, Tervin now says so. Nothing has to be closed for it: that process ends by itself five
+  minutes after Tervin is closed with no terminal left in it, and the next launch starts a new one.
+
 ### What a real Claude Code and a real Codex showed
 
 - Codex in a pane is offered again after a restart. It never was with Codex 0.180.0, which holds one more session open than the

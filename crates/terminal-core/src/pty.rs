@@ -8,6 +8,7 @@
 //! verbatim, and a tap extracts shell-integration signals. Both arrive in one
 //! chunk with signal offsets, so consumers can reconstruct exact ordering.
 
+use crate::hold::Hold;
 use crate::marks::{Marks, MARK_KEY_VAR};
 use crate::osc::TerminalQuery;
 use crate::osc::{ModeChange, OscScanner, PendingMarker, PrivateMode};
@@ -116,6 +117,13 @@ const FLUSH_BYTES: usize = 32 * 1024;
 
 /// Size of each blocking PTY read.
 const READ_BUF: usize = 64 * 1024;
+
+/// Most reads that may wait for the pump.
+///
+/// Bounded so that a [`Hold`] is not outrun by what was read before it. macOS hands over 1 KiB a
+/// read, which makes this 256 KiB there, eight of the pump's flushes; at a full [`READ_BUF`]
+/// each it is 16 MiB, which the window's own limit still has room for.
+const READS_AHEAD: usize = 256;
 
 /// How often to ask whether the child has taken over the terminal.
 const INPUT_GATE_POLL: Duration = Duration::from_millis(5);
@@ -821,6 +829,8 @@ pub struct PtySession {
     /// Shared with the writer thread, and with the readiness watcher, which opens
     /// its gate.
     input: Input,
+    /// What the reader thread asks before each read.
+    hold: Arc<Hold>,
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
     /// The child as the kernel described it just after the spawn, read once, so a later
     /// reader can tell it from a process that reused its id (spec 040, Part B).
@@ -949,8 +959,10 @@ impl PtySession {
         let child = Arc::new(Mutex::new(child));
 
         // Reader thread: blocking reads, forwarded immediately and unparsed.
-        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(READS_AHEAD);
+        let hold = Arc::new(Hold::default());
         {
+            let hold = hold.clone();
             let alive = alive.clone();
             let pane = config.pane_id.clone();
             std::thread::Builder::new()
@@ -959,6 +971,7 @@ impl PtySession {
                     let mut reader = reader;
                     let mut buf = vec![0u8; READ_BUF];
                     loop {
+                        hold.wait();
                         match reader.read(&mut buf) {
                             Ok(0) => break,
                             Ok(n) => {
@@ -1192,6 +1205,7 @@ impl PtySession {
             pane_id: config.pane_id,
             master,
             input,
+            hold,
             child,
             child_process,
             alive,
@@ -1276,8 +1290,15 @@ impl PtySession {
         Ok(())
     }
 
+    /// What makes this pane's program wait. Its own handle, so a holder keeps no session alive.
+    pub fn hold(&self) -> Arc<Hold> {
+        Arc::clone(&self.hold)
+    }
+
     /// Ask the child to terminate.
     pub fn kill(&self) -> Result<(), PtyError> {
+        // Its exit is behind whatever it had printed, which nobody may hold back any more.
+        self.hold.end();
         let _ = self.child.lock().kill();
         Ok(())
     }
@@ -1334,6 +1355,7 @@ impl Drop for PtySession {
         // when the child below does.
         self.input.0.lock().closed = true;
         self.input.1.notify_one();
+        self.hold.end();
         // A dropped session must not leave an orphaned process holding the PTY.
         let _ = self.child.lock().kill();
     }

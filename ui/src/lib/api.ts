@@ -22,6 +22,7 @@ import type { Screen } from "../terminal/screen";
 // that already imports `api` does not import the same union from two modules, and so
 // there is still only one list of the eight words.
 import type { TaskStatus } from "./board";
+import { outputRead } from "./outputread";
 import { t } from "./strings";
 
 export type { TaskStatus };
@@ -1744,8 +1745,11 @@ interface SignedMarks {
  *
  * The host checks the signatures and this window cannot, so a mark that is not named here is
  * output, whatever it looks like.
+ *
+ * `parsed` is to be called once these bytes are, or are never going to be: until then the host
+ * counts them as waiting, and has the program wait where that is too many (#1073).
  */
-export type OnOutput = (bytes: Uint8Array, signedMarks?: string[]) => void;
+export type OnOutput = (bytes: Uint8Array, signedMarks?: string[], parsed?: () => void) => void;
 
 /** The last byte this window gets of a pane, unless the pane comes back: it is moving (#980). */
 interface Held {
@@ -1754,7 +1758,12 @@ interface Held {
   move: number;
 }
 
-export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held>;
+/** The pane's program waits for this window, and the host asks what it has parsed. */
+interface Waiting {
+  kind: "waiting";
+}
+
+export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held | Waiting>;
 
 /** One pane's output, told apart from the statements about it by shape: bytes are bytes. */
 export function outputChannel(
@@ -1763,19 +1772,21 @@ export function outputChannel(
   onHeld?: (move: number) => void,
 ): OutputChannel {
   const channel: OutputChannel = new Channel();
+  const read = outputRead((total) => invoke<void>("pty_output_read", { channel: channel.id, total }));
   let signed: string[] | undefined;
   channel.onmessage = (message) => {
     if (message instanceof ArrayBuffer || Array.isArray(message)) {
       const marks = signed;
       signed = undefined;
-      onOutput(
-        message instanceof ArrayBuffer ? new Uint8Array(message) : Uint8Array.from(message),
-        marks,
-      );
+      const bytes = message instanceof ArrayBuffer ? new Uint8Array(message) : Uint8Array.from(message);
+      const size = bytes.length;
+      onOutput(bytes, marks, () => read.parse(size));
     } else if (message.kind === "marks") {
       signed = message.marks;
     } else if (message.kind === "held") {
       onHeld?.(message.move);
+    } else if (message.kind === "waiting") {
+      read.say();
     } else {
       onReplayed?.(message);
     }

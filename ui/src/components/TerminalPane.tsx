@@ -1336,7 +1336,7 @@ async function sixelDecoder(addon: unknown): Promise<void> {
 export class ImageAddonGate {
   state: ImageAddonState;
   /** Reads waiting for the addon, and Tervin's own writes that have to follow them. */
-  private held: (Uint8Array | (() => void))[] = [];
+  private held: (() => void)[] = [];
   /**
    * Bytes withheld because the last read ended inside a possible introducer. At most
    * `INTRO_CARRY` of them, and they are genuinely unwritten — the next read decides
@@ -1346,6 +1346,8 @@ export class ImageAddonGate {
   private disposed = false;
   /** Called once bytes held for the addon have been written, which is after they arrived. */
   onReleased: () => void = () => {};
+  /** Called when xterm would not take output, which is then gone: see `put`. */
+  onRefused: () => void = () => {};
 
   constructor(
     private readonly term: Terminal,
@@ -1357,13 +1359,14 @@ export class ImageAddonGate {
     this.state = allowed ? "idle" : "off";
   }
 
-  write(bytes: Uint8Array): void {
+  /** `parsed` is called once xterm has read `bytes`, but for the few that may be withheld. */
+  write(bytes: Uint8Array, parsed?: () => void): void {
     if (this.state === "loading") {
-      this.held.push(bytes);
+      this.held.push(() => this.put(bytes, parsed));
       return;
     }
     if (this.state !== "idle") {
-      this.term.write(bytes);
+      this.put(bytes, parsed);
       return;
     }
 
@@ -1380,20 +1383,33 @@ export class ImageAddonGate {
 
     if (hasImageIntro(buf)) {
       this.state = "loading";
-      this.held.push(buf);
+      this.held.push(() => this.put(buf, parsed));
       void this.attach();
       return;
     }
 
     const holdFrom = ambiguousTailStart(buf);
     if (holdFrom === buf.length) {
-      this.term.write(buf);
+      this.put(buf, parsed);
       return;
     }
-    this.term.write(buf.subarray(0, holdFrom));
+    this.put(buf.subarray(0, holdFrom), parsed);
     // `slice`, not `subarray`: the withheld bytes outlive this call, and the caller
     // owns the buffer they view.
     this.pending = buf.slice(holdFrom);
+  }
+
+  /**
+   * xterm refuses a write once 50 MB wait, and then those bytes are gone. The host has a program
+   * wait long before that, except where it cannot: a pane kept by an older daemon, a tmux pane.
+   */
+  private put(bytes: Uint8Array, parsed?: () => void): void {
+    try {
+      this.term.write(bytes, parsed);
+    } catch {
+      parsed?.();
+      this.onRefused();
+    }
   }
 
   /**
@@ -1441,10 +1457,7 @@ export class ImageAddonGate {
     const held = this.held;
     this.held = [];
     if (!this.disposed) {
-      for (const next of held) {
-        if (typeof next === "function") next();
-        else this.term.write(next);
-      }
+      for (const next of held) next();
       this.onReleased();
     }
   }
@@ -5256,10 +5269,10 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         secure = await moved.ready(
           backendId
             ? api.outputChannel(
-                (bytes, signedMarks) => {
-                  if (handles.disposed) return;
+                (bytes, signedMarks, parsed) => {
+                  if (handles.disposed) return parsed?.();
                   noteSignedMarks(handles, signedMarks);
-                  handles.images.write(bytes);
+                  handles.images.write(bytes, parsed);
                   noteOutput();
                 },
                 undefined,
@@ -5408,11 +5421,11 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           sessionId,
           pane?.cwd ?? cwd ?? null,
           { cols: term.cols, rows: term.rows },
-          (bytes, signedMarks) => {
-            if (handles.disposed) return;
+          (bytes, signedMarks, parsed) => {
+            if (handles.disposed) return parsed?.();
             readyForReplay();
             noteSignedMarks(handles, signedMarks);
-            handles.images.write(bytes);
+            handles.images.write(bytes, parsed);
             noteOutput();
           },
           // The boundary, on the same channel as the bytes and therefore after all of
@@ -5629,11 +5642,11 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           ...(graphemes ? { graphemes } : {}),
           ...(pane?.splitToken ? { split_token: pane.splitToken } : {}),
         },
-        (bytes, signedMarks) => {
-          if (handles.disposed) return;
+        (bytes, signedMarks, parsed) => {
+          if (handles.disposed) return parsed?.();
           started();
           noteSignedMarks(handles, signedMarks);
-          handles.images.write(bytes);
+          handles.images.write(bytes, parsed);
           noteOutput();
         },
         saidHeld,
@@ -5720,6 +5733,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       startPty(true);
     };
     handles.images.onReleased = noteOutput;
+    handles.images.onRefused = () => pushNotice(t("terminalPane.outputLost"));
     handles.reattach = () => {
       const sessionId = handles.backendPaneId;
       if (!sessionId || handles.takingBack) return;
@@ -5770,10 +5784,10 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // What the pane was made with, so that a mark can withdraw it.
       handles.noBlocksReason = useWorkspace.getState().panes[paneId]?.noBlocksReason ?? null;
       void api
-        .tmuxCcOpenPane(paneId, (bytes, signedMarks) => {
-          if (handles.disposed) return;
+        .tmuxCcOpenPane(paneId, (bytes, signedMarks, parsed) => {
+          if (handles.disposed) return parsed?.();
           noteSignedMarks(handles, signedMarks);
-          handles.images.write(bytes);
+          handles.images.write(bytes, parsed);
         })
         .then((known) => {
           // The connection can end while this was asked, and an earlier answer does not undo that.
@@ -7100,10 +7114,10 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // one xterm buffer and is gone with the pane; the feed is where an exit can
       // still be read beside the agent event that caused it.
       noteLogLine(lineFromPaneExit(paneId, payload.exitCode, new Date().toISOString()));
-      term.writeln(
+      handles.images.writeAfter(
         `\r\n\x1b[90m[process exited${
           payload.exitCode === null ? "" : ` with status ${payload.exitCode}`
-        }]\x1b[0m`,
+        }]\x1b[0m\r\n`,
       );
     };
     const exitUnlisten = onHost<{ paneId: string; exitCode: number | null }>(

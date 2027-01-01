@@ -99,6 +99,7 @@ pub mod opened_links;
 pub mod orbit;
 pub mod origin;
 pub mod other_terminals;
+pub mod output_flow;
 pub mod page_pane;
 pub mod pane_agents;
 pub mod pane_move;
@@ -1638,6 +1639,7 @@ pub fn run() -> anyhow::Result<()> {
             pane_move::pane_move_send,
             pane_move::pane_move_take,
             pane_move::pane_move_windows,
+            output_flow::pty_output_read,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_run,

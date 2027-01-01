@@ -676,9 +676,11 @@ fn pane_sink(
     on_output: Channel<InvokeResponseBody>,
     live: Arc<AtomicBool>,
 ) -> Arc<crate::pane_move::Route> {
+    let terminals = Arc::clone(&state);
     crate::pane_move::Route::new(
         on_output,
         Arc::clone(&live),
+        Box::new(move |pane, on| terminals.terminals.hold(pane, on)),
         move |on_output, event| match event {
             PtyEvent::Chunk(chunk) => {
                 // Which prompt marks in these bytes the pane's own shell signed. The window reads
