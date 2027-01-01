@@ -22,6 +22,7 @@ marked superseded. Each entry below says what a person who used one of them does
 - In a narrow Thread pane the reply box no longer covers the command you are asked about.
 - A `codex exec` turn whose process ended without a word no longer reads as working.
 - The Agents page says why a runtime lists no model.
+- After Run stack-doctor, Fill a pane is offered beside what is missing and no longer beside what is ok.
 
 ### Tervin can run a line in a shell kept on a host, and asks each time
 

@@ -81,7 +81,8 @@ it("a_line_that_names_a_command_is_offered_as_fill_a_pane_and_never_run", async 
     version: "0.6.3", config: "/home/.claude", exit: 1, note: null,
     lines: [
       { prefix: "missing", text: "MISSING: plugin ponytail@quintinbotes: CLAUDE_CONFIG_DIR=/home/.claude claude plugin install ponytail@quintinbotes" },
-      { prefix: "ok", text: "ok: jq" },
+      { prefix: "ok", text: "ok: gitleaks" },
+      { prefix: "ok", text: "ok: node (/opt/homebrew/bin/node)" },
     ],
   });
   const fill = vi.spyOn(pane, "writeToPane").mockReturnValue("written");

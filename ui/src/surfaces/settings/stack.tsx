@@ -97,7 +97,8 @@ export function StackSection({ paneId: given }: { paneId?: string | null } = {})
               </span>
             )}
             {doctor.lines.map((line, at) => {
-              const command = namedCommand(line.text);
+              // A line that is ok names what was found, not what to run.
+              const command = line.prefix === "ok" ? null : namedCommand(line.text);
               const last = at === doctor.lines.length - 1;
               return (
                 <span key={at} className="flex flex-wrap items-center gap-2">
