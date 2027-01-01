@@ -5110,7 +5110,7 @@ dependencies = [
  "cc",
  "dirs 6.0.0",
  "file-index",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "git-service",
  "globset",
  "html5ever 0.39.0",
