@@ -408,6 +408,18 @@ export const LINES: LanguageFile["LINES"] = {
     "SCF het nie dit waaroor hierdie goedkeuring gaan nie, dus word Keur goed nie aangebied nie: {why}",
   "scf.approval.runHeld": "SCF sê geen agent kan loop nie, selfs nie nadat dit goedgekeur is nie: {why}",
   "scf.approval.cannot": "SCF sou nie jou antwoord aanvaar nie: {why}",
+  "scf.approval.unsaid":
+    "Hierdie SCF sê nie of jy dit mag beantwoord nie. Dit kan jou antwoord steeds weier.",
+  "scf.approval.unpinned":
+    "Hierdie SCF kan nie 'n antwoord weier op iets wat verander het terwyl jy gedruk het nie. Tervin lees dit weer net voordat dit stuur.",
+  "scf.votes": "Stemme",
+  "scf.votes.none": "SCF het nog geen stem hieroor nie.",
+  "scf.votes.unread": "Tervin kon nie die stemme lees nie, dus kan dit nie sê wie gestem het nie: {why}",
+  "scf.votes.row": "{decision} deur {who}, {at}",
+  "scf.votes.counted": "Getel.",
+  "scf.votes.notCounted":
+    "Nie getel nie: SCF het hierdie stem geweier omdat daar reeds oor die goedkeuring besluit is.",
+  "scf.votes.unsaid": "Hierdie SCF sê nie of dit getel het nie.",
   "scf.approval.needsToken":
     "Slegs lees. Hou hierbo 'n besluittoken om dit hier te beantwoord, of beantwoord dit in SCF.",
   "scf.approval.whose":
@@ -452,6 +464,8 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Doelwit",
   "scf.start.description": "Beskrywing",
   "scf.start.criteria": "Aanvaardingskriteria",
+  "scf.start.mayTask":
+    "SCF laat sy gates loop op 'n task op sy eie board. Noem geen, en SCF maak een van hierdie teks in sy oudste projek; 'n ouer SCF weier dan. Of kies die SCF-task waarvoor hierdie run is, en sy id word saamgestuur.",
   "scf.start.readBoard": "Lees SCF se bord",
   "scf.start.pick": "Tasks op SCF se bord",
   "scf.start.taskId": "SCF-task-id",
@@ -517,6 +531,14 @@ export const LINES: LanguageFile["LINES"] = {
     "Registrasie verg 'n token wat SCF met start_runs en register_runners uitgereik het. Aan SCF word die naam Tervin gestuur en niks oor hierdie Mac nie.",
   "scf.runner.register": "Registreer by {server}",
   "scf.runner.registered": "Geregistreer by {server} as runner {id}.",
+  "scf.runner.list": "Wys my runners in SCF",
+  "scf.runner.none": "SCF het geen runner van jou nie.",
+  "scf.runner.here": "Hierdie Tervin s'n",
+  "scf.runner.remove": "Verwyder",
+  "scf.runner.removeWhat":
+    "SCF sê nie of hierdie runner 'n run hou nie. As dit een hou, beëindig SCF daardie run as misluk.",
+  "scf.runner.removeYes": "Verwyder dit uit SCF",
+  "scf.runner.keep": "Hou dit",
   "scf.runner.holding":
     "Tervin hou SCF-run {id}. Stuur dit of gee dit terug vanuit sy Task voordat jy nog een neem.",
   "scf.runner.runId": "Id van die SCF-run om te neem",
@@ -648,7 +670,10 @@ export const LINES: LanguageFile["LINES"] = {
   "waiting.none": "Niks wag vir jou nie",
   "waiting.agents": "{n, plural, one {# agent wag} other {# agente wag}} vir jou",
   "waiting.commands": "{n, plural, one {# opdrag wag} other {# opdragte wag}} vir jou",
+  "waiting.things": "{n, plural, one {# ding wag} other {# dinge wag}} vir jou",
   "waiting.command": "'n Opdrag wat jy laat loop het",
+  "waiting.from.orbit": "Orbit",
+  "waiting.from.verdict": "'n Task in Review",
   "waiting.kind.approval": "goedkeuring",
   "waiting.kind.question": "vraag",
   "waiting.kind.plan": "plan",
@@ -3217,6 +3242,66 @@ export const LINES: LanguageFile["LINES"] = {
   "notices.volume": "Kennisgewingvolume",
   "notices.volume.line":
     "Van hierdie Mac se eie volume. macOS gee Tervin geen volume vir sy verstekklank nie.",
+  "extras.name": "Hierdie projek",
+  "extras.menu": "Aan en af in hierdie projek",
+  "extras.line":
+    "Watter van Tervin se skerms die oop projek het, waarmee sy agente begin, en watter dienste Tervin daarvoor vra.",
+  "extras.screens": "Skerms in {project}",
+  "extras.screens.line":
+    "'n Nuwe projek begin as 'n gewone terminaal. 'n Skerm wat af is, maak steeds oop wanneer iets daarop vir jou wag. Terminal en Instellings is altyd daar.",
+  "extras.messageBox": "Boodskapblokkie",
+  "extras.messageBox.line":
+    "Waar jy aan 'n agent skryf, onder die terminaal. Briewe en prompts wat gehou word, word steeds gewys.",
+  "extras.noProject": "Geen projek is oop nie, dus is daar niks om te skakel nie en is elke skerm aan.",
+  "extras.unanswered": "Tervin het nog nie hierdie projek se skakelaars gelees nie.",
+  "extras.unreadable": "Wat vir hierdie projek gestoor is, kon nie gelees word nie, dus is elke skerm aan.",
+  "extras.off": "Vir hierdie projek afgeskakel in Instellings.",
+  "extras.services": "Dienste vir {project}",
+  "extras.services.line":
+    "Wat Tervin self oor hierdie projek vir Slack, GitHub en SCF vra of sê. Dit dek hierdie drie en niks anders nie.",
+  "extras.services.unreadable":
+    "Wat vir hierdie projek gestoor is, kon nie gelees word nie, dus vra Tervin niks van hierdie nie, behalwe vir 'n SCF-run wat dit reeds hou. Skakel aan wat jy wil hê.",
+  "extras.slack": "Slack",
+  "extras.slack.line":
+    "As dit af is, plaas Tervin niks oor hierdie projek in Slack nie. Dit sluit in dat 'n agent vir jou antwoord wag.",
+  "extras.github": "GitHub",
+  "extras.github.line":
+    "As dit af is, vra Tervin niks daarvoor van GitHub nie: geen pull requests, checks, issues, review-tou of verbindingstoets nie. Wat jy of 'n agent in 'n terminaal tik, is jou saak.",
+  "extras.scf": "SCF",
+  "extras.scf.line":
+    "As dit af is, het die Board geen SCF-aansig nie en vra Tervin niks van SCF nie. 'n Run wat vir hierdie projek gehuur is, moet eers gestuur of teruggegee word.",
+  "extras.services.limits":
+    "Nie gedek nie: git fetch en push, trackers (Tervin toets net hul verbinding), modelverskaffers, projeksoektog, en wat agente, Orbit of 'n partner doen. 'n Opdrag of agent op 'n ander rekenaar word nooit in Slack geplaas nie, omdat Tervin nie kan sê watter projek dit is nie.",
+  "extras.agents": "Agente in {project}",
+  "extras.agents.line":
+    "Wat 'n agent kry wanneer Tervin dit hier begin. 'n Verandering tel vanaf die volgende begin.",
+  "extras.agents.reading": "Tervin vra vir Claude Code en Codex wat hulle het.",
+  "extras.agents.none": "Claude Code en Codex het niks hier wat geskakel kan word nie.",
+  "extras.agents.claude.plugin": "Claude Code se plugins",
+  "extras.agents.claude.mcp": "Claude Code se MCP-bedieners",
+  "extras.agents.codex.plugin": "Codex se plugins",
+  "extras.agents.codex.mcp": "Codex se MCP-bedieners",
+  "extras.agents.codex.skill": "Codex se skills",
+  "extras.agents.tervin.mcp": "MCP-bedieners vir ander agente",
+  "extras.agents.count": "{n} van {all} aan",
+  "extras.agents.seen": "gelaai met die laaste begin",
+  "extras.agents.notSeen": "nie gelaai met die laaste begin nie",
+  "extras.agents.twin": "daar is nog een met hierdie naam, dus kan Tervin nie sê watter een gelaai is nie",
+  "extras.agents.noStart":
+    "Geen begin is hier gesien sedert Tervin oopgemaak is nie, dus is dit nie bekend wat gelaai is nie.",
+  "extras.agents.untold": "Hierdie agent sê nie vir Tervin wat dit gelaai het nie.",
+  "extras.agents.tervin.line":
+    "Tervin gee hierdie self vir 'n agent, dus word een wat af is nie gestuur nie.",
+  "extras.agents.claude.mcp.line":
+    "Bedieners wat saam met 'n plugin of van claude.ai kom, is nie in hierdie lys nie. In 'n projek wat as 'n gewone terminaal begin het, word hulle altyd uitgelaat.",
+  "extras.agents.codex.plugin.line":
+    "Plugins wat Codex by OpenAI hou, is nie in hierdie lys nie en word nie uitgelaat nie.",
+  "extras.agents.kept": "Altyd aan: {names}.",
+  "extras.agents.nameOn": "Aan, en kan weens die naam nie geskakel word nie: {names}.",
+  "extras.agents.nameOff": "Af, en kan weens die naam nie geskakel word nie: {names}.",
+  "extras.agents.problem": "Hierdie lys is dalk nie volledig nie: {why}",
+  "extras.agents.limits":
+    "Nie gedek nie: 'n agent wat jy in 'n terminaal begin, een in 'n houer of op 'n ander masjien, Orbit, 'n partner, en die plugins van ander agente. Claude Code kan nie een skill uitlaat nie.",
   "notices.mutes": "Gedempte projekte",
   "notices.mutes.line":
     "Geen macOS-banier, klank of hop van 'n projek se gids of sy Git-worktrees nie. Wat vir jou wag, word steeds in Tervin gewys, en Slack gaan volgens sy eie skakelaars. Op hierdie Mac gehou, nooit in die projek nie.",
@@ -6289,6 +6374,8 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.next": "Volgende (⏎)",
   "searchOverlay.closeFindInTerminal": "Maak soektog in terminaal toe",
   "searchOverlay.closeEsc": "Maak toe (Esc)",
+  "terminalPane.outputLost":
+    "'n Paneel het van sy uitvoer verloor. Sy program het vinniger geskryf as wat die paneel geteken word en Tervin kon dit nie laat wag nie, soos met 'n tmux-paneel, of terwyl 'n ouer weergawe se proses steeds jou terminale aan die gang hou.",
   "terminalPane.onTheAlternateScreen": "op die alternatiewe skerm",
   "terminalPane.aPaneWasReattachedIts": "'n Paneel is weer aangeheg{boundary}; sy sessie loop nog.",
   "terminalPane.notEverythingCameBack": "Nie alles het teruggekom nie: {missing}.",

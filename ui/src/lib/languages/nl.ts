@@ -410,6 +410,17 @@ export const LINES: LanguageFile["LINES"] = {
     "SCF heeft niet waar deze goedkeuring over gaat, dus Goedkeuren wordt niet aangeboden: {why}",
   "scf.approval.runHeld": "SCF zegt dat er ook na goedkeuring geen agent zou kunnen lopen: {why}",
   "scf.approval.cannot": "SCF nam je antwoord niet aan: {why}",
+  "scf.approval.unsaid": "Deze SCF zegt niet of je dit mag beantwoorden. SCF kan je antwoord nog weigeren.",
+  "scf.approval.unpinned":
+    "Deze SCF kan een antwoord niet weigeren als er iets veranderde terwijl je drukte. Tervin leest het vlak voor het versturen opnieuw.",
+  "scf.votes": "Stemmen",
+  "scf.votes.none": "SCF heeft hier nog geen stem over.",
+  "scf.votes.unread": "Tervin kon de stemmen niet lezen, dus het kan niet zeggen wie gestemd heeft: {why}",
+  "scf.votes.row": "{decision} door {who}, {at}",
+  "scf.votes.counted": "Meegeteld.",
+  "scf.votes.notCounted":
+    "Niet meegeteld: SCF weigerde deze stem omdat er al eerder over de goedkeuring beslist was.",
+  "scf.votes.unsaid": "Deze SCF zegt niet of de stem meetelde.",
   "scf.approval.needsToken":
     "Alleen lezen. Houd hierboven een beslissend token vast om het hier te beantwoorden, of beantwoord het in SCF.",
   "scf.approval.whose":
@@ -454,6 +465,8 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Doel",
   "scf.start.description": "Beschrijving",
   "scf.start.criteria": "Acceptatiecriteria",
+  "scf.start.mayTask":
+    "SCF voert zijn gates uit op een task op zijn eigen board. Noem er geen, dan maakt SCF er een van deze tekst in zijn oudste project; een oudere SCF weigert dan. Of kies de SCF-task waar deze run voor is, dan gaat het id ervan mee.",
   "scf.start.readBoard": "Het board van SCF lezen",
   "scf.start.pick": "Tasks op het board van SCF",
   "scf.start.taskId": "Id van de SCF-task",
@@ -519,6 +532,14 @@ export const LINES: LanguageFile["LINES"] = {
     "Registreren vraagt een token dat SCF maakte met start_runs en register_runners. SCF krijgt de naam Tervin en niets over deze Mac.",
   "scf.runner.register": "Registreren bij {server}",
   "scf.runner.registered": "Geregistreerd bij {server} als runner {id}.",
+  "scf.runner.list": "Toon mijn runners in SCF",
+  "scf.runner.none": "SCF heeft geen runner van jou.",
+  "scf.runner.here": "Van deze Tervin",
+  "scf.runner.remove": "Verwijderen",
+  "scf.runner.removeWhat":
+    "SCF zegt niet of deze runner een run vasthoudt. Is dat zo, dan beëindigt SCF die run als mislukt.",
+  "scf.runner.removeYes": "Uit SCF verwijderen",
+  "scf.runner.keep": "Behouden",
   "scf.runner.holding":
     "Tervin houdt SCF-run {id} vast. Verstuur hem of geef hem terug vanaf de Task ervan voordat je een andere neemt.",
   "scf.runner.runId": "Id van de SCF-run om te nemen",
@@ -650,7 +671,10 @@ export const LINES: LanguageFile["LINES"] = {
   "waiting.none": "Niets wacht op jou",
   "waiting.agents": "{n, plural, one {# agent wacht} other {# agents wachten}} op jou",
   "waiting.commands": "{n, plural, one {# opdracht wacht} other {# opdrachten wachten}} op jou",
+  "waiting.things": "{n, plural, one {# ding wacht} other {# dingen wachten}} op jou",
   "waiting.command": "Een opdracht die je uitvoerde",
+  "waiting.from.orbit": "Orbit",
+  "waiting.from.verdict": "Een Task in Review",
   "waiting.kind.approval": "goedkeuring",
   "waiting.kind.question": "vraag",
   "waiting.kind.plan": "plan",
@@ -3211,6 +3235,66 @@ export const LINES: LanguageFile["LINES"] = {
   "notices.volume": "Volume van meldingen",
   "notices.volume.line":
     "Van het volume van deze Mac. macOS geeft Tervin geen volume voor zijn standaardgeluid.",
+  "extras.name": "Dit project",
+  "extras.menu": "Aan en uit in dit project",
+  "extras.line":
+    "Welke schermen van Tervin het open project heeft, waarmee zijn agents starten, en welke diensten Tervin ervoor vraagt.",
+  "extras.screens": "Schermen in {project}",
+  "extras.screens.line":
+    "Een nieuw project begint als een gewone terminal. Een scherm dat uit staat, gaat nog wel open als er iets op je wacht. Terminal en Instellingen zijn er altijd.",
+  "extras.messageBox": "Berichtvak",
+  "extras.messageBox.line":
+    "Waar je een agent schrijft, onder de terminal. Brieven en vastgehouden prompts worden nog steeds getoond.",
+  "extras.noProject": "Er is geen project open, dus er valt niets te schakelen en elk scherm staat aan.",
+  "extras.unanswered": "Tervin heeft de schakelaars van dit project nog niet gelezen.",
+  "extras.unreadable": "Wat voor dit project bewaard was, kon niet gelezen worden, dus elk scherm staat aan.",
+  "extras.off": "Voor dit project uitgezet in Instellingen.",
+  "extras.services": "Diensten voor {project}",
+  "extras.services.line":
+    "Wat Tervin zelf over dit project aan Slack, GitHub en SCF vraagt of vertelt. Het gaat om deze drie en verder niets.",
+  "extras.services.unreadable":
+    "Wat voor dit project bewaard was, kon niet gelezen worden, dus Tervin vraagt geen van deze iets, behalve voor een SCF-run die het al vasthoudt. Zet aan welke je wilt.",
+  "extras.slack": "Slack",
+  "extras.slack.line":
+    "Staat dit uit, dan plaatst Tervin niets over dit project in Slack. Ook niet dat een agent op je antwoord wacht.",
+  "extras.github": "GitHub",
+  "extras.github.line":
+    "Staat dit uit, dan vraagt Tervin GitHub er niets voor: geen pull requests, checks, issues, reviewwachtrij of verbindingstest. Wat jij of een agent in een terminal typt, is aan jou.",
+  "extras.scf": "SCF",
+  "extras.scf.line":
+    "Staat dit uit, dan heeft het Board geen SCF-weergave en vraagt Tervin SCF niets. Een run die voor dit project geleased is, moet eerst verstuurd of teruggegeven worden.",
+  "extras.services.limits":
+    "Valt hier niet onder: git fetch en push, trackers (Tervin test alleen hun verbinding), modelaanbieders, zoeken in projecten, en wat agents, Orbit of een partner doen. Een commando of agent op een andere computer komt nooit in Slack, omdat Tervin niet weet bij welk project het hoort.",
+  "extras.agents": "Agents in {project}",
+  "extras.agents.line":
+    "Wat een agent krijgt als Tervin hem hier start. Een wijziging telt vanaf de volgende start.",
+  "extras.agents.reading": "Tervin vraagt Claude Code en Codex wat ze hebben.",
+  "extras.agents.none": "Claude Code en Codex hebben hier niets dat geschakeld kan worden.",
+  "extras.agents.claude.plugin": "Plugins van Claude Code",
+  "extras.agents.claude.mcp": "MCP-servers van Claude Code",
+  "extras.agents.codex.plugin": "Plugins van Codex",
+  "extras.agents.codex.mcp": "MCP-servers van Codex",
+  "extras.agents.codex.skill": "Skills van Codex",
+  "extras.agents.tervin.mcp": "MCP-servers voor andere agents",
+  "extras.agents.count": "{n} van {all} aan",
+  "extras.agents.seen": "geladen bij de laatste start",
+  "extras.agents.notSeen": "niet geladen bij de laatste start",
+  "extras.agents.twin": "er is er nog een met deze naam, dus Tervin kan niet zeggen welke geladen is",
+  "extras.agents.noStart":
+    "Sinds Tervin openging is hier geen start gezien, dus wat geladen is, is niet bekend.",
+  "extras.agents.untold": "Deze agent vertelt Tervin niet wat hij geladen heeft.",
+  "extras.agents.tervin.line":
+    "Tervin geeft deze zelf aan een agent, dus een die uit staat wordt niet meegestuurd.",
+  "extras.agents.claude.mcp.line":
+    "Servers die bij een plugin horen of van claude.ai komen, staan niet in deze lijst. In een project dat als gewone terminal begon, worden ze altijd weggelaten.",
+  "extras.agents.codex.plugin.line":
+    "Plugins die Codex bij OpenAI bewaart, staan niet in deze lijst en worden niet weggelaten.",
+  "extras.agents.kept": "Altijd aan: {names}.",
+  "extras.agents.nameOn": "Aan, en vanwege de naam niet te schakelen: {names}.",
+  "extras.agents.nameOff": "Uit, en vanwege de naam niet te schakelen: {names}.",
+  "extras.agents.problem": "Deze lijst is misschien niet compleet: {why}",
+  "extras.agents.limits":
+    "Valt hier niet onder: een agent die je in een terminal start, een in een container of op een andere machine, Orbit, een partner, en de plugins van andere agents. Claude Code kan niet één skill weglaten.",
   "notices.mutes": "Gedempte projecten",
   "notices.mutes.line":
     "Geen macOS-banner, geluid of springend icoon vanuit de map van een project of zijn Git-worktrees. Wat op jou wacht wordt nog wel in Tervin getoond, en Slack volgt zijn eigen schakelaars. Bewaard op deze Mac, nooit in het project.",
@@ -6287,6 +6371,8 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.next": "Volgende (⏎)",
   "searchOverlay.closeFindInTerminal": "Zoeken in de terminal sluiten",
   "searchOverlay.closeEsc": "Sluiten (Esc)",
+  "terminalPane.outputLost":
+    "Een paneel is een deel van zijn uitvoer kwijt. Het programma schreef sneller dan het paneel getekend wordt en Tervin kon het niet laten wachten, zoals bij een tmux-paneel, of zolang het proces van een oudere versie je terminals nog draaiende houdt.",
   "terminalPane.onTheAlternateScreen": "op het alternatieve scherm",
   "terminalPane.aPaneWasReattachedIts": "Een paneel is opnieuw aangekoppeld{boundary}; de sessie loopt nog.",
   "terminalPane.notEverythingCameBack": "Niet alles kwam terug: {missing}.",
