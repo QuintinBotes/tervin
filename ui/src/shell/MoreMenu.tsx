@@ -86,6 +86,16 @@ export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boo
           );
         })}
         <DropdownMenuSeparator />
+        {/* A new project is a plain terminal, and this is the way back to the rest. */}
+        <DropdownMenuItem
+          data-testid="more-extras"
+          onClick={() => {
+            useWorkspace.setState({ settingsPage: "extras" });
+            s.setSurface("settings");
+          }}
+        >
+          <span className="flex-1">{t("extras.menu")}</span>
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => s.setReference(true)}>
           <span className="flex-1">{t("menu.keyboard")}</span>
           {referenceChord && <Kbd>{referenceChord}</Kbd>}

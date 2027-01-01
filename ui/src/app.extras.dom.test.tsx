@@ -130,6 +130,15 @@ describe("a screen that is off", () => {
     expect(store().surface).toBe("review");
   });
 
+  it("the_more_menu_opens_the_page_that_switches_them_back_on", async () => {
+    host("screen:board");
+    await mountApp();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByTestId("more-extras"));
+    expect(await screen.findByTestId("extra-screen:board")).toBeTruthy();
+    expect(store().surface).toBe("settings");
+  });
+
   it("can_never_be_the_terminal_or_settings_whatever_the_host_says", () => {
     useExtras.setState({
       now: { ...without(), screens: SURFACES.map(({ id }) => ({ id: `screen:${id}`, on: false })) },
