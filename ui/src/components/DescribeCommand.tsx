@@ -18,6 +18,7 @@ import * as api from "../lib/api";
 import { copyText, useMasked } from "../lib/cover";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { withNodes } from "../lib/withnodes";
 import { Button } from "./ui/button";
 import { CommandDialog, CommandInput } from "./ui/command";
 import { Shortcut } from "./Shortcut";
@@ -165,7 +166,9 @@ export function DescribeCommand() {
           </div>
         ) : endpoint === null ? (
           <div data-testid="describe-command-none">
-            <div data-slot="empty" className="max-w-[62ch] text-muted-foreground">{t("describeCommand.noModelEndpointIsAnswering")}{" "}<Shortcut action="settings.open" otherwise={t("describeCommand.settingsInTheCommandPalette")} />.
+            <div data-slot="empty" className="max-w-[62ch] text-muted-foreground">{withNodes(t("describeCommand.noEndpointOpenSettings"), {
+              "{control}": <Shortcut action="settings.open" otherwise={t("describeCommand.settingsInTheCommandPalette")} />,
+            })}
             </div>
           </div>
         ) : (

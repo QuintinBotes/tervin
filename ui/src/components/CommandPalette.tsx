@@ -786,7 +786,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         const says = (name: string, reading: api.LoadReading) =>
           reading.state === "observed" ? `${name} ${Math.round(reading.percent)}%` : `${name}: ${reading.reason}`;
         void api.systemLoad().then(
-          (load) => s.pushNotice(`${says("CPU", load.cpu)}. ${says(t("commandPalette.memory"), load.memory)}.`),
+          (load) => s.pushNotice(`${t("app.sentenceThen", { first: says("CPU", load.cpu), second: says(t("commandPalette.memory"), load.memory) })}.`),
           (error: unknown) => s.pushNotice(t("commandPalette.tervinCouldNotAskThis", { reason: describeError(error) })),
         );
       },
@@ -1414,7 +1414,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         // What is in it, which is the only thing that tells two tabs of the same name
         // apart from here. A tab between being created and getting its first pane holds
         // none, and says so rather than being left without a hint.
-        hint: `${plural(tab.root ? listPanes(tab.root).length : 0, "pane")}${space ? ` · ${space.name}` : ""}`,
+        hint: `${t("count.panes", { n: tab.root ? listPanes(tab.root).length : 0 })}${space ? ` · ${space.name}` : ""}`,
         run: () => {
           s.setSurface("terminal");
           s.setActiveTab(tab.id);
@@ -1626,7 +1626,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     for (const config of currentProjectFirst(s.layouts?.configurations ?? [], projectRoot)) {
       // The count, and the project. The panel says "3 panes in 2 tabs", and that sentence
       // is the panel's — a second copy of it here is a second thing to keep true.
-      const hint = [projectName(config.projectRoot), plural(config.panes.length, "pane")]
+      const hint = [projectName(config.projectRoot), t("count.panes", { n: config.panes.length })]
         .filter(Boolean)
         .join(" · ");
       out.push({
@@ -1787,7 +1787,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           // command however many lines it spans. "3 steps" against a Warp file would be
           // describing it in words its author never used.
           hint:
-            plural(entry.commands.length, "command line") + (enabled ? "" : ` ${t("commandPalette.notEnabled")}`),
+            t("count.commandLines", { n: entry.commands.length }) + (enabled ? "" : ` ${t("commandPalette.notEnabled")}`),
           run: () => s.setWorkflowsOpen(true, entry.path),
         });
       } else if (entry.member === "notebook") {
@@ -1800,7 +1800,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           hint:
             (entry.commands.length === 0
               ? t("commandPalette.noRunnableCells")
-              : plural(entry.commands.length, "cell")) + (enabled ? "" : ` ${t("commandPalette.readingOnly")}`),
+              : t("count.cells", { n: entry.commands.length })) + (enabled ? "" : ` ${t("commandPalette.readingOnly")}`),
           run: () => s.setNotebooksOpen(true, entry.path),
         });
       }
@@ -1817,7 +1817,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           id: `workflow.${path}`,
           label: file.name ?? file.path,
           category: "Workflow",
-          hint: `${t("extensions.from", { id: extension.id })} · ${plural(file.commands.length, "command line")}`,
+          hint: `${t("extensions.from", { id: extension.id })} · ${t("count.commandLines", { n: file.commands.length })}`,
           run: () => s.setWorkflowsOpen(true, path),
         });
       }
@@ -2611,17 +2611,6 @@ export function commitHint(commit: api.Commit): string {
   return commit.external
     ? `${commit.short_sha} · ${commit.author_name}`
     : t("commandPalette.namesTervinInItsMessage", { shortSha: commit.short_sha });
-}
-
-/**
- * A count and the thing counted, pluralised.
- *
- * "1 cells" in a hint is small and it is the kind of small that makes a reader stop
- * trusting the numbers beside it, which here are counts of command lines somebody is
- * deciding whether to run.
- */
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 /**

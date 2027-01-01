@@ -314,6 +314,20 @@ export function reachesHost(program: unknown): boolean {
 export interface AgentSession {
   runtimeId: string;
   sessionId: string;
+  /**
+   * The host saw Codex itself have exactly this session open (#1006). A Codex session known in
+   * any other way is named and not offered, because `/new` may have left it.
+   */
+  open?: true;
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** What continues `agent` in a shell on this machine, or null where no command was seen to. */
+export function resumeCommand(agent: AgentSession): string | null {
+  if (agent.runtimeId === "claude-code") return `claude --resume ${agent.sessionId}`;
+  if (agent.runtimeId === "codex" && agent.open && UUID.test(agent.sessionId)) return `codex resume ${agent.sessionId}`;
+  return null;
 }
 
 /**
@@ -441,6 +455,7 @@ export interface SnapshotSource {
       backendId?: string;
       attachId?: string;
       threadId: string | null;
+      codexSession?: string;
       heldCommand?: HeldCommand;
       launchCwd?: string;
       /** Present on a tmux control-mode pane, which a snapshot never keeps. */
@@ -533,7 +548,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       // press. Asked of `threadId` and not of `agentSession` below, which is absent when the
       // Thread was forgotten or its id refused, and the program is the same one. A source with
       // no Threads is a layout, which opens on a press.
-      const agentSeen = Boolean(pane.threadId && state.threads);
+      const agentSeen = Boolean((pane.threadId || pane.codexSession) && state.threads);
       if (pane.program && !agentSeen) saved.program = pane.program;
       if (pane.args?.length && !agentSeen) saved.args = pane.args;
       // Not in a layout, which has no restore to hold anything back from.
@@ -555,6 +570,10 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       const thread = pane.threadId ? state.threads?.[pane.threadId] : undefined;
       const agent = thread ? agentSessionOf(thread.runtimeId, thread.resumeId) : null;
       if (agent) saved.agentSession = agent;
+      // Codex is in front now, whatever agent was seen in the pane before it.
+      if (state.threads && pane.codexSession && UUID.test(pane.codexSession)) {
+        saved.agentSession = { runtimeId: "codex", sessionId: pane.codexSession, open: true };
+      }
       return [saved];
     }),
     // Clamped: the tab in front may be the last one and left out.
@@ -699,7 +718,7 @@ function agentSessionFrom(raw: unknown): { agentSession?: AgentSession } {
   if (!raw || typeof raw !== "object") return {};
   const r = raw as Record<string, unknown>;
   const agent = agentSessionOf(r.runtimeId, r.sessionId);
-  return agent ? { agentSession: agent } : {};
+  return agent ? { agentSession: r.open === true ? { ...agent, open: true } : agent } : {};
 }
 
 /** `heldCommand` as read from disk: kept only where it names a program. */

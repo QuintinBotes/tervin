@@ -1295,6 +1295,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One recipe the agent prepared: a button until it is read, then its binding; the lines a run printed are drawn only once it ran.",
   },
+  "components/MuseTrust.tsx": {
+    sites: false,
+    because: "The consent sheet for what Muse loads from a project: no files is a sentence in the sheet's own list, beside why.",
+  },
   "components/PartnerSheet.tsx": {
     sites: false,
     because: "The partner consent sheet and a run's rows: what is sent, requested and observed for one Task, an empty report field reading \"none\"; no list that can be empty.",
@@ -1507,6 +1511,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "The ACP registry's list; an empty one is one plain line, with the button that reads it above.",
   },
+  "surfaces/settings/acpversion.tsx": { sites: false, because: "One row for each ACP profile; with none the group is not drawn." },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
   "surfaces/settings/quickterminal.tsx": { sites: false, because: "Choices, a slider and switches; it draws no list." },

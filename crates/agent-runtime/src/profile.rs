@@ -176,6 +176,11 @@ pub struct AgentProfile {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<String>,
+    /// The version of the Agent Client Protocol to ask this agent for; absent is 1. Under 2 the
+    /// agent runs its own commands and writes its own files, so the window cannot set it: the app
+    /// does, once a person confirmed it for this profile as it stands (spec 033 US3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_protocol: Option<u32>,
     /// A short label for the status rail, e.g. "work".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub badge: Option<String>,
@@ -201,6 +206,7 @@ impl AgentProfile {
             keep_on_quit: false,
             model: None,
             permission_mode: None,
+            acp_protocol: None,
             badge: None,
             sensitive: false,
         }
@@ -250,6 +256,7 @@ impl AgentProfile {
             keep_on_quit: false,
             model: None,
             permission_mode: None,
+            acp_protocol: None,
             badge: None,
             sensitive: false,
         }
@@ -607,7 +614,12 @@ impl ProfileConfig {
     /// existing setup.
     pub fn bootstrap() -> Self {
         let mut profiles = vec![AgentProfile::default_claude()];
-        for candidate in import_candidates() {
+        // Added unasked, so not on a name alone: whether a `muse` is Muse Code is its version
+        // line's to say, which the offer in Settings reads.
+        for candidate in import_candidates()
+            .into_iter()
+            .filter(|c| c.profile.runtime_id != crate::muse::RUNTIME_ID)
+        {
             if !profiles.iter().any(|p| p.id == candidate.profile.id) {
                 profiles.push(candidate.profile);
             }
@@ -792,6 +804,7 @@ pub fn import_candidates_in(home: Option<&Path>) -> Vec<ImportCandidate> {
         .chain(candidates_from_config_dirs(home))
         .chain(candidates_from_acp_agents())
         .chain(candidates_from_codex())
+        .chain(candidates_from_muse())
     {
         if seen.contains(&candidate.profile.id) {
             continue;
@@ -829,11 +842,44 @@ fn candidates_from_codex() -> Vec<ImportCandidate> {
             keep_on_quit: false,
             model: None,
             permission_mode: None,
+            acp_protocol: None,
             badge: None,
             sensitive: false,
         },
         source: format!(
             "{path} (structured JSONL; Tervin reads it but cannot gate it: Codex's own sandbox decides)"
+        ),
+    }]
+}
+
+/// Offer Muse Code when a `muse` is installed. Whether it is Muse Code is the version line's to
+/// say, which discovery reads and this does not.
+fn candidates_from_muse() -> Vec<ImportCandidate> {
+    let binary = crate::muse::BINARY;
+    let Some(path) = crate::path::which(binary) else {
+        return Vec::new();
+    };
+    vec![ImportCandidate {
+        profile: AgentProfile {
+            id: crate::muse::RUNTIME_ID.to_string(),
+            name: crate::muse::DISPLAY_NAME.to_string(),
+            runtime_id: crate::muse::RUNTIME_ID.to_string(),
+            binary: binary.to_string(),
+            endpoint: None,
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            secrets_from_env: Vec::new(),
+            secret_addresses: Vec::new(),
+            keep_on_quit: false,
+            model: None,
+            permission_mode: None,
+            acp_protocol: None,
+            badge: None,
+            sensitive: false,
+        },
+        source: format!(
+            "{path} (its own session protocol; it asks Tervin where its profile and your saved \
+             Muse rules do not allow a command)"
         ),
     }]
 }
@@ -859,6 +905,7 @@ fn candidates_from_acp_agents() -> Vec<ImportCandidate> {
                     keep_on_quit: false,
                     model: None,
                     permission_mode: None,
+                    acp_protocol: None,
                     badge: None,
                     sensitive: false,
                 },
@@ -989,6 +1036,7 @@ fn parse_alias_line(line: &str) -> Option<(String, AgentProfile)> {
             keep_on_quit: false,
             model: None,
             permission_mode: None,
+            acp_protocol: None,
             badge,
             sensitive: name.contains("work") || name.contains("prod"),
         },
@@ -1045,6 +1093,7 @@ fn candidates_from_config_dirs(home: Option<&Path>) -> Vec<ImportCandidate> {
                 keep_on_quit: false,
                 model: None,
                 permission_mode: None,
+                acp_protocol: None,
                 badge: Some(suffix.to_string()),
                 sensitive: suffix.contains("work") || suffix.contains("prod"),
             },
@@ -1323,6 +1372,16 @@ binary = ""
             saved.profiles[0].binary, "gemini",
             "a blank binary saved from Settings is not read the way the file's is"
         );
+    }
+
+    /// The first run saves what it finds, and any program can be named `muse` (#98). Says
+    /// nothing on a machine without one, where neither list has it.
+    #[test]
+    fn a_muse_on_path_is_offered_and_never_added_by_itself() {
+        let is_muse = |p: &AgentProfile| p.runtime_id == crate::muse::RUNTIME_ID;
+        assert!(!ProfileConfig::bootstrap().profiles.iter().any(is_muse));
+        let offered = import_candidates().iter().any(|c| is_muse(&c.profile));
+        assert_eq!(offered, crate::path::which(crate::muse::BINARY).is_some());
     }
 
     #[test]

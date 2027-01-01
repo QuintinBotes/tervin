@@ -56,10 +56,11 @@ When Tervin can see an action but not stop it, the interface says "observed", no
 | --- | --- | --- |
 | **Claude Code** | `stream-json` on stdio, plus a `PreToolUse` hook | **Yes**, verified against the real CLI |
 | **Any ACP agent** (Gemini CLI, GitHub Copilot CLI, Claude Code via bridge, and more) | Agent Client Protocol over stdio | **Yes**, the agent waits for the answer |
+| **Muse Code** | Its session protocol over stdio | **For what it asks**: one refused command was seen to hold, on 1.5.5 |
 | **A local model endpoint** speaking the OpenAI dialect | HTTP on an address you control | N/A: it answers, it cannot act |
 | **Codex, Aider, OpenCode, Cursor Agent** | Managed pane, full terminal fidelity | No, and Tervin says so |
 
-Anything that speaks ACP or the OpenAI dialect can be added from Settings. The two gates differ: under ACP a refusal blocks the action; under Claude Code's hook the gate fails open if Tervin becomes unreachable, and the hook prints `This tool call was NOT checked against Tervin Rules` when that happens. Tervin never answers `allow` through a hook, only `deny` or `defer`. [AGENTS.md](docs/AGENTS.md) has the rest.
+Anything that speaks ACP or the OpenAI dialect can be added from Settings. The two gates differ: under ACP a refusal blocks the action (under ACP 2, which you ask for per agent in Settings, the agent acts itself and nothing confirms that it kept to a refusal); under Claude Code's hook the gate fails open if Tervin becomes unreachable, and the hook prints `This tool call was NOT checked against Tervin Rules` when that happens. Tervin never answers `allow` through a hook, only `deny` or `defer`. [AGENTS.md](docs/AGENTS.md) has the rest.
 
 ## Nine surfaces
 
@@ -176,7 +177,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 Deliberately incomplete, and tracked rather than hidden:
 
 - **A tmux tab in another window.** Any other running tab or pane can be moved to one; a tmux tab stays in the window that attached it.
-- **A Thread does not survive the window**, except a new Codex Thread in a worktree of its own, where you turn that on in Settings, Agent tools. It is off, it has not been seen with a real Codex turn, and nothing is answered while Tervin is closed. The daemon moves only the pseudo-terminals.
+- **A Thread does not survive the window**, except a new Codex or Claude Code Thread in a worktree of its own, where you turn that on in Settings, Agent tools. It is off, it was seen with one real Codex turn and one real Claude Code, each for a minute at most, and nothing is answered while Tervin is closed: Claude Code then waits at its next tool call. The daemon moves only the pseudo-terminals.
 - **Flag completions for a command your shell does not know.** ⌘E asks your shell; there is no curated corpus.
 - **An SSH latency number.** SSH exposes none, so Tervin shows none.
 - **Linux and Windows.** Not claimed, and no longer built either. Linux stands where the notice above says. Windows is out of scope for v1.0 and has the trait boundaries and nothing else.

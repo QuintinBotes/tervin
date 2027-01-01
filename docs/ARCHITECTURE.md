@@ -72,7 +72,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 39 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 40 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -160,6 +160,13 @@ and `can_use_tool` can ask after the hook had no objection. `command.started` is
 was answered with allow, once no question has followed the hook's answer for `START_GRACE`, or by a
 result that shows the call ran. Until then the timeline has `tool.requested`, a `command.proposed`
 marked enforceable where Tervin was asked, and a Thread that waits for permission (#945).
+
+**Nor is the command Tervin was shown always the one that runs (#824).** Another `PreToolUse` hook can
+answer with `updatedInput`, and Claude Code runs that. The stream carries that hook's answer with no
+call id, once the call is past every gate, so `tool.rewritten` is an observation: it names both commands
+where one call of that tool was open, and else says the command is as shown to Tervin's hook. The
+rewrite gets no risk. Every record keeps the agent's command with words after it that say so
+(`events::as_asked`), so none is taken for what ran, and its Run is `observed` whatever was decided.
 
 **Nor is a Codex item or a line in a transcript (#948).** Codex can send `item/started` before it asks,
 with the same status as for a command that runs, so the start is said at once only where the item
@@ -686,7 +693,10 @@ budget. A deny refuses before any sheet opens, with the plugin's reason, which n
 and its audit row's authority is `publish-guard <version>` with the report's first line; past the
 budget, with an answer it cannot read, or with no `node` to run it, Tervin refuses under its own
 name. A clean scan, a missing config or a missing plugin leaves the decision
-to the rules. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
+to the rules. With no config the plugin says so in one sentence, which the request carries as
+`scan_notice` and the approval draws as `Partial`. It prints nothing for a clean scan and nothing for an
+owner it does not protect, so its silence is drawn as nothing. A finding never reaches an approval,
+because its refusal opens none. Its two callers are the arbiter and `evaluate_action`, on this machine only; a line
 typed in a pane is not scanned.
 
 `tervin-app/src/circuit_breaker.rs` (spec 022) asks circuit-breaker, a separate program that keeps a
@@ -713,6 +723,15 @@ phase the record was made in; anything less stays "reported by the agent". `tell
 press in Review in a workspace window, writes one Ledger row as the person's, and has no `tervin ctl`
 verb and no MCP tool.
 
+A Run's trace draws that session's log only where the session was seen while the Run went on and is
+still the open one (`run_log`). `command_started` reads the session's `id` as a Block starts, and
+`session_during` gives it to the Block's Run only if the reading was back by the time the command ended.
+`cb` is asked each time and not `phases`' cache, whose answer could be from before the command; four
+readings at most are under way at once, each for two seconds at most, and a command past that has none. It is kept in `run_breaker_sessions`, beside the ledger and outside the seal. A command quicker than
+`cb`, a Run with no Block, a session with no `id` (a `cb` from before circuit-breaker's 63) and one that
+was ended draw nothing. Equal ids say that the session was open during the Run and never that an entry
+came from it, so each entry reads "recorded by circuit-breaker".
+
 A refusal's Run is named after the audit row that says who refused and why: `refused-<audit id>`, set by
 the recorder, which writes the two in order. The id is inside the seal, so what joins them is too; the
 reason is the audit log's and is not. `ledger::recent` reads the two together, and History's Decisions
@@ -738,7 +757,13 @@ without opening its store: whether a criterion's key is in Warden's form (`<file
 checked and never hashed), where the CLI is by `scripts/warden.mjs`'s rule (`$WARDEN_CLI`, else the
 sibling checkout's built bin), and the Settings row `warden_probe` answers, which runs
 `node <cli> --version` only on a press. The pipeline's steps reach a Run's trace through the
-`run.json` the script writes beside its logs.
+`run.json` the script writes beside its logs. `spec_trace_warden` and `warden_coverage` run the
+CLI's own `coverage` over the project's store, also only on a press, and Tervin repeats its words
+and computes none. In the merge queue, a project whose checkout holds `scripts/warden.mjs` and
+`.warden/requirements.yaml` gets one more check after its own: `gates.rs` runs that script for the
+suites that need no window, then `warden gate` over what they reported. A BLOCK, a WARN that no
+tests ran and a suite that did not exit 0 stop the entry with the reason. It ingests into a copy of the
+project's store, so a branch that does not merge changes nothing there. No CLI and no store are said as such, never as a pass.
 
 **With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
 GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the
@@ -1223,6 +1248,13 @@ waiting. Version 5 was taken for the client's half of that claim, not for the wi
 app on a version 4 daemon would read every refusal as about the connection.
 `an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
 holds the refusal at the handshake.
+
+**The Codex session of a pane is read from the names of the files it has open** (#1006). Codex says none on the terminal, but the
+process holds `thread-writer-locks/<uuid>.lock`. `tervin-app/src/codex_panes.rs` looks each 15 seconds at the job in front
+of each pane, with `terminal_core::process::open_files`, and sends every window `pane://codex-sessions`. The window saves the answer
+with its layout, as `agentSession`, because after a crash there is no process to ask. Exactly one lock, in the Codex home a new shell
+would use, is a session; two, as after `/new`, are none (`the_one_session_a_panes_codex_has_open_is_known_and_two_are_not`).
+Nothing is read while "Reopen last session" is off, and never what a file holds.
 
 **An idle agent in a pane can be paused** (#1006), off by default (`pauseAgentsAfter`, minutes, 0 is never).
 `tervin-app/src/agent_pause.rs` decides and `terminal-core/src/job.rs` signals. It pauses only what
@@ -1874,15 +1906,23 @@ carry no running-total or local execution proof, so Usage leaves those reports a
 The window's cost sum and terminal readout use runtime-reported money. The ledger continues
 to seal its stored cost JSON bytes.
 
-### A Codex Thread can go on when Tervin closes, and nothing is answered meanwhile
+### A Codex or Claude Code Thread can go on when Tervin closes, and nothing is answered meanwhile
 
-Spec 056 (#911), for a Codex app-server Thread the person starts in the composer, in a worktree of its
+Spec 056 (#911), for a Codex app-server or Claude Code Thread the person starts in the composer, in a worktree of its
 own, under a profile whose `keep_on_quit` is on. It is off by default, and the capability `hold` is
-`Partial` until a real Codex turn is seen to do it. The process that holds the agent is
+`Partial`: one real Codex turn and one real Claude Code were seen to do it, each for a minute at most, and none for hours. The process that holds the agent is
 `agent-runtime/src/holder.rs`, its protocol and the window's end of it `hold.rs`, Codex's half
 `AgentSession::detach` and `hand_over` and `AgentRuntime::take_back`, and the app's half
 `tervin-app/src/holds.rs`.
 
+- **Claude Code is held the same way, and asks another way** (`agent-runtime/src/claude/held.rs`,
+  `specs/056-thread-survives-window/plan-claude.md`). It asks through Tervin's `PreToolUse` hook, a process per call, and the holder answers
+  nothing. So the hook's client waits: with no Tervin on its socket it looks again every half second for as long as the holder's lock is held
+  and its parent is the process that started it, for 25 hours at most, and refuses when that ends. Every tool call waits, not only those a person
+  is asked about, because the rules are in the window. Only `PreToolUse` waits; a `Stop` that did would keep the turn open. The client checks
+  the program that answers, since the socket's name is free meanwhile. At a take-back the socket is bound first, what was printed
+  is read, and only then is anything answered. `detach` refuses a session whose hook was never seen to fire. The agent is started with
+  `--session-id`, because the record needs its session before the first prompt.
 - `tervin --tervin-hold …` is one process per agent, in a session of its own, dispatched in `main.rs`
   before a window or database exists. It is the agent's parent, so an exit status is read and never
   guessed. It writes to the agent only what an owner sent, and holds no rules, so with no window
@@ -1932,8 +1972,8 @@ own, under a profile whose `keep_on_quit` is on. It is off by default, and the c
 
 ### An agent can be started with no window, and only where one could be left running
 
-`tervin-app/src/agent_cli.rs` is `tervin agent start|list|stop` (#1034), for Codex's app server alone,
-because nothing else can be held. `specs/cold-start-1034/plan.md` has the reasons.
+`tervin-app/src/agent_cli.rs` is `tervin agent start|list|stop` (#1034), for Codex's app server alone:
+Claude Code is let go only once its hook was seen to fire, and nothing else can be held. `specs/cold-start-1034/plan.md` has the reasons.
 
 - **It is the composer's launch, told to nobody.** `launch_thread` and `register_launched_thread` take
   `impl window::Tells`, which is the app's handle or `window::Nobody`. Then `holds::quit` lets the agent go as a
@@ -1952,17 +1992,17 @@ because nothing else can be held. `specs/cold-start-1034/plan.md` has the reason
   agent back to read what it printed, and then stops it as any Thread. Where this build cannot read that, it ends both, and
   what is lost was said on the card and in the question before the press (#1049).
 
-### Muse Code has a runtime, and nothing registers it
+### Muse Code, on the one profile seen to ask
 
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
 declarations, the parsers for what a host answers (`protocol.rs`), the view notifications as
 events (`normalize.rs`), and `MuseRuntime`, which holds one `muse serve` per Thread over its stdio.
 The parsers and the normaliser are tested against bytes Muse Code 1.5.5 wrote to a real pipe, what the adapter sends is held to that
 version's own schema, and
-`muse_echo.rs` runs a whole turn through the installed host with the echo provider. **Nothing
-registers it, and a launch is refused** until the gating permission profile is known: which of the
-host's profiles asks the client about a stage no saved rule allows shows only in a real model turn
-on the person's own configuration (spec 003 T002), and a session started on the host's default is
+`muse_echo.rs` runs a whole turn through the installed host with the echo provider.
+`RuntimeRegistry::with_forms` registers it beside Codex on `GATING_PROFILE`, `:ask-me`, where one real
+turn on 1.5.5 asked, was refused and did not run (spec 003 research R12). A runtime given no profile
+refuses every launch, because the host's default is
 `:auto-review` on 1.5.5 with an empty configuration, where an AI answers and not a person. Every session is started in `promptUnmatched`; a profile or launch naming
 another approval mode is refused with a sentence true of that mode, and so is a profile argument
 that removes the sandbox, the durable session or the single stdio client. `session/resume` has no
@@ -1984,9 +2024,20 @@ policy grant, and with neither on offer nothing is sent. A request that is not a
 with a command line is rated from its kind by `classify_subject`, never by reading its JSON as
 a shell line (`RulesEngine::evaluate_waiting`). **At quit nothing is decided**: an open request
 stays parked in Muse's durable session, and its row says so without promising it comes back,
-because no session has shown the re-issue the schema describes. Muse is not beside Codex in
-`RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
-`.muse/hooks.json`, `.mcp.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
+because no session has shown the re-issue the schema describes. The bridge rises for one session, on a
+decision Muse credits to Tervin's own command, and not where `InitializeResult::drift` finds another
+version or schema. **A project's own files are trusted on a person's answer to these bytes and on nothing else.**
+`muse/project_files.rs` lists and hashes what Muse may load, refusing what it cannot read whole, and
+`tervin-app/src/muse_trust.rs` keeps the answer under a `kv` key of its own, so neither it nor the
+`.tervin/` answer gives the other. The adapter asks it just before each spawn through a closure
+(`AskTrust`) and not through `LaunchConfig`, because a profile, a `.tervin/` file and an agent can fill in
+the second. The digest is taken in the folder Muse starts in, so a Thread's worktree is read itself, and
+again once the session is open and before a prompt is sent. `session/resume` names no folder, so a resume is
+trusted only where every Thread recorded for that session ran in this one, and any resume Muse opens elsewhere
+is ended, or its record would later be that proof. A checkout stands on its project's answer only while git
+says it is one. A `--trust-workspace` among a profile's arguments is still refused, under any adapter. Two launches are refused for what registration
+would have opened: a container (`MUSE_HELD_BACK`: the adapter has no reaper for one) and a host
+(`remote::MUSE_ANSWERS_ITSELF`: the CLI's own prompts are the only gate there, and an AI answers them).
 
 A question Muse asks (`userInput/request`) is three events, the first of the vocabulary's that
 belong to no one runtime: `question.asked`, one per question; `question.answered`, only when Muse
@@ -1996,8 +2047,40 @@ it. A timed-out question is never an answer and never consent, whether the windo
 card not yet drawn, or drawn and untouched. Engagement (`userInput/engaged`, which stops Muse's
 countdown) is sent on the person's first interaction with the card and never on its display,
 because Muse's schema defines it as "the user started interacting"; `thread_question_engaged` is
-the window's report of that, and `thread_answer_question` is a press. Both refuse for a runtime
-that asks nothing.
+the window's report of that, and an answer is a press, passed on by `question_resolve`. Both refuse for
+a runtime that asks nothing.
+
+`tervin-app/src/agent_questions.rs` (spec 032 US5) passes that press on and keeps it as one `agent`
+decision. The running session is asked whether the question can still be answered (`open_question`)
+before an option on the card can be pressed, so one whose agent has gone, or that a restart left behind,
+says why and offers nothing. The answer goes to the adapter first, and a row is written only for what
+`answer_question` says the runtime took: Muse takes a prompt whole, so an answer held for the
+prompt's other question is no decision yet, and one Muse did not say it accepted is none at all. A quit
+waits for the rows of answers under way. The row
+is on the Thread's Task and never its Spec, and no open count reads it, as with an Orbit run's.
+
+### ACP 2 is one file beside the first version, and never claims a refusal held
+
+`agent-runtime/src/acp/v2.rs` reads version 2 of the protocol, at schema 2.0.0-beta.9. It shares the pipe,
+the envelopes and the session with version 1 and nothing else: the version is settled at `initialize`, an answer with
+another one ends the launch, and every message after it is routed by that one number, so nothing is read as one version
+under the other.
+
+Under version 2 the agent runs its own commands and writes its own files, and no message says what it did with an answer.
+So its requests go to the arbiter by a method of their own, `PermissionArbiter::decide_unconfirmed`, which keeps the
+request answerable (`interceptable`) and marks it `unconfirmed`. A refusal is reported as `Delivery::PassedOn`, never
+`Stopped`, which is what keeps it out of the Ledger's enforced Runs, and `permission.denied` carries the authority
+`tervin_unconfirmed`. The arbiter tells the adapter its rating before anybody can answer, so the timeline and the sheet
+cannot rate one request two ways, and the highest rating of everything the request names is the one that stands
+(`rules_engine::rate_request`). A question is read on the reader, in its place, because the next message may change its
+call or take it back; only the wait for an answer runs beside it. One that is not whole, is another session's or comes
+while 32 are open is refused and put to nobody. An agent that reports a refused call as running or done loses the bridge for the
+session.
+
+`tervin-app/src/acp_version.rs` holds which version a profile is asked for. `agent_acp_version` compares the whole profile the
+sheet was drawn from with the one in force and saves under the lock every other profile change takes; a window's own save
+cannot set the version, and a profile whose program changed goes back to 1. What a session showed is kept under
+`protocol.seen.<runtime id>` for each profile, program and version. It is history: no record raises a capability.
 
 ### The ACP registry is read, never installed
 
@@ -2464,11 +2547,12 @@ Tervin's own environment by name and presence. No field on the wire can hold a k
 
 `tervin-app/src/host_plugins.rs` draws Settings' plugin rows from the plugin list each of `claude`,
 `codex` and `muse` prints as JSON, with Claude's and Muse's marketplace lists for where a marketplace
-came from (spec 004). A row exists because a host listed the plugin and each cell names the host it
+came from (spec 004). A row exists because a host listed the plugin, Orbit's apart, and each cell names the host it
 came from; Tervin infers nothing from a cache or a marketplace folder. Each list is bounded by
 `HOST_LIST_TIMEOUT` and the hosts are read side by side. Codex is asked without its remote catalogue,
-which did not answer in two minutes, and the rows say what that leaves out. A skill is a name Muse
-gives, or a directory name under the `skills/` of the install path Claude reports, and nothing under
+which did not answer in two minutes, and the rows say what that leaves out. Orbit has a row once
+the hosts were read, and it says of a host without a line whether it leaves Orbit out or gave no list. A skill is a name
+Muse gives, one Codex's `app-server` gives for the open project (`skills/list`, and no thread), or a directory name under the `skills/` of the install path Claude reports, and nothing under
 it is opened. Muse's list does not say which hooks wait for the person's review, so a plugin that
 declares any is asked about once more with `plugins inspect`, for Settings only; where that gives no
 answer nothing is offered for approval. Nothing here writes: installing on a host, and approving on Muse, is
@@ -3199,7 +3283,7 @@ waiting command with that reason and reports the connection's end once (#934). A
 host's own `tmux`, not a Tervin daemon, which would need a build for the host's platform. A launch
 is one `ssh <alias> 'sh' '-s'` through `tmux_control::host_command`, so the login shell on the host
 reads two fixed words and POSIX `sh` reads everything else from standard input: a script that checks
-`git`, `tmux` and the agent's CLI with `command -v`, checks the pinned commit with `git cat-file -e`,
+`git`, `tmux` and the agent's CLI with `command -v`, and the CLI in `~/.local/bin` too (`LOCAL_BIN`), checks the pinned commit with `git cat-file -e`,
 cuts a worktree under the repository's `.git/tervin-worktrees/`, writes the prompt into that
 worktree's git directory, and starts the CLI in a detached session with `remain-on-exit on`, so an
 exit status is tmux's record. The preview composes that script byte for byte and the launch sends
@@ -3246,7 +3330,7 @@ host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` fin
 recorded at launch and refuses a different one before anything is sent, checks the worktree with
 `test -d` (a missing one is named and never recreated), then attaches the session through
 `TmuxCc` with `Attach.via`. "Live" is said only when `list-panes` on that connection shows the pane
-alive; a dead pane is "ended with status N, as tmux recorded it" and moves the Task to In review; a
+alive; a dead pane is "ended with status N, as tmux recorded it", or that tmux recorded neither a status nor a signal, and moves the Task to In review; a
 session tmux does not list is "no longer on the host; no exit was observed". What was heard lives
 in this process only, so a relaunched window draws reach from `last_seen_at` and nothing else.
 `TmuxCc::set_replay` makes an opened pane paint tmux's whole history, a gap line where
@@ -3313,7 +3397,7 @@ changes and the prompt would otherwise stay above the replay's marker. A typed `
 connection until Reconnect asks, because tmux ends the stream without saying why.
 
 `tervin-app/src/remote/read.rs` reads that shell's folder on its host (spec 057, slice 2): a folder, a file, Git
-status, one file's diff, text, file names. Six scripts in that one file are all there is. What is not constant is an
+status, one file's diff, text, file names. Seven scripts in that one file are all there is. What is not constant is an
 assignment above the script of one quoted word, so a name with a quote or a line break in it is only ever a name.
 The window names a session and never a host, and `read` refuses unless the sheet composed now is the one agreed to
 since Tervin started, by the name of that yes, which each read sends: another window that agrees to another machine
@@ -3322,6 +3406,22 @@ and short of the limit, the connection was lost and none of it is shown. The lim
 say anything for ever. `git diff` writes the index whatever `GIT_OPTIONAL_LOCKS` says, hence
 `diff.autoRefreshIndex=false`, and a longer `diff.submodule` starts a second `git diff` without the options that keep
 programs off, hence `--submodule=short`. A path from there is relative to that folder and is never joined to `project_root`.
+
+`tervin-app/src/remote/line.rs` is the only way Tervin runs a line in that shell (spec 057, slice 4), for a tool's
+submit (`tervin-app/src/ctl/kept.rs`) and for one step the person ran. `place` finds out where the shell is: tmux
+says what is in front, the shell's process and its folder, and the seventh script says whether that process has the terminal
+and what the `.tervin/policy.yaml` files from that folder upwards hold. `send` calls `place` again after the yes and types
+only where the two are equal, through the write tmux itself makes conditional on the cursor, the shell's process and its
+folder. A cursor can be put back, so `TmuxCc::written` counts what this window wrote to the pane, and a client that
+attached and left shows in the time tmux keeps of it. A second look is
+cheaper than keeping the first one true, and it is why an approval costs a second connection.
+FR-010 is in the engine and not here: `ActionContext::elsewhere` is a machine that is not `local`, the empty
+name of an unknown one included, and it takes away every way to a yes but a person's, once. A control verb is left out unless it is a Return: it acts on this window, and
+`read-screen` has no way to put a question to the person. So a caller that
+forgets to ask is still asked about. `ActionContext::there` carries the deny and ask rules read there; they are met again at the approval, and are told
+as "Rule 2 of the `.tervin/policy.yaml` in that folder", because an audit row and a tool's answer are both places
+where that machine's text may not go. One step and not a sequence: the next step would wait on a Block, and no
+hook there makes one.
 
 `tervin-app/src/remote/board.rs` is the Board of that shell's folder (spec 057, slice 3). Its Tasks are rows of the same
 board, and the column that names a project holds `host:` and a SHA-256 of the alias and the folder. That is not a path, so every
@@ -4295,7 +4395,7 @@ caching its answer included.
 
 Every Thread Tervin launches carries `TERVIN_AGENT=<runtime id>` (`LaunchConfig::with_agent_marker`),
 written last so a profile cannot clear it, and a pane removes it. It is a marker for tools such as
-Unknot, not a boundary: the agent can unset it.
+Unknot, not a boundary: the agent can unset it. Unknot reads it from its pull request 658 on.
 
 ## The ledger is a table nothing may change
 
@@ -4841,8 +4941,8 @@ project a silent absence rather than a stated one.
 
 So the section exists, in `tervin-app/src/macos.rs`, and every row carries a `CapabilityLevel`
 instead of a toggle. The type makes that more than a convention: `Unsupported` cannot be constructed
-without a reason and `Partial` cannot be constructed without a note. Twenty-four rows against the
-mockup's nineteen, and six differences are deliberate: Shortcuts.app and the URL scheme are
+without a reason and `Partial` cannot be constructed without a note. Twenty-five rows against the
+mockup's nineteen, and seven differences are deliberate: Shortcuts.app and the URL scheme are
 *split*, since one is blocked by code signing for ever and the other is a bundle declaration with a
 security constraint; "Screen Time and Sleep" is *renamed* to what the row describes, since Screen
 Time is parental controls and has no bearing on whether a build finishes; "AppleScript" answers no
@@ -4852,7 +4952,7 @@ process and started putting the window away, a rule that lives in `tervin-app/sr
 `Partial` because a close request reaches an application from the window server and no binary `cargo
 test` builds has a connection to one; and "A program asks to notify you" is spec 036's fourth
 notification switch, which needs a row to be turned on at all; and #976's switch for a password question is a row
-for the same reason.
+for the same reason; and "Quick terminal" says what has been seen of a window that opens over other applications.
 `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the count.
 
 One row is not declarative: following the system light/dark setting is `Supported` only once this
@@ -5268,8 +5368,12 @@ nothing told to the host. With none stored it is the top 40% of the pointer's sc
 one's pixels are multiplied by its own factor, so positions in pixels cannot be compared between a 2x
 laptop and a 1x display. The window keeps to the part the menu bar and the Dock leave free, with a floor
 of ten rows or forty columns. Losing focus does not hide it while its pane has a question on screen,
-which the page tells the host with `quick_terminal_hold`. Where the window server actually puts it, over
-a full-screen application or on which space, is unobserved; those two functions are the tested half.
+which the page tells the host with `quick_terminal_hold`. Where the window server actually puts it is
+seen by a person or not at all; those two functions are the tested half.
+
+**On macOS that window is made into a panel** (`tervin-app/src/quick_panel.rs`), because a plain window
+did not open over a full-screen application. The panel takes the keyboard and Tervin does not become the
+application in front, so macOS has no reason to leave that space.
 
 **The window model has two windows, and every decision that names one says which.** The close
 handler decides on the label and never on a count of windows: it used to let `main` close
@@ -6431,7 +6535,9 @@ The rule: **test against the real thing, or say plainly that you did not.**
 - A real `sshd` for what a remote shell's marks do, which is open no Block: `session-manager/src/sshd_fixture.rs` stands one up on loopback
   with throwaway keys in a `TempDir`, feature-gated and killed on `Drop`, and a machine that cannot run
   it skips rather than failing.
-- A real Python ACP agent over a real pipe: 15 scenarios including permission denial.
+- A real Python ACP agent over a real pipe: 15 scenarios including permission denial. For ACP 2, an agent on the official
+  SDK (`agent-runtime/tests/fixtures/acp_v2_agent.mjs`), so its messages are not Tervin's own reading of the protocol; the
+  SDK is a devDependency pinned to one version, and the tests skip, saying so, without it or node.
 - A hand-written HTTP server with real chunked SSE for the model adapter, because a framework would tidy
   up exactly the awkward framing that breaks parsers.
 - The real `claude` CLI for the hook gate, behind `TERVIN_LIVE_CLAUDE=1`.

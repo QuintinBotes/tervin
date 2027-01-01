@@ -137,7 +137,7 @@ fn note(runtime: &ClaudeCodeRuntime) -> String {
 async fn a_copy_is_asked_for_by_flag_and_one_that_was_watched_changes_what_the_capability_says() {
     let Some(world) = World::new() else { return };
     let runtime = ClaudeCodeRuntime::new();
-    assert!(note(&runtime).contains("has not seen"));
+    assert!(note(&runtime).contains("none has been checked here"));
     let mut launched = runtime
         .fork(ORIGINAL, world.config("copies"))
         .await
@@ -149,7 +149,7 @@ async fn a_copy_is_asked_for_by_flag_and_one_that_was_watched_changes_what_the_c
     );
     assert!(argv.contains("--fork-session"), "{argv}");
     // Nothing has been sent, so nothing has been seen, and the copy has no name to resume by.
-    assert!(note(&runtime).contains("has not seen"));
+    assert!(note(&runtime).contains("none has been checked here"));
     assert_eq!(launched.session.session_metadata().resume_id, None);
 
     let before = std::fs::read(world.original()).unwrap();
@@ -205,7 +205,7 @@ async fn a_copy_that_is_the_original_is_stopped_and_says_where_the_prompt_may_be
             }
         });
         stopped.await.expect("it was left at work in the original");
-        assert!(note(&runtime).contains("has not seen"));
+        assert!(note(&runtime).contains("none has been checked here"));
         tokio::time::timeout(SCRIPTED, launched.session.shutdown_and_wait())
             .await
             .expect("it was not stopped")
@@ -219,7 +219,10 @@ async fn a_copys_failed_turn_is_not_counted_as_a_copy_seen_and_the_next_one_is()
     let Some(world) = World::new() else { return };
     let runtime = ClaudeCodeRuntime::new();
     let mut launched = runtime.fork(ORIGINAL, world.config("errs")).await.unwrap();
-    for (says, seen) in [("go on", "has not seen"), ("again", "was seen to answer")] {
+    for (says, seen) in [
+        ("go on", "none has been checked here"),
+        ("again", "was seen to answer"),
+    ] {
         (launched.session.send_input(says.into(), Vec::new()).await).unwrap();
         turn(&mut launched, SCRIPTED).await;
         assert!(note(&runtime).contains(seen), "{says}");
@@ -310,7 +313,14 @@ async fn a_real_conversation_is_copied_and_shortened_and_the_original_is_unchang
     let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let runtime = ClaudeCodeRuntime::new();
     let config = |dir: &tempfile::TempDir| {
-        LaunchConfig::new(ThreadId::new(), dir.path().display().to_string())
+        let mut config = LaunchConfig::new(ThreadId::new(), dir.path().display().to_string());
+        config.model = Some("haiku".into());
+        // Named on the launch, as a profile does: Tervin does not say which folder is used where
+        // only its own environment moved it, and then leaves the original's file unread.
+        if let Ok(folder) = std::env::var("CLAUDE_CONFIG_DIR") {
+            config.env.push(("CLAUDE_CONFIG_DIR".into(), folder));
+        }
+        config
     };
     let mut original = runtime.launch(config(&first)).await.unwrap();
     let ask = |text: &str| text.to_string();

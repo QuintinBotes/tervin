@@ -207,7 +207,7 @@ pub fn read(board: &Board, root: &Path, feature: &str, asked: &Asked) -> Result<
                 .map(|criterion| (task.key.clone(), criterion)),
         );
     }
-    let trace = tervin_work::traceability::rows(&requirement_rows, &criteria, &linked, &[]);
+    let trace = tervin_work::traceability::rows(&requirement_rows, &criteria, &linked, &[], "");
     findings.extend(crate::work::traceability_findings(
         &requirement_rows,
         &criteria,
@@ -398,7 +398,7 @@ pub fn resolve(
         Err(e) => (None, Some(e.message)),
     };
     Ok(QuestionResolved {
-        decision: DecisionView::from(&decision),
+        decision: Some(DecisionView::from(&decision)),
         spec,
         reread_problem,
     })

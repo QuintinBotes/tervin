@@ -346,11 +346,9 @@ export function Graph({
             // Threads and handoffs than there are.
             aria-label={
               code
-                ? `${laid.nodes.length} ${laid.nodes.length === 1 ? "package" : "packages"}, ${laid.edges.length} ${
-                    laid.edges.length === 1 ? "dependency" : "dependencies"
-                  }`
-                : t("graph.recordedHandoffs", { laid: laid.nodes.filter((node) => (node.kind ?? "agent") === "agent" && (node.thread ?? node.id) === node.id)
-                      .length, view: view === "roles" ? "roles" : t("graph.threads"), laid2: laid.edges.filter((edge) => (edge.kind ?? "handoff") === "handoff").length })
+                ? t("graph.packagesAndDependencies", { packages: laid.nodes.length, dependencies: laid.edges.length })
+                : t(view === "roles" ? "graph.rolesAndHandoffs" : "graph.threadsAndHandoffs", { n: laid.nodes.filter((node) => (node.kind ?? "agent") === "agent" && (node.thread ?? node.id) === node.id)
+                      .length, handoffs: laid.edges.filter((edge) => (edge.kind ?? "handoff") === "handoff").length })
             }
           >
             <defs>

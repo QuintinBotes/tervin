@@ -164,7 +164,7 @@ describe("what the preview does not do", () => {
     const view = render(<Dock visible />);
     const dock = view.getByTestId("dock");
     expect(dock.querySelector('[data-slot="graph-canvas"]')!.getAttribute("aria-label")).toBe(
-      "1 Threads, 0 recorded handoffs",
+      "1 Thread, 0 recorded handoffs",
     );
     expect(dock.textContent).not.toContain("tervin-core");
     expect(dock.querySelector('[data-testid="code-offer"]')).toBeNull();

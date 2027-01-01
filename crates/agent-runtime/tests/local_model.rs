@@ -548,6 +548,123 @@ async fn a_streamed_reply_is_assembled_into_one_message() {
     assert!(kinds.contains(&"agent.message"), "{kinds:?}");
 }
 
+/// What was said as reasoning, or what was said as the answer.
+fn passages(events: &[TervinEvent], reasoning: bool) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::AgentMessage {
+                text, is_reasoning, ..
+            } if *is_reasoning == reasoning => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_models_reasoning_is_shown_apart_from_its_answer_and_never_sent_back() {
+    for field in ["reasoning", "reasoning_content"] {
+        let thought = |text: &str| {
+            let delta = serde_json::json!({ "content": "", field: text });
+            let frame = serde_json::json!({ "choices": [{ "delta": delta }] });
+            format!("data: {frame}\n\n")
+        };
+        let endpoint = endpoint(
+            &["m"],
+            Behaviour::Stream(vec![
+                thought("Perhaps "),
+                thought("the port."),
+                delta("The port was in use."),
+                "data: [DONE]\n\n".to_string(),
+            ]),
+        )
+        .await;
+        let mut launched = launch(&endpoint, "why?").await;
+        let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+            .await
+            .expect("the turn never ended");
+        assert_eq!(passages(&events, true), ["Perhaps the port."], "{field}");
+        assert_eq!(passages(&events, false), ["The port was in use."]);
+
+        launched
+            .session
+            .send_input("and now?".into(), Vec::new())
+            .await
+            .unwrap();
+        tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+            .await
+            .expect("the second turn never ended");
+        let bodies = endpoint.bodies.lock().await;
+        let sent = bodies.last().unwrap().to_string();
+        assert!(sent.contains("The port was in use."), "{sent}");
+        assert!(!sent.contains("Perhaps"), "{sent}");
+    }
+}
+
+/// A real Ollama and a real model on this machine, which nothing above is:
+/// `TERVIN_LIVE_OLLAMA=qwen3.8:27b cargo test -p agent-runtime --test local_model --
+/// --nocapture a_real_ollama`.
+#[tokio::test]
+async fn a_real_ollama_is_found_answers_reasons_apart_and_remembers() {
+    let Ok(model) = std::env::var("TERVIN_LIVE_OLLAMA") else {
+        return;
+    };
+    // The first turn may have to read the model off the disk.
+    const SLOW: Duration = Duration::from_secs(300);
+    let runtime = LocalModelRuntime::custom("ollama", "Ollama", "http://127.0.0.1:11434/v1");
+    let found = runtime.discover().await;
+    eprintln!("{found:?}");
+    assert!(row_text(&found).contains("Ollama"), "{found:?}");
+
+    let mut config = LaunchConfig::new(ThreadId::new(), "/tmp")
+        .with_prompt("My number is 4172. What is 17 + 26? Answer with the number only.");
+    config.model = Some(model.clone());
+    let mut launched = runtime.launch(config).await.expect("launch failed");
+    let first = tokio::time::timeout(SLOW, drain_until_settled(&mut launched))
+        .await
+        .expect("the first turn never ended");
+    eprintln!("reasoned: {:?}", passages(&first, true));
+    eprintln!("answered: {:?}", passages(&first, false));
+    assert_eq!(passages(&first, false), ["43"]);
+    assert_eq!(passages(&first, true).len(), 1);
+    let cost = first
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::CostUpdated { snapshot } => Some(snapshot.clone()),
+            _ => None,
+        })
+        .expect("no token counts");
+    assert_eq!(launched.session.session_metadata().model, Some(model));
+    assert!(cost.input_tokens > Some(0) && cost.output_tokens > Some(0));
+
+    let next = "What is my number? Answer with the number only.";
+    launched
+        .session
+        .send_input(next.into(), Vec::new())
+        .await
+        .unwrap();
+    let second = tokio::time::timeout(SLOW, drain_until_settled(&mut launched))
+        .await
+        .expect("the second turn never ended");
+    assert_eq!(passages(&second, false), ["4172"]);
+
+    let long = "Write a story of two thousand words.";
+    launched
+        .session
+        .send_input(long.into(), Vec::new())
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(launched.session.turn_active(), "it ended before the stop");
+    launched.session.interrupt().await.unwrap();
+    let stopped = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the stop was not taken");
+    let end = stopped.last().expect("the stop said nothing");
+    assert!(end.summary.contains("Interrupted"), "{}", end.summary);
+    launched.session.shutdown().await.unwrap();
+}
+
 #[tokio::test]
 async fn an_event_split_across_chunk_boundaries_still_parses() {
     // The failure that only shows up against a real socket: a TCP read ending in the

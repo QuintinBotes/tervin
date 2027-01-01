@@ -1183,11 +1183,11 @@ describe("the audit log's columns", () => {
     // Both vocabularies are short and closed: the phase is what `append_audit` is called
     // with, the decision is what a `Decision` resolves to. Measured together because
     // they are two columns of one row and either one overrunning hides the other.
-    const phase = widest(SANS, ["requested", "decided", "pre_exec", "post_exec"], META);
+    const phase = widest(SANS, ["requested", "decided", "observed", "pre_exec", "post_exec"], META);
     expect(phase.px).toBeLessThanOrEqual(
       constant("surfaces/settings/controls.tsx", "AUDIT_PHASE_COLUMN"),
     );
-    const decision = widest(SANS, ["allowed", "denied", "asked", "deferred"], META);
+    const decision = widest(SANS, ["allowed", "denied", "asked", "deferred", "rewritten", "as shown"], META);
     expect(decision.px).toBeLessThanOrEqual(
       constant("surfaces/settings/controls.tsx", "AUDIT_DECISION_COLUMN"),
     );

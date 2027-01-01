@@ -46,6 +46,7 @@ const EVERY_KIND = [
   "plan.cleared",
   "tool.requested",
   "tool.completed",
+  "tool.rewritten",
   "command.proposed",
   "command.started",
   "command.output",

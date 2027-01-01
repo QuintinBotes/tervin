@@ -14,8 +14,8 @@
 //! hides it (`window::close_intent`), so the shell is the same one, with its scrollback,
 //! every time the chord brings it back.
 //!
-//! What is not observed: the window appearing over another application's full-screen
-//! space, and macOS delivering the chord at all while secure input is on elsewhere. The
+//! On macOS it is a panel (`quick_panel.rs`), so that it opens over an application that fills
+//! the screen. What is not observed: macOS delivering the chord at all while secure input is on elsewhere. The
 //! geometry below is tested; where the window server puts it is not.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -233,6 +233,10 @@ pub fn toggle(app: &AppHandle) {
             if let Err(e) = window.set_always_on_top(look.keep_on_top) {
                 tracing::warn!("could not set whether the quick terminal stays on top: {e}");
             }
+            #[cfg(target_os = "macos")]
+            if crate::quick_panel::show(&window) {
+                return;
+            }
             if let Err(e) = window.show() {
                 tracing::warn!("could not show the quick terminal: {e}");
             }
@@ -267,7 +271,7 @@ fn put_away(app: &AppHandle, window: &WebviewWindow) {
     // Any workspace window (#330): hiding the application would hide `main-2` too.
     let workspace_showing = crate::window::workspace_visible(app);
     #[cfg(target_os = "macos")]
-    if !workspace_showing {
+    if !workspace_showing && crate::quick_panel::tervin_in_front() {
         let _ = app.hide();
     }
     #[cfg(not(target_os = "macos"))]
@@ -342,6 +346,8 @@ fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 allowed
             })
             .build()?;
+    #[cfg(target_os = "macos")]
+    crate::quick_panel::make(&window);
 
     let watched = window.clone();
     window.on_window_event(move |event| {

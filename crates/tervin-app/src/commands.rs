@@ -174,6 +174,11 @@
 //!   (`workspace_dir::policy`); an approval needs its digest, which only that read gives, and
 //!   the main window and Touch ID. Rules it puts in force speak only inside `root`.
 //!
+//! - [`muse_workspace_trust`] and [`muse_workspace_trust_answer`]: `root` is where a Muse Thread
+//!   works or would, unconfined as [`thread_start`]'s `cwd` is. Only the names
+//!   `muse::project_files` holds are read, in it and up to its repository's root, no link is
+//!   followed out of that, and what goes back is names, sizes and digests, never contents.
+//!
 //! *Reaches no filesystem*, so there is nothing to confine and a check would be
 //! theatre:
 //!
@@ -243,6 +248,8 @@
 //!   compsys inside a `zsh -f` that reads none of their rc files — the same code the
 //!   same Tab press would run in that directory, and nothing sourced from the
 //!   directory itself.
+//! - [`agent_acp_version`]: `shown` is a whole profile, `binary` with it, compared with the one in
+//!   force and never opened or written: the version alone is saved.
 //! - [`agents_add_acp`] and [`agents_save_profiles`] — `binary` is an executable to
 //!   run, typed into Settings. Same decision as `pty_spawn`'s `program`.
 //! - [`terminal_profiles_save`] — a terminal profile is a shell to run and a directory
@@ -1608,6 +1615,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
         match event {
             BlockEvent::Started(block) => {
                 state.blocks.started(&block);
+                crate::circuit_breaker::command_started(&block);
                 let _ = app.emit("block://started", BlockSummary::from(&block));
             }
             BlockEvent::Progress {
@@ -1642,6 +1650,7 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // fails was still that Block's dispatch.
                 let reserved = block.ended_at.and_then(|_| state.origins.reserve(&block));
                 let origins = Arc::clone(&state.origins);
+                let session = crate::circuit_breaker::session_during(&block);
                 std::thread::spawn(move || {
                     match store.upsert_block(&block) {
                         Ok(()) => {
@@ -1659,13 +1668,14 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                             // thread with nobody to return to. It is logged at `warn`
                             // rather than `debug` because a ledger that silently stopped
                             // recording is the one failure this feature cannot tolerate.
-                            if let Err(e) =
-                                crate::ledger::record_claimed_block(&store, claimed, &block)
-                            {
-                                tracing::warn!(
+                            match crate::ledger::record_claimed_block(&store, claimed, &block) {
+                                Ok(run) => {
+                                    crate::circuit_breaker::keep_session(&store, run, session);
+                                }
+                                Err(e) => tracing::warn!(
                                     "block {} ran but could not be recorded in the ledger: {e}",
                                     block.id
-                                );
+                                ),
                             }
                             // Before the emit, not after: the panel reads the
                             // annotations when a Block appears, and a capture written a
@@ -2448,8 +2458,9 @@ fn no_shell_known(state: &AppState, pane: &PaneId) -> CommandError {
     }
 }
 
-/// Tervin puts no line of its own in a tmux pane (spec 057, FR-009): which machine and directory
-/// it would run in is not known, so no rule can be asked about it.
+/// No step is written to a tmux pane by the window (spec 057, FR-009): which machine and directory
+/// it would run in is not known here, so no rule can be asked about it. A shell kept on a host takes
+/// one line through [`remote_shell_line`], which finds that out.
 fn tmux_pane() -> CommandError {
     CommandError::new(
         "step_tmux_pane",
@@ -2777,6 +2788,24 @@ pub async fn remote_shell_end(state: State<'_, Arc<AppState>>, session: String) 
 pub async fn remote_shell_forget(state: State<'_, Arc<AppState>>, session: String) -> Result<()> {
     let state = state.inner().clone();
     blocking(move || shell::forget(&state.store, &session)).await
+}
+
+/// One line the person asked for in a kept shell on a host (spec 057, `remote/line.rs`): it is put
+/// to them, and typed there from here if they approve it. `held` is told the request's id once it
+/// waits. The window can write nothing there itself: [`pty_write`] refuses a step in such a pane.
+#[tauri::command]
+pub async fn remote_shell_line(
+    state: State<'_, Arc<AppState>>,
+    pane: String,
+    command: String,
+    held: Channel<String>,
+) -> Result<crate::remote::line::Released> {
+    let state = state.inner().clone();
+    let tell = move |id: &str| {
+        // A window that has gone asks for nothing more; the request still waits for an answer.
+        let _ = held.send(id.to_string());
+    };
+    crate::remote::line::release(state, pane, command, shell::ssh(), tell).await
 }
 
 /// Everything a read of a kept shell's folder can send its host (spec 057, `remote/read.rs`), and
@@ -3794,6 +3823,23 @@ pub async fn circuit_breaker_phases(
     .await
 }
 
+/// The log of the circuit-breaker session that was open during one Run, where it is still the open
+/// one (spec 022 T025). The directory is the sealed Run's own, and `cb` is asked only where an id
+/// was kept for that Run.
+#[tauri::command]
+pub async fn circuit_breaker_run_log(
+    state: State<'_, Arc<AppState>>,
+    run_id: String,
+) -> Result<Option<Vec<serde_json::Value>>> {
+    let store = state.store.clone();
+    blocking(move || {
+        let run = tervin_core::RunId::from_external(run_id);
+        let find = crate::circuit_breaker::Breaker::find;
+        Ok(crate::circuit_breaker::run_log(&store, &run, &find)?)
+    })
+    .await
+}
+
 /// What only a person may tell the session: acknowledge, interrupt or end, from a press in Review
 /// and from nowhere else (spec 022 FR-006). No `tervin ctl` verb or MCP tool calls it.
 #[tauri::command]
@@ -3947,13 +3993,27 @@ pub async fn warden_probe(
         Ok(crate::warden::probe(
             env.as_deref(),
             &project,
-            || {
-                tervin_core::binaries::locate("node")
-                    .path()
-                    .map(std::path::Path::to_path_buf)
-            },
+            crate::warden::node,
             shown.as_deref(),
         ))
+    })
+    .await
+}
+
+/// Warden's coverage per requirement and its flaky tests, for Usage (spec 019 US4), on a press:
+/// `shown` and `store` are the CLI and the store the section drew, and other ones now are not used.
+#[tauri::command]
+pub async fn warden_coverage(
+    state: State<'_, Arc<AppState>>,
+    shown: String,
+    store: String,
+) -> Result<crate::warden::Overview> {
+    let root = state.project_root();
+    blocking(move || {
+        let env = std::env::var_os("WARDEN_CLI");
+        crate::warden::Warden::found(env.as_deref(), &root, Some(&shown), crate::warden::node)
+            .and_then(|warden| warden.overview(&store))
+            .map_err(|why| CommandError::new("warden", why))
     })
     .await
 }
@@ -5449,6 +5509,12 @@ pub fn preview_line(
     line: &str,
     ctx: &ActionContext,
 ) -> RulePreview {
+    // This Mac's aliases are not another machine's (spec 057 FR-010).
+    let none = ShellAliases::default();
+    let aliases = match may_be_here(&ctx.host) {
+        true => aliases,
+        false => &none,
+    };
     let inspection = inspect_line(line, &ctx.cwd, aliases, None);
     let effective = inspection
         .expansion
@@ -5529,6 +5595,35 @@ pub async fn rules_project_answer(
     .await
 }
 
+/// What Muse Code may load from the project when it is started in `root`, and how the person's
+/// answer about it stands. Read now, and nothing is run or recorded.
+#[tauri::command]
+pub async fn muse_workspace_trust(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+) -> Result<crate::muse_trust::MuseTrust> {
+    let state = state.inner().clone();
+    blocking(move || crate::muse_trust::look(&state, Path::new(&root))).await
+}
+
+/// Agree to exactly the files the sheet showed, or take the answer back (`digest: null`). It
+/// decides the next start or resume in `root`; a session that is running keeps what it has.
+#[tauri::command]
+pub async fn muse_workspace_trust_answer(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    digest: Option<String>,
+    revision: i64,
+) -> Result<crate::muse_trust::MuseTrust> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || {
+        crate::muse_trust::answer(&state, Path::new(&root), digest.as_deref(), revision)
+    })
+    .await
+}
+
 /// The body of [`rules_evaluate`], with the four things it reads passed in.
 ///
 /// Separated for the reason [`inspect_line`] is: the claim worth testing is what a command
@@ -5580,11 +5675,11 @@ fn evaluate_action_on(
     ground: rules_engine::Ground,
     publish_guard: &dyn Fn() -> Option<crate::publish_guard::Guard>,
 ) -> EvaluationResult {
-    let expansion = aliases.expand_command_line(command);
-    let effective = if expansion.changed() {
-        expansion.expanded.as_str()
-    } else {
-        command
+    // This Mac's aliases are not another machine's (spec 057 FR-010).
+    let expansion = may_be_here(host).then(|| aliases.expand_command_line(command));
+    let effective = match &expansion {
+        Some(expansion) if expansion.changed() => expansion.expanded.as_str(),
+        _ => command,
     };
 
     // Two of the three arms are the user, and that is the settled answer rather than a
@@ -5625,18 +5720,18 @@ fn evaluate_action_on(
     let scanned = (may_be_here(host) && crate::publish_guard::scans(effective))
         .then(publish_guard)
         .flatten()
-        .and_then(|guard| {
+        .map(|guard| {
             let shown = serde_json::json!({ "command": effective });
             guard.check("Bash", &shown, cwd, crate::publish_guard::BUDGET)
-        });
-    let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
-    let mut decision = if let Some(refused) = scanned {
+        })
+        .unwrap_or(Ok(None));
+    let refused_by = (scanned.as_ref().err()).map(|refused| refused.authority.clone());
+    let noted = scanned.as_ref().ok().cloned().flatten();
+    let mut decision = if let Err(refused) = scanned {
         Decision::Deny {
             reason: refused.reason,
             matched_rule: None,
         }
-    } else if matches!(asker, Asker::Person) {
-        rules.evaluate(effective, ActionKind::Command, &ctx)
     } else {
         rules.evaluate_waiting(
             effective,
@@ -5645,9 +5740,13 @@ fn evaluate_action_on(
             &ctx,
             tervin_core::Answering::Policy,
             |request| {
-                origins.park(request.id.as_str(), trigger, command, (host, cwd), |id| {
-                    rules.is_pending(&tervin_core::RequestId::from_external(id))
-                })
+                request.scan_notice = noted;
+                // A person's own line leaves no origin: nothing follows from its answer here.
+                if !matches!(asker, Asker::Person) {
+                    origins.park(request.id.as_str(), trigger, command, (host, cwd), |id| {
+                        rules.is_pending(&tervin_core::RequestId::from_external(id))
+                    });
+                }
             },
         )
     };
@@ -5764,7 +5863,7 @@ fn evaluate_action_on(
 
     EvaluationResult {
         decision,
-        expansion: expansion.changed().then_some(expansion),
+        expansion: expansion.filter(|expansion| expansion.changed()),
         origin,
     }
 }
@@ -6456,6 +6555,11 @@ const EDITED: &str = "Original request denied because the user edited the comman
 /// The adapter passed the refusal on, but only the runtime knows whether it stopped the call.
 pub const DELIVERED: &str = "delivered";
 
+/// Said beside a request whose refusal reaches the agent and is not known to stop it (ACP 2,
+/// `ApprovalRequest::unconfirmed`), where the approval sheet's own wording is not on screen.
+pub const PASSED_ON: &str = "The agent waits for your answer and runs this itself. Tervin passes \
+     the answer on and cannot confirm that a refusal stops it.";
+
 /// What [`resolve_request`] answers, and records after `approved`, when the agent the approval
 /// was for had stopped waiting or gone, so it did not hear it.
 pub const UNDELIVERED: &str = "undelivered";
@@ -6874,6 +6978,10 @@ pub struct AgentsOverview {
     /// Whether each runtime takes an image with a prompt (#979), as `model_selection` is: the
     /// composer says so before a Thread has started.
     pub image_input: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// Each profile of an ACP agent: the version it is asked for, and what was seen of it.
+    pub acp: Vec<crate::acp_version::AcpProfile>,
+    /// The runtimes that speak it, so a row with no profile is known for one too.
+    pub acp_runtimes: Vec<String>,
     /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
     /// start one (#434).
     pub agent_programs: Vec<String>,
@@ -6991,6 +7099,12 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         .collect();
 
     Ok(AgentsOverview {
+        acp: crate::acp_version::rows(&state, &profiles.profiles),
+        acp_runtimes: adapters
+            .iter()
+            .filter(|a| a.protocol() == Some(agent_runtime::ProtocolFamily::Acp))
+            .map(|a| a.runtime_id().to_string())
+            .collect(),
         routing: routing_in_use(&profiles, &ProfileConfig::path()),
         agent_programs: agent_programs_for_restore(&profiles.profiles, &ProfileConfig::path()),
         default_profile: profiles.default_profile,
@@ -7040,6 +7154,24 @@ async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
     agent_runtime::registry::discover_snapshot(adapters).await
 }
 
+/// The found profiles worth offering: none the person has, and Muse Code only where discovery
+/// read its own version line, since another program can be named `muse` (spec 003 T013).
+fn offered(
+    candidates: Vec<ImportCandidate>,
+    existing: &[String],
+    discovered: &[agent_runtime::Discovery],
+) -> Vec<ImportCandidate> {
+    let muse = agent_runtime::muse::RUNTIME_ID;
+    let is_muse = discovered
+        .iter()
+        .any(|d| d.runtime_id == muse && d.available);
+    candidates
+        .into_iter()
+        .filter(|c| !existing.contains(&c.profile.id))
+        .filter(|c| c.profile.runtime_id != muse || is_muse)
+        .collect()
+}
+
 /// What is installed. Slow and failure-prone by nature, which is why it stands alone.
 #[tauri::command]
 pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsDiscovery> {
@@ -7057,14 +7189,8 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
         .iter()
         .map(|p| p.id.clone())
         .collect();
-
-    let import_candidates = blocking(move || {
-        Ok(agent_runtime::profile::import_candidates()
-            .into_iter()
-            .filter(|c| !existing.contains(&c.profile.id))
-            .collect::<Vec<_>>())
-    })
-    .await?;
+    let candidates = blocking(|| Ok(agent_runtime::profile::import_candidates())).await?;
+    let import_candidates = offered(candidates, &existing, &discovered);
 
     Ok(AgentsDiscovery {
         discovered,
@@ -7347,6 +7473,15 @@ pub fn add_acp_agent(
     let _changing = state.secret_address.changing();
     let mut config = state.profiles.read().clone();
     config.profiles.retain(|p| p.id != profile.id);
+    // Another profile of it may name no program, and would start the new one at the version that
+    // was confirmed for the old.
+    for other in config
+        .profiles
+        .iter_mut()
+        .filter(|p| p.runtime_id == runtime_id)
+    {
+        other.acp_protocol = None;
+    }
     config.profiles.push(profile);
     // Before it is registered, so a refused save leaves no agent behind (#1042).
     crate::secret_address::put_in_force(state, config)?;
@@ -7384,8 +7519,8 @@ fn added_acp_agent(
         // those, so arguments on both were passed twice.
         args: Vec::new(),
         note: "A user-configured agent. Discovery does not check that it speaks the Agent \
-               Client Protocol; in a session that does, Tervin Rules gate every action it \
-               asks about."
+               Client Protocol; in a session on ACP 1, Tervin Rules gate every action it asks \
+               about."
             .to_string(),
         install_hint: String::new(),
     };
@@ -7405,6 +7540,7 @@ fn added_acp_agent(
         keep_on_quit: false,
         model: None,
         permission_mode: None,
+        acp_protocol: None,
         badge: None,
         sensitive: false,
     };
@@ -7438,6 +7574,7 @@ fn built_in_named(runtime_id: &str) -> Option<String> {
 /// Codex are not ACP specs: a profile pointing them at another install is how two installs are
 /// driven, and is left alone.
 pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Result<()> {
+    refuse_muses_trust_flag(profile)?;
     // As it is: `ProfileConfig` read it trimmed and never blank here, the value every launch spawns.
     let binary = profile.binary.as_str();
     let Some(built_in) = agent_runtime::known_acp_agents()
@@ -7461,6 +7598,26 @@ pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Re
             tervin_core::paths::abbreviate(&ProfileConfig::path()),
             built_in.display_name,
             built_in.binary,
+        ),
+    ))
+}
+
+/// Refuse a profile that starts Muse, by any adapter, already trusting the workspace: only the
+/// sheet over the project's own files gives that. Muse's own adapter refuses it as well, with
+/// everything else a Muse spawn may not carry.
+fn refuse_muses_trust_flag(profile: &AgentProfile) -> Result<()> {
+    if !agent_runtime::muse::runs(&profile.runtime_id, &profile.binary)
+        || !agent_runtime::muse::names_trust(&profile.args)
+    {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "muse_trust",
+        format!(
+            "Profile `{}` passes `--trust-workspace` to Muse. Tervin passes it only after you agree \
+             to the project's files, under Project files for Muse, so nothing was started. Take it \
+             out of the profile's arguments.",
+            profile.name
         ),
     ))
 }
@@ -7662,10 +7819,26 @@ pub fn save_profiles(
         if live.profiles != was.profiles || live.default_profile != was.default_profile {
             return Err(crate::secret_address::profiles_changed());
         }
+        let profiles = crate::acp_version::keep_confirmed(&live.profiles, profiles);
         live.replacing_profiles(profiles, default_profile)
     };
     let path = crate::secret_address::put_in_force(state, config)?;
     Ok(path.display().to_string())
+}
+
+/// Which ACP version a profile's next session asks its agent for. `shown` is the profile as the
+/// person read it, and one that changed since is refused.
+#[tauri::command]
+pub async fn agent_acp_version(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    version: u32,
+    shown: AgentProfile,
+) -> Result<Vec<crate::acp_version::AcpProfile>> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || crate::acp_version::choose(&state, &id, version, &shown)).await
 }
 
 // ============================================================ thread worktrees
@@ -9846,6 +10019,7 @@ fn thread_launch_config(
     // different installs.
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
+    config.acp_protocol = profile.acp_protocol;
     if request.read_only {
         config.disallowed_tools = agent_runtime::claude::read_only_disallowed();
     }
@@ -9914,6 +10088,14 @@ pub(crate) async fn register_launched_thread(
     thread.git_branch = placement.worktree().map(|w| w.branch.clone());
     let capabilities = launched.session.capabilities();
     let permissions = launched.session.permissions();
+    let mut spoken = launched.session.session_metadata().protocol;
+    if let Some(seen) = spoken.clone() {
+        let (store, profile) = (state.store.clone(), profile.clone());
+        off_the_loop("recording an agent's protocol version", move || {
+            crate::acp_version::record(&store, &profile, &seen);
+        })
+        .await;
+    }
 
     // The bodies behind each event's raw pointer. Taken before the session is
     // handed to the registry, because it can only be taken once.
@@ -9995,6 +10177,7 @@ pub(crate) async fn register_launched_thread(
         // database query on the path every event in the session travels.
         let task_title = thread.task_title.clone();
         let mut events = launched.events;
+        let spoke_under = profile.clone();
         tokio::spawn(async move {
             let mut bodies = agent_runtime::runtime::RawBodies::default();
 
@@ -10009,6 +10192,11 @@ pub(crate) async fn register_launched_thread(
                 }
                 app.tell("thread://event", &event);
                 crate::scf_runner::observe(&app_state, &thread_id, &event);
+
+                // Before the Block, whose Run reads it.
+                if let Some(row) = crate::ledger::rewrite_row(&thread_id, &event) {
+                    app_state.recorder.queue(move |rows| rows.audit(row));
+                }
 
                 // A command an agent ran is the same kind of thing as one you ran, so it
                 // becomes a Block — searchable and bookmarkable with the rest of your
@@ -10068,6 +10256,35 @@ pub(crate) async fn register_launched_thread(
                         }
                     })
                     .await;
+                }
+
+                // A turn's end, however it is said, is the first look after an answer the agent was
+                // given: the answer is on the session once it was written, which is after its own
+                // event.
+                if spoken.as_ref().is_some_and(|s| s.first_answer_at.is_none())
+                    && matches!(
+                        event.payload,
+                        tervin_core::EventPayload::ThreadCompleted { .. }
+                            | tervin_core::EventPayload::ThreadFailed { .. }
+                            | tervin_core::EventPayload::ThreadState {
+                                state: tervin_core::ThreadState::Idle,
+                            }
+                    )
+                {
+                    let session = app_state
+                        .threads
+                        .read()
+                        .get(&thread_id)
+                        .map(|t| t.session.clone());
+                    let now = session.and_then(|s| s.session_metadata().protocol);
+                    if let Some(seen) = now.filter(|s| s.first_answer_at.is_some()) {
+                        spoken = Some(seen.clone());
+                        let (store, profile) = (store.clone(), spoke_under.clone());
+                        off_the_loop("recording an agent's first answer", move || {
+                            crate::acp_version::record(&store, &profile, &seen);
+                        })
+                        .await;
+                    }
                 }
 
                 // `announces_state` rather than a match on `ThreadState`: the payload
@@ -10909,10 +11126,17 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     if state.profile(Some(&launch.profile_id)).is_none() {
         return Err(gone());
     }
+    // A list nobody has read since Tervin started refuses nothing: Muse's is read on a press, and
+    // the Thread ran on this model.
+    let listed = state
+        .agents
+        .read()
+        .get(&thread.agent.runtime_id)
+        .is_none_or(|runtime| !runtime.launch_options().models.is_empty());
     let resolved = resolve_launch_by_hand(
         state,
         Some(&launch.profile_id),
-        launch.model.as_deref(),
+        launch.model.as_deref().filter(|_| listed),
         launch.effort.as_deref(),
     )
     .map_err(|e| if e.code == "no_profile" { gone() } else { e })?;
@@ -10997,6 +11221,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
         ));
     }
 
+    refuse_muses_trust_flag(&profile)?;
     let mut config = LaunchConfig::new(id.clone(), placement.cwd().display().to_string());
     config.project = launch.project.clone();
     config.model = launch.model.clone();
@@ -11012,6 +11237,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     config.env.extend(crate::drive::thread_env(id.as_str()));
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
+    config.acp_protocol = profile.acp_protocol;
     if let Some(hold) = &hold {
         hold.apply(&mut config);
     }
@@ -11324,24 +11550,6 @@ pub async fn set_thread_mode(
     .await
 }
 
-/// Answer a question the Thread's runtime asked, from the person's press (spec 003 FR-010).
-///
-/// `answers` are the labels they chose. Reached only from a press: nothing in the host
-/// answers a question on anyone's behalf, and a runtime that asks none refuses.
-#[tauri::command]
-pub async fn thread_answer_question(
-    state: State<'_, Arc<AppState>>,
-    thread_id: String,
-    question_id: String,
-    answers: Vec<String>,
-) -> Result<()> {
-    let session = session_for(&state, &thread_id)?;
-    session
-        .answer_question(&question_id, answers)
-        .await
-        .map_err(|e| CommandError::new("answer_question", e))
-}
-
 /// The person started interacting with a question's card (review round 2's correction to
 /// spec 003: never sent on display). The runtime decides what that disarms; Muse stops a
 /// timed question's countdown, once, and not after it settled.
@@ -11359,7 +11567,10 @@ pub async fn thread_question_engaged(
 }
 
 /// Take a handle to a live session, releasing the registry lock immediately.
-fn session_for(state: &AppState, thread_id: &str) -> Result<Arc<dyn agent_runtime::AgentSession>> {
+pub(crate) fn session_for(
+    state: &AppState,
+    thread_id: &str,
+) -> Result<Arc<dyn agent_runtime::AgentSession>> {
     let id = ThreadId::from_external(thread_id.to_string());
     state
         .threads
@@ -15083,6 +15294,8 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         crate::state::WORKSPACE_CONSENT_BYTES_PREFIX,
         "workspace_dir_consent",
     ),
+    (crate::muse_trust::PREFIX, "muse_workspace_trust_answer"),
+    (crate::acp_version::SEEN_PREFIX, "an agent's session"),
     (crate::extensions::CONSENT_PREFIX, "extension_install"),
     (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
     (crate::extensions::ORIGIN_PREFIX, "extension_install"),
@@ -21261,6 +21474,41 @@ mod tests {
         assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
     }
 
+    /// Another program can be named `muse`, so its name on PATH is not enough (spec 003 T013).
+    #[test]
+    fn a_muse_profile_is_offered_only_where_discovery_read_muse_codes_own_version() {
+        let candidate = |id: &str| ImportCandidate {
+            profile: AgentProfile {
+                id: id.into(),
+                runtime_id: id.into(),
+                ..AgentProfile::default_claude()
+            },
+            source: String::new(),
+        };
+        let row = |available| agent_runtime::Discovery {
+            runtime_id: "muse".into(),
+            display_name: "Muse Code".into(),
+            available,
+            presence: agent_runtime::runtime::Presence::Observed,
+            checked_at: String::new(),
+            version: None,
+            path: None,
+            notes: Vec::new(),
+            capabilities: agent_runtime::muse::capabilities(),
+            endpoint: None,
+        };
+        let ids = |existing: &[String], available| -> Vec<String> {
+            let found = vec![candidate("codex"), candidate("muse")];
+            offered(found, existing, &[row(available)])
+                .into_iter()
+                .map(|c| c.profile.id)
+                .collect()
+        };
+        assert_eq!(ids(&[], true), ["codex", "muse"]);
+        assert_eq!(ids(&[], false), ["codex"]);
+        assert_eq!(ids(&["muse".into()], true), ["codex"]);
+    }
+
     #[test]
     fn the_routing_answer_counts_what_is_loaded_and_carries_the_files_refusal() {
         let dir = tempfile::tempdir().unwrap();
@@ -22423,6 +22671,44 @@ mod tests {
                 .find(|r| r.decision.as_deref() == Some("denied"))
                 .expect("the refusal is recorded");
             assert_eq!(denied.authority.as_deref(), Some("publish-guard"));
+        }
+
+        #[test]
+        fn a_missing_scan_config_is_said_on_the_request_whoever_asked() {
+            // Spec 026 T013.
+            let dir = tempfile::tempdir().unwrap();
+            let script = dir.path().join("guard");
+            let said = r#"cat >/dev/null; printf '{"systemMessage":"has no config"}'"#;
+            std::fs::write(&script, said).unwrap();
+            let guard = || {
+                Some(crate::publish_guard::Guard {
+                    node: "/bin/sh".into(),
+                    script: script.clone(),
+                    env: Vec::new(),
+                })
+            };
+            for asker in [Asker::Trigger("Release"), Asker::Step, Asker::Person] {
+                let (rules, store, origins) = gate();
+                let result = evaluate_action_on(
+                    LOCAL_HOST,
+                    &rules,
+                    &store,
+                    &origins,
+                    &aliases(),
+                    "git push origin main",
+                    "/Users/dev/proj",
+                    asker,
+                    rules_engine::Ground::default(),
+                    &guard,
+                );
+                let Decision::RequireApproval { request } = result.decision else {
+                    panic!("{:?}", result.decision);
+                };
+                assert_eq!(request.scan_notice.as_deref(), Some("has no config"));
+                let pending = rules.pending_requests();
+                assert_eq!(pending.len(), 1);
+                assert_eq!(pending[0].scan_notice.as_deref(), Some("has no config"));
+            }
         }
 
         #[test]

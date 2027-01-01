@@ -282,13 +282,15 @@ function agentsMdPerHost(file: api.InstructionFile, files: api.InstructionFile[]
   const beside = files.find(
     (f) => (f.kind === "claude_md" || f.kind === "claude_local") && f.scope.scope === "project_root",
   );
-  const claude = reads("claude-code")
-    ? "read"
-    : t("projectInstructions.ignoredIsPresent", { beside: beside ? KIND_LABEL[beside.kind] : "CLAUDE.md" });
-  return (
-    `Claude: ${claude}. Codex: ${reads("codex") ? "read" : "ignored"}. ` +
-    `Muse: ${reads("muse") ? t("projectInstructions.readAfterWorkspaceTrust") : "ignored"}.`
-  );
+  const read = t("projectInstructions.read");
+  const ignored = t("projectInstructions.ignored");
+  return t("projectInstructions.perHost", {
+    claude: reads("claude-code")
+      ? read
+      : t("projectInstructions.ignoredIsPresent", { beside: beside ? KIND_LABEL[beside.kind] : "CLAUDE.md" }),
+    codex: reads("codex") ? read : ignored,
+    muse: reads("muse") ? t("projectInstructions.readAfterWorkspaceTrust") : ignored,
+  });
 }
 
 /**

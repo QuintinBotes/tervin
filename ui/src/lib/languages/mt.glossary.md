@@ -70,3 +70,17 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | verdett | |
 | waiting on you | jistennik | |
 | window | tieqa | |
+| squash | squash | |
+| well | terminal | |
+| tile | madum | |
+| surface | superfiċje | |
+| match | tqabbil | |
+| floating | fluttwanti | |
+| docked | ankrat | |
+| exited | spiċċa | |
+| attachment | anness | |
+| cell | ċellola | |
+| fingerprint | marka tas-saba' | |
+| flaky | instabbli | |
+| Ready | Pront | |
+| Done | Lest | |

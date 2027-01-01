@@ -89,7 +89,7 @@ function OrbitAnswer({ runId, id, question, digest }: { runId: string; id: strin
     setBusy(true);
     void api
       .questionResolve({ source: "orbit", questionRef: `${runId}#${id}`, shownSha256: digest, answer })
-      .then(({ decision }) => notice(t("orbit.question.recorded", { id: decision.foreign_id ?? "" })))
+      .then(({ decision }) => notice(t("orbit.question.recorded", { id: decision?.foreign_id ?? "" })))
       .catch((e: unknown) => notice(describeError(e)))
       .finally(() => setBusy(false));
   };

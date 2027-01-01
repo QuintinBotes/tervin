@@ -476,12 +476,11 @@ function Figure({
   // expansion is the field that truncates: "34%, Tervin 8%…" at a narrow window would
   // have dropped the "of 34%", which is the part that makes the share a claim rather
   // than a number.
-  const counted = `${share?.processes} ${share?.processes === 1 ? "process" : "processes"}`;
   const attributed =
     share && mine
       ? kind === "cpu"
-        ? t("readouts.ofThatIsTheTervin", { mine, machine, counted })
-        : t("readouts.ofThatIsTheResident", { mine, machine, counted })
+        ? t("readouts.shareOfProcessors", { mine, machine, n: share.processes })
+        : t("readouts.shareOfMemory", { mine, machine, n: share.processes })
       : t("readouts.nothingTervinStartedIsRunning");
 
   return (

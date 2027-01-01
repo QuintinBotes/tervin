@@ -166,7 +166,7 @@ import {
 // it here: what a run does is reported through {@link TriggerRunPorts.say} rather than
 // written into the store, for the reason this file's header gives about `stepRun`.
 import { describeError } from "./store";
-import { t } from "./strings";
+import { listed, t } from "./strings";
 
 /**
  * How long after a trigger's own run finishes before that trigger may run again.
@@ -460,7 +460,7 @@ export function runTriggerCommands(
     // Counted, and no more than counted. Whether a `start_thread` asked to attach the
     // matched command's output is not on this event and is not guessed at here: the
     // panel shows it per action, beside the pattern that fires it.
-    const asked = [
+    const asked = listed([
       run > 0 ? (run === 1 ? t("triggers.runACommand2") : t("triggers.runCommands", { run })) : null,
       startThread > 0
         ? startThread === 1
@@ -468,8 +468,7 @@ export function runTriggerCommands(
           : t("triggers.startThreads", { startThread })
         : null,
     ]
-      .filter((part): part is string => part !== null)
-      .join(" and ");
+      .filter((part): part is string => part !== null));
     const { hold, because, then } = WITHHELD[reason];
     // Only where the host says this trigger was consented to once: a clone, or a pull nobody
     // has read, must not be able to stop the user's own.
@@ -1584,12 +1583,11 @@ export function projectHold(
   if (threads > 0) held.push(t("triggers.threadsItStarts", { n: threads }));
   if (consent.state === "other_files") {
     return (
-      t("triggers.withheldThisProjectsTervinIs", { held: held.join(" and ") })
+      t("triggers.withheldThisProjectsTervinIs", { held: listed(held) })
     );
   }
-  const again = consent.state === "stale" ? " again" : "";
   return (
-    t("triggers.offUntilThisProjectsTervin", { again, held: held.join(" and ") })
+    t(consent.state === "stale" ? "triggers.offUntilApprovedAgain" : "triggers.offUntilApproved", { held: listed(held) })
   );
 }
 

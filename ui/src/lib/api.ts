@@ -35,6 +35,18 @@ export type BlockStatus =
   | "interrupted"
   | "unknown";
 
+/** A status in the interface's language. A notebook's comes out of a file, so another word is shown as written. */
+export function blockStatusWord(status: string): string {
+  switch (status) {
+    case "running": return t("blockStatus.running");
+    case "succeeded": return t("blockStatus.succeeded");
+    case "failed": return t("blockStatus.failed");
+    case "interrupted": return t("blockStatus.interrupted");
+    case "unknown": return t("blockStatus.unknown");
+    default: return status;
+  }
+}
+
 export type Severity = "error" | "warning" | "info" | "hint";
 
 export interface TestSummary {
@@ -475,6 +487,11 @@ export interface ApprovalRequest {
   reason: string;
   interceptable: boolean;
   /**
+   * The agent waits for the answer and then acts itself, and nothing in its protocol confirms that
+   * a refusal stopped it (ACP 2). `interceptable` stays true, because the answer does reach it.
+   */
+  unconfirmed?: boolean;
+  /**
    * When the thing that asked stops waiting, if it ever does.
    *
    * **Absent means it waits for as long as you take** — an ACP agent blocked on
@@ -500,6 +517,8 @@ export interface ApprovalRequest {
   call_id?: string;
   /** How the runtime split the command (spec 003). Text for the person: it decided nothing. */
   stages?: CommandStage[];
+  /** What publish-guard said without refusing (spec 026). Absent is not "checked and clean". */
+  scan_notice?: string;
 }
 
 /** Mirrors `CommandStage` in `crates/rules-engine/src/policy.rs`. */
@@ -739,6 +758,8 @@ export interface AgentProfile {
   permission_mode?: string | null;
   badge?: string | null;
   sensitive: boolean;
+  /** The ACP version a person confirmed for it. Absent is 1. Only the host writes it. */
+  acp_protocol?: number;
 }
 
 /**
@@ -905,6 +926,17 @@ export interface LaunchOptions {
   modes: LaunchChoice[];
 }
 
+/** Mirrors `AcpProfile` in `crates/tervin-app/src/acp_version.rs`. History, never a capability. */
+export interface AcpProfile {
+  profile_id: string;
+  runtime_id: string;
+  version: number;
+  /** What starts it, quoted as a shell would read it. */
+  program: string;
+  last_session_at: string | null;
+  first_answer_at: string | null;
+}
+
 export interface AgentsOverview {
   profiles: AgentProfile[];
   default_profile: string | null;
@@ -928,6 +960,10 @@ export interface AgentsOverview {
    * refusal.
    */
   model_selection: Record<string, CapabilityLevel>;
+  /** The runtimes that speak the Agent Client Protocol. */
+  acp_runtimes?: string[];
+  /** Each profile of one: the version it is asked for, and what was seen of it. */
+  acp?: AcpProfile[];
   /** Whether each runtime can fork a Thread, as {@link model_selection} is. Absent is "not known". */
   forks?: Record<string, CapabilityLevel>;
   /** Whether each runtime takes a picture with a prompt, as {@link model_selection} is. Absent is "not known". */
@@ -1168,6 +1204,8 @@ export interface HookRun {
   message?: string | null;
   /** True for Tervin's own permission gate, not the user's configuration. */
   is_tervin: boolean;
+  /** The input the hook answered to run in place of the call's own (#824). */
+  updated_input?: Record<string, unknown>;
 }
 
 /** One event Tervin's own hook is registered on, and whether a valid call for it arrived. */
@@ -1218,6 +1256,8 @@ export interface SessionMetadata {
   plugins?: string[];
   /** The skills the runtime says it found, by name (spec 038 T014): found, not used. */
   skills?: string[];
+  /** Muse: whether Tervin started it with `--trust-workspace`. Null where nothing asks. */
+  workspace_trusted?: boolean | null;
 }
 
 /** Mirrors `agent_runtime::ProtocolSeen`. */
@@ -2480,6 +2520,8 @@ export interface Trace {
   reported?: OrbitTimelineLine[] | null;
   /** What a sidecar's own Run kept on a Task's board, dropped ones too; outside the seal (#829). */
   findings?: KeptFinding[];
+  /** What another hook did to the Run's command, from the audit log; outside the seal (#824). */
+  rewritten?: string;
   event_rows_read: number;
   event_limit: number;
   event_limit_reached: boolean;
@@ -2568,6 +2610,8 @@ export type LedgerVerification =
 /** A ledger row, with who refused it and why where the audit log says. The seal covers neither. */
 export interface LedgerRow extends SealedRun {
   refusal?: { by: string; detail: string };
+  /** What another hook did to the command, where one answered on it (#824). */
+  rewritten?: string;
 }
 
 export const ledgerRecent = (limit?: number) =>
@@ -3459,6 +3503,13 @@ export interface BreakerPhase {
 
 export const circuitBreakerPhases = () => invoke<BreakerPhase[]>("circuit_breaker_phases");
 
+/** One entry of circuit-breaker's own log. Every field but these two depends on the event. */
+export type BreakerLogEntry = { at?: unknown; event?: unknown } & Record<string, unknown>;
+
+/** The log of the session that was open during a Run, or null where Tervin cannot say one was. */
+export const circuitBreakerRunLog = (runId: string) =>
+  invoke<BreakerLogEntry[] | null>("circuit_breaker_run_log", { runId });
+
 /** What only a person may tell the session. Answers with what `cb` said. */
 export const circuitBreakerVerb = (project: string, root: string | null, verb: "acknowledge" | "interrupt" | "end", hypothesis: string | null) =>
   invoke<string>("circuit_breaker_verb", { project, root, verb, hypothesis });
@@ -4228,6 +4279,44 @@ export const rulesProject = () => invoke<ProjectPolicy>("rules_project");
 export const rulesProjectAnswer = (root: string, digest: string | null) =>
   invoke<ProjectPolicy>("rules_project_answer", { root, digest });
 
+/** One file a project brings that Muse Code may load once the workspace is trusted. */
+export interface MuseProjectFile {
+  /** From the repository's root. */
+  path: string;
+  /** Where its bytes are, when a link on the way led elsewhere. */
+  link: string | null;
+  bytes: number;
+  /** SHA-256 of its bytes. */
+  digest: string;
+}
+
+/** What Muse may load in one folder, and how the person's answer stands on it (spec 003 US4.2). */
+export interface MuseTrust {
+  root: string;
+  files: MuseProjectFile[];
+  /** Why these files cannot be agreed to. */
+  problems: string[];
+  /** The folder the files' paths start from; empty where there is no repository. */
+  repository: string;
+  digest: string;
+  agreeable: boolean;
+  standing: "unasked" | "given" | "stale";
+  at: string | null;
+  /** The project whose answer stands here, for a checkout Tervin cut from it. */
+  through: string | null;
+  changed: string[];
+  added: string[];
+  removed: string[];
+  revision: number;
+}
+
+/** Read what Muse may load when it is started in `root`. Runs and records nothing. */
+export const museWorkspaceTrust = (root: string) =>
+  invoke<MuseTrust>("muse_workspace_trust", { root });
+/** Agree to exactly the files the sheet showed, or take the answer back with `null`. */
+export const museWorkspaceTrustAnswer = (root: string, digest: string | null, revision: number) =>
+  invoke<MuseTrust>("muse_workspace_trust_answer", { root, digest, revision });
+
 /** One thing Proofmesh found, where it is. Its text, cleaned by the host and drawn as text. */
 export interface ImpactPlace {
   name: string;
@@ -4473,6 +4562,10 @@ export const auditUnrecorded = () => invoke<AuditRecord[]>("audit_unrecorded");
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
 
+/** The ACP version `shown` asks its agent for from its next session on. Refused if it changed. */
+export const agentAcpVersion = (shown: AgentProfile, version: 1 | 2) =>
+  invoke<AcpProfile[]>("agent_acp_version", { id: shown.id, version, shown });
+
 /** An agent host whose plugin list Tervin reads (spec 004). */
 export type PluginHost = "claude" | "codex" | "muse";
 
@@ -4526,6 +4619,8 @@ export interface HostPlugins {
   muse_marketplaces: Array<{ name: string; url: string | null }> | null;
   /** Muse's skills for the open project, and its own words where it skipped them. */
   muse_skills: { names: string[]; said: string[] } | null;
+  /** The same, as Codex's app-server lists them. */
+  codex_skills: { names: string[]; said: string[] } | null;
   /** RFC 3339. */
   read_at: string;
 }
@@ -5334,12 +5429,15 @@ export const threadsRecent = (limit?: number) =>
 export const threadSetPermissionMode = (threadId: string, mode: string) =>
   invoke<void>("thread_set_permission_mode", { threadId, mode });
 
+/** A question an agent's runtime asked, named as `question_resolve` takes it (spec 032). */
+export const agentQuestionRef = (threadId: string, questionId: string) => `${threadId}#${questionId}`;
+
 /**
- * Answer a question the Thread's runtime asked, with the labels the person chose (spec 003
- * FR-010). Only a press calls this: the window answers nothing on anyone's behalf.
+ * Whether an agent's question can be answered now, from the session that asked it. Rejects with
+ * why not; what it answers with is the digest {@link questionResolve} takes back.
  */
-export const threadAnswerQuestion = (threadId: string, questionId: string, answers: string[]) =>
-  invoke<void>("thread_answer_question", { threadId, questionId, answers });
+export const agentQuestion = (questionRef: string) =>
+  invoke<{ text_sha256: string }>("agent_question", { questionRef });
 
 /**
  * The person started interacting with a question's card: focus moved into it, or a key or a
@@ -7756,6 +7854,25 @@ export const remoteReadAgree = (shown: HostReadSheet) => invoke<string>("remote_
 export const remoteRead = (session: string, agreement: string, ask: HostAsk) =>
   invoke<HostReadAnswer>("remote_read", { session, agreement, ask });
 
+/** How a line for a kept shell ended. `typed` is not that it ran: nothing sees that there. */
+export type HostLineEnd =
+  | { kind: "typed" | "unknown"; host: string }
+  | { kind: "denied" | "not_typed"; reason: string };
+
+/**
+ * One line the person ran, for a shell kept on a host: the host puts it to them and types it there
+ * itself on approval (spec 057, slice 4). `held` hears the request's id once it waits.
+ */
+export function remoteShellLine(
+  pane: string,
+  command: string,
+  held: (requestId: string) => void,
+): Promise<HostLineEnd> {
+  const channel = new Channel<string>();
+  channel.onmessage = held;
+  return invoke<HostLineEnd>("remote_shell_line", { pane, command, held: channel });
+}
+
 /** The Tasks of a kept shell's folder, and which folder on which machine (spec 057, slice 3). */
 export interface HostBoard {
   alias: string;
@@ -8399,7 +8516,7 @@ export interface SpecCriterion {
  * Who asked a question a person answers here (spec 032). Bound to `DecisionSource` in
  * `crates/tervin-work/src/model.rs` by `the_question_sources_the_row_draws_are_the_ones_the_record_stores`.
  */
-export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit", "clarify"] as const;
+export const DECISION_SOURCES = ["tervin-spec", "speckit-marker", "orbit", "clarify", "agent"] as const;
 export type DecisionSource = (typeof DECISION_SOURCES)[number];
 
 /** A recorded answer, as a row draws it. */
@@ -8459,7 +8576,8 @@ export interface GrillView {
 
 /** What a Resolve recorded, and the Spec read again after it (null, and why, where that read failed). */
 export interface QuestionResolved {
-  decision: DecisionView;
+  /** Null only for an agent's question asked with others: held, unsent, until each has an answer. */
+  decision: DecisionView | null;
   spec: SpecDetail | null;
   reread_problem: string | null;
 }
@@ -8540,7 +8658,18 @@ export interface TraceRow {
   test_keys: string[];
   tag: string;
   sub: string;
+  /** The execution behind a Warden word. */
+  execution_id: string | null;
 }
+
+/** A Spec's rows with Warden's answers, and the Run that made each execution still known here. */
+export interface WardenTrace {
+  rows: TraceRow[];
+  runs: Record<string, string>;
+}
+/** On a press only: runs the Warden CLI at `shown`, and nothing where that is not it any more. */
+export const specTraceWarden = (specId: string, shown: string) =>
+  invoke<WardenTrace>("spec_trace_warden", { specId, shown });
 
 /** What `specApprove` did, or why it did nothing. */
 export interface SpecApproval {
@@ -8659,6 +8788,8 @@ export const questionResolve = (answer: {
   shownSha256: string;
   chosenOption?: string | null;
   answer: string;
+  /** The labels picked, exactly as offered: an agent's question only, which can take several. */
+  labels?: string[];
 }) => invoke<QuestionResolved>("question_resolve", { answer });
 
 /**
@@ -9685,10 +9816,28 @@ export interface WardenProbe {
   cli: string;
   found: boolean;
   store: string;
+  store_found: boolean;
   version: string | null;
   note: string | null;
 }
 export const wardenProbe = (shown: string | null) => invoke<WardenProbe>("warden_probe", { shown });
+
+/** Warden's answer about its whole store (spec 019 US4). `status` is Warden's own word. */
+export interface WardenOverview {
+  store: string;
+  requirements: {
+    id: string;
+    title: string;
+    status: string;
+    linked_keys: string[];
+    unlinked_keys: string[];
+    latest: { execution_id: string; started_at: string } | null;
+  }[];
+  flaky: { key: string; quarantined: boolean; quarantine_events: number }[];
+}
+/** On a press only, as `specTraceWarden`. */
+export const wardenCoverage = (shown: string, store: string) =>
+  invoke<WardenOverview>("warden_coverage", { shown, store });
 /** A person's own note, approved by the press. Refused if `project` is no longer the open one. */
 export const memoryAppend = (project: string, text: string) =>
   invoke<NoteChange>("memory_append", { project, text });

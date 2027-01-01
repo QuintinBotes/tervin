@@ -13,9 +13,14 @@ use serde_json::Value;
 ///
 /// Read from `initialize` on Muse Code 1.5.5 (1.5.5-R11585.1) on 2026-12-26. The schema
 /// calls a different one "a warning condition, not an error", so a host that reports
-/// another continues and says so ([`InitializeResult::schema_drift`]).
+/// another continues and says so ([`InitializeResult::drift`]).
 pub const TESTED_FINGERPRINT: &str =
     "sha256:3021e84b1e324a9e5b68e24ad3434460aaee7c2c767f0bfe8fc862901f4b54d1";
+
+/// The release the gate was seen to hold on, once (research R12). Another may keep the schema
+/// and change what its profile asks about.
+pub const TESTED_VERSION: &str = "1.5.5";
+const TESTED_SCHEMA_VERSION: &str = "1";
 
 /// `initialize`'s result, the members this adapter uses.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -47,11 +52,18 @@ pub struct SchemaInfo {
 }
 
 impl InitializeResult {
-    /// The Thread panel's drift line (spec US1.5), or `None` on the tested schema.
-    pub fn schema_drift(&self) -> Option<String> {
-        let installed = &self.schema.fingerprint;
-        (installed != TESTED_FINGERPRINT)
-            .then(|| format!("schema {installed} differs from {TESTED_FINGERPRINT}"))
+    /// How this host differs from the one Tervin was tested on (spec US1.5), or `None`.
+    pub fn drift(&self) -> Option<String> {
+        let differs = |what: &str, installed: &str, tested: &str| {
+            (installed != tested)
+                .then(|| format!("{what} {installed} differs from the tested {tested}"))
+        };
+        let version = differs("version", &self.server_info.version, TESTED_VERSION);
+        let schema = differs("schema", &self.schema.fingerprint, TESTED_FINGERPRINT);
+        let numbered = self.schema.version.to_string();
+        let numbered = differs("schema version", &numbered, TESTED_SCHEMA_VERSION);
+        let said: Vec<String> = version.into_iter().chain(numbered).chain(schema).collect();
+        (!said.is_empty()).then(|| said.join(" and "))
     }
 }
 
@@ -212,7 +224,8 @@ impl ApprovalRequest {
     ///
     /// Matched on the exact `decision` and `scope` words, never on a choice id, a prefix or
     /// a position: an allowance is `approved` for `once`, so no answer Tervin sends outlives
-    /// the request a person read, and a refusal is `denied`, preferring `once`.
+    /// the request a person read, and a refusal is `denied` for `once`, or else an
+    /// `abort` for `once`, which allows nothing either.
     /// `deniedPolicyAmendment` and every word Tervin does not know are never picked.
     pub fn decide(
         &self,
@@ -220,17 +233,18 @@ impl ApprovalRequest {
         reason: Option<&str>,
         command_id: &str,
     ) -> Result<Value, String> {
-        let offered = |decision: &str, scope: Option<&str>| {
+        // A choice for longer than once would outlive the request a person read.
+        let offered = |decision: &str| {
             self.available_choices
                 .iter()
-                .find(|c| c.decision == decision && scope.is_none_or(|s| c.scope == s))
+                .find(|c| c.decision == decision && c.scope == "once")
         };
         let choice = if allow {
-            offered("approved", Some("once"))
-                .ok_or("Muse offered no choice that allows this once")?
+            offered("approved").ok_or("Muse offered no choice that allows this once")?
         } else {
-            offered("denied", Some("once"))
-                .or_else(|| offered("denied", None))
+            offered("denied")
+                // Muse 1.5.5 offers a shell command's "Reject" as `abort` and no `denied`.
+                .or_else(|| offered("abort"))
                 .ok_or("Muse offered no refusal")?
         };
         let mut params = serde_json::json!({
@@ -414,6 +428,45 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_for_the_session_is_passed_over_for_one_that_refuses_once() {
+        let session =
+            json!({"choiceId": "s", "decision": "denied", "scope": "session", "label": "Never"});
+        let once =
+            json!({"choiceId": "o", "decision": "abort", "scope": "once", "label": "Reject"});
+        let sent = shell_request(json!([session, once])).decide(false, None, "c");
+        assert_eq!(sent.unwrap()["choiceId"], "o");
+        let sent = shell_request(json!([session])).decide(false, None, "c");
+        assert_eq!(sent, Err("Muse offered no refusal".to_string()));
+    }
+
+    #[test]
+    fn a_reject_offered_only_as_abort_is_sent_and_never_for_an_allowance() {
+        // What Muse 1.5.5 offered for `touch` on `:ask-me`, seen live on 2026-12-29.
+        let offered = json!([
+            {"choiceId": "allow_once", "decision": "approved", "scope": "once", "label": "Allow once"},
+            {"choiceId": "allow_local_prefix", "decision": "approvedPolicyAmendment", "scope": "localPersistent", "label": "Always allow"},
+            {"choiceId": "abort", "decision": "abort", "scope": "once", "label": "Reject", "acceptsFeedback": true},
+        ]);
+        let sent = shell_request(offered)
+            .decide(false, Some("no"), "c")
+            .unwrap();
+        assert_eq!(
+            (&sent["choiceId"], &sent["feedback"]),
+            (&json!("abort"), &json!("no"))
+        );
+
+        let both = json!([
+            {"choiceId": "abort", "decision": "abort", "scope": "once", "label": "Reject"},
+            {"choiceId": "x-deny", "decision": "denied", "scope": "once", "label": "Deny"},
+        ]);
+        let sent = shell_request(both).decide(false, None, "c").unwrap();
+        assert_eq!(sent["choiceId"], "x-deny");
+
+        let only = json!([{"choiceId": "abort", "decision": "abort", "scope": "once"}]);
+        assert!(shell_request(only).decide(true, None, "c").is_err());
+    }
+
+    #[test]
     fn feedback_is_sent_only_when_the_choice_accepts_it() {
         let silent =
             json!([{"choiceId": "x-deny", "decision": "denied", "scope": "once", "label": "Deny"}]);
@@ -485,7 +538,8 @@ mod tests {
         assert_eq!(init.server_info.version, "1.5.5");
         assert_eq!(init.schema.version, 1);
         assert_eq!(init.schema.fingerprint, TESTED_FINGERPRINT);
-        assert_eq!(init.schema_drift(), None);
+        assert_eq!(init.server_info.version, TESTED_VERSION);
+        assert_eq!(init.drift(), None);
         assert_eq!(init.session_durability.as_deref(), Some("durable"));
         assert_eq!(init.sandbox_availability.as_deref(), Some("unavailable"));
         // The host sent no reason, and none is made up for it.
@@ -499,8 +553,28 @@ mod tests {
         answer["schema"]["fingerprint"] = json!(other);
         let init: InitializeResult = serde_json::from_value(answer).unwrap();
         assert_eq!(
-            init.schema_drift(),
-            Some(format!("schema {other} differs from {TESTED_FINGERPRINT}"))
+            init.drift(),
+            Some(format!(
+                "schema {other} differs from the tested {TESTED_FINGERPRINT}"
+            ))
+        );
+    }
+
+    #[test]
+    fn another_release_on_the_same_schema_is_said_to_differ() {
+        let mut answer = result(0);
+        answer["serverInfo"]["version"] = json!("1.5.6");
+        let init: InitializeResult = serde_json::from_value(answer).unwrap();
+        assert_eq!(
+            init.drift().as_deref(),
+            Some("version 1.5.6 differs from the tested 1.5.5")
+        );
+        let mut answer = result(0);
+        answer["schema"]["version"] = json!(2);
+        let init: InitializeResult = serde_json::from_value(answer).unwrap();
+        assert_eq!(
+            init.drift().as_deref(),
+            Some("schema version 2 differs from the tested 1")
         );
     }
 

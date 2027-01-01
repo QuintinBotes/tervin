@@ -1,11 +1,9 @@
 //! Muse Code, over the Muse Session Protocol (spec 003).
 //!
 //! Discovery, the declarations, and [`MuseRuntime`], which holds one `muse serve` per
-//! Thread over its stdio. **Nothing registers it**, and a launch is refused until the
-//! gating permission profile is known: which of the host's profiles asks Tervin about a
-//! stage no saved rule allows can only be seen in a real model turn on the person's own
-//! configuration (spec 003 T002, research R9), and a session started on the host default
-//! may start on `:unrestricted`. Tests start it on a profile they name.
+//! Thread over its stdio. The registry starts it on [`GATING_PROFILE`]. A runtime given no
+//! profile refuses every launch, because a session started on the host's default starts where
+//! an AI answers, or on `:unrestricted`. Tests start it on a profile they name.
 //!
 //! `~/.local/bin/muse` is a launcher script that checks for an update on every
 //! invocation, with `curl` in the background, unless `MUSE_NO_AUTO_UPDATE=1`
@@ -13,19 +11,21 @@
 //! here, so nothing Tervin starts reaches the network on the launcher's account.
 
 pub mod normalize;
+pub mod project_files;
 pub mod protocol;
 
 use crate::path::Located;
 use crate::runtime::{
     AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession, OneText,
     PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
-    SessionMetadata,
+    SessionMetadata, TakenAnswer,
 };
 use async_trait::async_trait;
 use normalize::MuseNormalizer;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -42,6 +42,14 @@ pub(crate) const BINARY: &str = "muse";
 
 /// The variable the launcher reads before it checks for an update (research R1).
 pub const NO_AUTO_UPDATE: (&str, &str) = ("MUSE_NO_AUTO_UPDATE", "1");
+
+/// The permission profile every session the app starts names.
+///
+/// What was seen is one thing: on Muse Code 1.5.5, on this profile, one shell command was put
+/// to Tervin, refused and credited, and did not run (spec 003 research R12). Muse's own words
+/// for the profile leave other stages unasked, workspace edits among them, so nothing here or
+/// in the interface says that everything is asked.
+pub const GATING_PROFILE: &str = ":ask-me";
 
 /// How long `muse --version` gets. The ACP adapter's bound for the same probe: the
 /// answer is a printed constant, and five seconds is a binary that is not answering.
@@ -135,8 +143,9 @@ async fn discovery_for(located: Located) -> Discovery {
 
 /// What the adapter can do, each gap with its reason (spec FR-004).
 ///
-/// Nothing is `Supported`: no Muse session has been observed through Tervin, and a
-/// level rises only on an observation. Each note names the one that would raise it.
+/// Nothing is `Supported` before a session: the gate was seen to hold for one command on one
+/// version (research R12), which is no claim about the next session, so the bridge rises in
+/// the session that shows it. Each other note names what has not been seen.
 pub fn capabilities() -> Capabilities {
     let unobserved = |what: &str| {
         CapabilityLevel::partial(format!(
@@ -160,15 +169,17 @@ pub fn capabilities() -> Capabilities {
              bundle in the Thread's menu and paste it into a new Thread.",
         ),
         hold: CapabilityLevel::unsupported(
-            "Tervin keeps only Codex running when it closes, not Muse Code yet. Resume the Thread \
+            "Tervin keeps only Codex and Claude Code running when it closes, not Muse Code yet. Resume the Thread \
              when you open Tervin again.",
         ),
         tool_events: unobserved("Muse reports each tool call as a transcript item."),
         file_edits: unobserved("Muse reports each file change as an item's patch summary."),
         native_permission_bridge: CapabilityLevel::partial(
             "Muse asks Tervin through approval/request; unproven until the first request is \
-             answered in this session. Muse's own saved rules and its approval judge can also \
-             settle a request, and those are Muse's decisions, not Tervin's.",
+             answered in this session. Seen so far: one refused shell command, on Muse Code \
+             1.5.5. Muse's profile can let it edit files in the workspace without asking, and \
+             its own saved rules and its approval judge can settle a request; those are Muse's \
+             decisions, not Tervin's.",
         ),
         mcp: unobserved("MCP servers are passed when the session starts."),
         hooks: unobserved(
@@ -227,12 +238,21 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 /// stderr lines and notes kept as diagnostics; the bound the Codex adapter uses.
 const MAX_DIAGNOSTICS: usize = 40;
 
+/// Whether a profile runs Muse Code: by the adapter it names, or by its program's name under any
+/// other, as `isolation::container_hold` reads Claude Code.
+pub fn runs(runtime_id: &str, binary: &str) -> bool {
+    runtime_id == RUNTIME_ID
+        || std::path::Path::new(binary)
+            .file_name()
+            .is_some_and(|name| name == BINARY)
+}
+
 /// Flags a profile's arguments may not carry onto a Muse spawn, each because it removes
 /// what the gate or the record depends on: the sandbox, shell or write limits, the
 /// durable session a parked request lives in, the single stdio client, the approval
-/// prompts, or workspace trust, which waits for its own consent (spec US4.2). `-c` sets any
+/// prompts, or workspace trust, which only [`AskTrust`]'s answer may pass (spec US4.2). `-c` sets any
 /// one of Muse's settings, those among them, so it is refused whole (research R11).
-const REFUSED_FLAGS: [&str; 18] = [
+const REFUSED_FLAGS: [&str; 19] = [
     "--disable-sandbox",
     "--disable-shell",
     "--disable-write",
@@ -242,6 +262,7 @@ const REFUSED_FLAGS: [&str; 18] = [
     "--yolo",
     "--disable-approval",
     "--approval-mode",
+    "--approval-judge",
     "--permission-profile",
     "--trust-workspace",
     "--allow-workspace-trust",
@@ -258,15 +279,56 @@ const REFUSED_FLAGS: [&str; 18] = [
 /// this machine (research R10); ten seconds is fifteen times the slowest.
 const MODELS_BUDGET: Duration = Duration::from_secs(10);
 
-/// Said where the picker would be while nobody has pressed the read. It names no control,
-/// because the window draws none yet (spec 009).
-const MODELS_UNREAD: &str = "Muse's models have not been read since Tervin started. A launch \
-    uses the model its profile names.";
+/// Said where the picker would be while nobody has pressed the read.
+const MODELS_UNREAD: &str = "Muse's models have not been read since Tervin started. Read them in \
+    Settings, Agent tools, Model providers. Until then a launch uses the model its profile names.";
+
+/// Whether the person agreed to what a project brings for Muse to load: the digest of
+/// [`project_files::read`] they agreed to, or why the session starts untrusted.
+///
+/// Asked just before every spawn with the folder Muse is started in and, for a resume, the
+/// session. The app's to answer, so nothing in a [`LaunchConfig`] can.
+pub type AskTrust =
+    Arc<dyn Fn(&Path, Option<&str>) -> std::result::Result<String, String> + Send + Sync>;
+
+/// Passed on [`AskTrust`]'s answer alone.
+const TRUST_FLAG: &str = "--trust-workspace";
+
+/// Whether these arguments name the flag that only [`AskTrust`]'s answer may pass, for a caller
+/// that starts Muse by its program under another adapter.
+pub fn names_trust(args: &[String]) -> bool {
+    args.iter().any(|a| {
+        a.strip_prefix(TRUST_FLAG)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
+    })
+}
+
+/// What the Thread panel says of the gate, whose words were read off research R12's one
+/// request. [`trust_said`] follows it.
+const PANEL: &str = "Muse asks Tervin about what its permission profile and your saved Muse rules \
+    do not allow, and waits for the answer. The profile can let it edit files in the workspace \
+    without asking. Your saved rules can settle a request first, and so can Muse's approval judge, \
+    though in the one request seen so far, on Muse Code 1.5.5, the judge settled nothing. Those are \
+    Muse's decisions, not Tervin's.";
+
+/// What the Thread panel says of the project's own files, as this session was started.
+fn trust_said(trust: &std::result::Result<String, String>) -> String {
+    match trust {
+        Ok(_) => "You agreed to this project's Muse files, so Tervin started Muse with \
+            `--trust-workspace`. The project's hooks and MCP servers are programs that run with your rights, \
+            and Tervin does not ask you before one of them acts."
+            .into(),
+        Err(why) => format!(
+            "Tervin started Muse with the workspace untrusted: {why} Muse's documentation says it \
+             then does not load the project's own Muse skills, rules, hooks and MCP servers. Trust \
+             you saved in Muse yourself is not read here."
+        ),
+    }
+}
 
 /// Why a session is not started on the host's default profile.
-const NO_GATING_PROFILE: &str = "a Muse session yet: which of Muse's permission profiles asks \
-    Tervin before a stage no saved rule allows has not been observed, and \
-    Tervin does not start one on the host's default, which can be `:unrestricted`";
+const NO_GATING_PROFILE: &str = "a Muse session with no permission profile named: Tervin does \
+    not start one on the host's default, which can be `:unrestricted`";
 
 /// A fresh UUIDv7, the idempotency handle every MSP command carries. Written out because
 /// the workspace's `uuid` has no `v7` feature: 48 bits of Unix milliseconds, then the
@@ -284,14 +346,15 @@ fn uuid7() -> String {
     uuid::Uuid::from_u128(bits).to_string()
 }
 
-/// Muse Code as a runtime. Not registered: see the module header.
+/// Muse Code as a runtime.
 pub struct MuseRuntime {
     arbiter: Option<Arc<dyn PermissionArbiter>>,
-    /// The permission profile every session names on `session/start`. `None` until T002
-    /// observes which one gates, and a launch is refused while it is.
+    /// The permission profile every session names on `session/start`. A launch is refused
+    /// while it is `None`.
     gating_profile: Option<String>,
     /// What discovery and the model read resolve: `muse`, or an install a profile names.
     binary: String,
+    trust: Option<AskTrust>,
     /// The catalogue the person's press read, kept for the life of the app.
     models: Mutex<Option<protocol::ModelList>>,
 }
@@ -308,6 +371,7 @@ impl MuseRuntime {
             arbiter: None,
             gating_profile: None,
             binary: BINARY.to_string(),
+            trust: None,
             models: Mutex::new(None),
         }
     }
@@ -323,8 +387,14 @@ impl MuseRuntime {
         self
     }
 
+    /// Without one, every session starts untrusted.
+    pub fn with_trust(mut self, trust: AskTrust) -> Self {
+        self.trust = Some(trust);
+        self
+    }
+
     /// Start every session on this profile. Only a caller that knows the profile asks
-    /// Tervin may name it: today, a test.
+    /// Tervin may name it: the registry, with [`GATING_PROFILE`], and a test.
     pub fn with_gating_profile(mut self, profile: impl Into<String>) -> Self {
         self.gating_profile = Some(profile.into());
         self
@@ -421,6 +491,17 @@ impl MuseRuntime {
                 "`{flag}` on a Muse spawn: it removes what Tervin's gate or record depends on"
             )));
         }
+        // The arguments stand before `serve`, so a bare word there is another command or a prompt.
+        if let Some(word) = config
+            .extra_args
+            .iter()
+            .find(|a| !a.starts_with('-') || *a == "--")
+        {
+            return Err(Self::refuse(format!(
+                "`{word}` among a Muse profile's arguments: Tervin runs `muse serve`, and takes \
+                 only options there, with a value joined to its option as `--option=value`"
+            )));
+        }
         let profile = self
             .gating_profile
             .clone()
@@ -436,12 +517,28 @@ impl MuseRuntime {
         let binary = config.binary.clone().unwrap_or_else(|| BINARY.to_string());
         let program = crate::path::spawn_name_for(&binary, &config.env);
 
+        // The last thing before the spawn, so what changes after it has the least time to.
+        let trust = match self.trust.clone() {
+            // The list is this Mac's, and a container's Muse would read the container's files.
+            _ if config.isolation != tervin_core::Isolation::Worktree => {
+                Err("Tervin does not trust a project's files in a container.".into())
+            }
+            None => Err("nothing here can say that you agreed to them.".into()),
+            Some(ask) => {
+                let (cwd, session) = (config.cwd.clone(), resume.map(String::from));
+                tokio::task::spawn_blocking(move || ask(Path::new(&cwd), session.as_deref()))
+                    .await
+                    .unwrap_or_else(|_| Err("Tervin could not check them.".into()))
+            }
+        };
+
         let mut command = Command::new(&program);
         crate::runtime::apply_env(&mut command, &config.env);
         let mut child = command
             .env(NO_AUTO_UPDATE.0, NO_AUTO_UPDATE.1)
             .args(&config.extra_args)
             .arg("serve")
+            .args(trust.is_ok().then_some(TRUST_FLAG))
             .current_dir(&config.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -485,7 +582,11 @@ impl MuseRuntime {
             diagnostics: Mutex::new(Vec::new()),
             stderr_lines: Mutex::new(Vec::new()),
             session_id: Mutex::new(None),
-            metadata: Mutex::new(SessionMetadata::default()),
+            metadata: Mutex::new(SessionMetadata {
+                workspace_trusted: Some(trust.is_ok()),
+                ..SessionMetadata::default()
+            }),
+            trust,
             running: AtomicBool::new(true),
             stopped: AtomicBool::new(false),
             active_turn: Mutex::new(None),
@@ -500,6 +601,7 @@ impl MuseRuntime {
             drift: Mutex::new(None),
             prompts: Mutex::new(HashMap::new()),
             asks: tokio::sync::watch::channel(None).0,
+            over: tokio::sync::watch::channel(Over::default()).0,
             left_asking: Mutex::new(None),
         });
         tokio::spawn(read_stdout(stdout, shared.clone()));
@@ -634,6 +736,9 @@ impl AgentRuntime for MuseRuntime {
                 Some(list) if list.models.is_empty() => list.source_note(),
                 Some(_) => None,
             },
+            // Observed on 1.5.5 in tests/muse_session.rs:
+            // `stopping_the_real_host_in_the_middle_of_a_command_ends_the_command_too`.
+            observed_termination: CapabilityLevel::Supported,
             token_limit: CapabilityLevel::partial(
                 "Muse decides for itself what to ask Tervin about, so past the limit its turn is \
                  stopped at its next token report.",
@@ -676,6 +781,8 @@ struct Shared {
     /// Muse's own session id, which is also the resume handle.
     session_id: Mutex<Option<String>>,
     metadata: Mutex<SessionMetadata>,
+    /// The digest this session was trusted on, or why it was not.
+    trust: std::result::Result<String, String>,
     running: AtomicBool,
     stopped: AtomicBool,
     /// The turn Muse said is running (`turn/started`) and has not said ended
@@ -704,8 +811,19 @@ struct Shared {
     prompts: Mutex<HashMap<String, Prompt>>,
     /// Whether Muse has confirmed the mode that asks. `None` until the handshake is over.
     asks: tokio::sync::watch::Sender<Option<bool>>,
+    /// What Muse has settled, and whether the session is over: what ends a wait for a person.
+    over: tokio::sync::watch::Sender<Over>,
     /// The mode of the last `session/approvalModeChanged`, where it is not the one that asks.
     left_asking: Mutex<Option<String>>,
+}
+
+#[derive(Default)]
+struct Over {
+    /// Every `approval/resolved`, by approval id, with the command Muse credits a client's
+    /// decision to. `None` where Muse settled it itself.
+    settled: HashMap<String, Option<String>>,
+    /// The session is closing or its host is gone, so nothing more will be settled or answered.
+    ended: bool,
 }
 
 /// One `userInput/request`: its questions in order, and what has happened to it.
@@ -721,6 +839,9 @@ struct Prompt {
     commands: Vec<String>,
     /// The fewest and most labels each question that takes several will take.
     bounds: HashMap<String, (u64, u64)>,
+    /// The labels each question offered. An answer is recorded as the person's, so none is taken
+    /// that was not one of these.
+    offered: HashMap<String, Vec<String>>,
     /// How Muse settled it, once Tervin has seen the settlement.
     settled: Option<String>,
 }
@@ -728,6 +849,30 @@ struct Prompt {
 /// A question's id as events and the window carry it: the prompt's id, then the question's.
 fn question_id(prompt: &str, question: &str) -> String {
     format!("{prompt}/{question}")
+}
+
+/// The prompt and the question an id names. Both parts are Muse's own words and either can hold a
+/// slash, so two questions can share one id: an answer could then reach the other one.
+fn named(prompts: &HashMap<String, Prompt>, id: &str) -> Result<(String, String)> {
+    let mut found = prompts.iter().flat_map(|(prompt, asked)| {
+        (asked.questions.iter())
+            .filter(move |(question, _, _)| question_id(prompt, question) == id)
+            .map(move |(question, _, _)| (prompt.clone(), question.clone()))
+    });
+    let one = found.next().ok_or_else(|| never_asked(id))?;
+    match found.next() {
+        None => Ok(one),
+        Some(_) => Err(MuseRuntime::refuse(format!(
+            "answering `{id}`: Muse asked two questions under this id, so Tervin cannot tell \
+             which one an answer is for"
+        ))),
+    }
+}
+
+fn never_asked(question_id: &str) -> RuntimeError {
+    MuseRuntime::refuse(format!(
+        "answering `{question_id}`: Muse asked no such question in this Thread"
+    ))
 }
 
 /// What a press after a known settlement is told; its words depend on the ending.
@@ -755,6 +900,7 @@ impl Shared {
         if self.stopped.swap(true, Ordering::SeqCst) {
             return;
         }
+        self.over.send_modify(|over| over.ended = true);
         // Nothing is decided at quit: each open request stays parked in Muse's durable
         // session (spec US2.6), and the row says so without promising it comes back.
         let session = self.session_id.lock().clone().unwrap_or_default();
@@ -970,6 +1116,13 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                         }
                         if let Some(id) = params["approvalId"].as_str() {
                             shared.waiting.lock().remove(id);
+                            let client = params["decidedByCommandId"]
+                                .as_str()
+                                .filter(|_| params["resolvedBy"] == "user")
+                                .map(String::from);
+                            shared.over.send_modify(|over| {
+                                over.settled.insert(id.to_string(), client);
+                            });
                         }
                     }
                     "session/modelChanged" => {
@@ -1008,6 +1161,7 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
     }
     shared.running.store(false, Ordering::SeqCst);
     shared.pending.lock().clear();
+    shared.over.send_modify(|over| over.ended = true);
 }
 
 /// A request from Muse. Every one is answered by the request's own rules.
@@ -1093,6 +1247,7 @@ fn ask(shared: &Shared, params: &Value, message: &Value) {
                 .filter_map(|o| o["label"].as_str().map(String::from))
                 .collect();
             let offered = options.len() as u64;
+            prompt.offered.insert(id.clone(), options.clone());
             events.push(n.event(
                 format!("Asks: {text}"),
                 EventPayload::QuestionAsked {
@@ -1219,6 +1374,12 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
     if !shared.asked.lock().insert(key) {
         return;
     }
+    let id = request.approval_id.clone();
+    let mut over = shared.over.subscribe();
+    // Settled before anybody was asked: the resolution is on the timeline already.
+    if over.borrow_and_update().settled.contains_key(&id) {
+        return;
+    }
     let kind = request.subject["kind"]
         .as_str()
         .unwrap_or("unknown")
@@ -1262,6 +1423,7 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
                     action: action.clone(),
                     risk,
                     interceptable: shared.arbiter.is_some(),
+                    unconfirmed: false,
                 },
             ),
             n.event(
@@ -1274,10 +1436,13 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
     };
     shared.emit(events);
 
+    // Told what became of the answer, so no record says a refusal stopped a command that Muse
+    // never took it for.
+    let (report, delivered) = oneshot::channel();
     let decision = match &shared.arbiter {
         Some(arbiter) => {
-            arbiter
-                .decide(crate::runtime::ArbiterRequest {
+            let asked = arbiter.decide_reporting(
+                crate::runtime::ArbiterRequest {
                     thread_id: &shared.thread,
                     runtime_id: RUNTIME_ID,
                     tool_name: &kind,
@@ -1292,8 +1457,35 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
                     // Tervin's answer is Muse's decision for every stage its own rules did
                     // not pass, so nothing answers on a person's behalf (T038's default).
                     answering: tervin_core::Answering::HumanOnce,
-                })
-                .await
+                },
+                delivered,
+            );
+            // Dropping the question takes it off the person's screen: after Muse has settled it, or
+            // once its session is over, an answer would reach nothing.
+            let decided = tokio::select! {
+                biased;
+                _ = async {
+                    let _ = over
+                        .wait_for(|over| over.ended || over.settled.contains_key(&id))
+                        .await;
+                } => None,
+                decided = asked => Some(decided),
+            };
+            let Some(decided) = decided else {
+                // Muse's rules and its judge are named on the timeline by the normalizer.
+                let by_client = over.borrow().settled.get(&id).is_some_and(Option::is_some);
+                if by_client {
+                    let event = shared.normalizer.lock().event(
+                        format!("{action}: answered in Muse, not through Tervin"),
+                        EventPayload::RuntimeUnclassified {
+                            source_type: "muse/approval/resolved by another client".into(),
+                        },
+                    );
+                    shared.emit(vec![event]);
+                }
+                return;
+            };
+            decided
         }
         None => crate::runtime::ArbiterDecision::Deny {
             reason: NO_GATE.into(),
@@ -1332,8 +1524,10 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
     let answered = shared
         .call("approval/decide", params, REQUEST_TIMEOUT)
         .await;
+    let mut taken = None;
     let event = match answered {
         Ok(Ok(result)) => {
+            taken = Some(!allow && result["terminal"] == true);
             // A terminal decision is the last this approval takes; one that is not leaves
             // it open for the next stage's request.
             if result["terminal"] == true {
@@ -1378,7 +1572,7 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
             );
             shared.normalizer.lock().event(
                 format!(
-                    "{action}: Muse refused Tervin's answer ({code} {name}); nothing was allowed"
+                    "{action}: Muse refused Tervin's answer ({code} {name}), so it changed nothing"
                 ),
                 EventPayload::RuntimeUnclassified {
                     source_type: format!("muse/approval/decide {code} {name}"),
@@ -1397,6 +1591,24 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
         }
     };
     shared.emit(vec![event]);
+    // An allowance is heard once Muse took it. A refusal stopped the command only once Muse says it
+    // settled the request with it, on the Muse Tervin was tested on.
+    let Some(refused) = taken else { return };
+    let credited = refused
+        && shared.drift.lock().is_none()
+        && tokio::time::timeout(
+            REQUEST_TIMEOUT,
+            over.wait_for(|over| over.ended || over.settled.contains_key(&id)),
+        )
+        .await
+        .is_ok_and(|over| {
+            over.is_ok_and(|over| over.settled.get(&id) == Some(&Some(command_id.clone())))
+        });
+    let _ = report.send(if credited {
+        crate::runtime::Delivery::Stopped
+    } else {
+        crate::runtime::Delivery::PassedOn
+    });
 }
 
 /// A prompt with its attachments before it as their text. An image is refused, not sent,
@@ -1442,7 +1654,7 @@ impl MuseSession {
         let init: protocol::InitializeResult = serde_json::from_value(init).map_err(|e| {
             RuntimeError::Protocol(format!("initialize answered an unexpected shape: {e}"))
         })?;
-        if let Some(drift) = init.schema_drift() {
+        if let Some(drift) = init.drift() {
             shared.note(Severity::Warning, drift.clone());
             *shared.drift.lock() = Some(drift);
         }
@@ -1489,6 +1701,12 @@ impl MuseSession {
                 "{method} answered no session id"
             )));
         };
+        self.opened_what_was_checked(
+            config,
+            resume.is_some(),
+            started.pointer("/session/workspaceRoot"),
+        )
+        .await?;
         // The mode in effect, as Muse says it. A resume restores the mode the session was left
         // in, and `session/resume` has no member to name another: 1.5.5 ignores one it is sent
         // (research R11), so the mode is set after it, before any turn can start. A start whose
@@ -1589,6 +1807,52 @@ impl MuseSession {
             self.turn(prompt).await?;
         }
         Ok(())
+    }
+
+    /// Whether the session opened the folder it was started for and, where it is trusted, on the
+    /// bytes that were agreed to. Asked before a prompt is sent; a hook or an MCP server can have
+    /// started by then, which nothing outside Muse can prevent.
+    ///
+    /// The folder is asked of every resume, trusted or not: `session/resume` names none, and a
+    /// Thread recorded in a folder its session does not work in would later be taken as proof that
+    /// the session belongs there.
+    async fn opened_what_was_checked(
+        &self,
+        config: &LaunchConfig,
+        resumed: bool,
+        opened: Option<&Value>,
+    ) -> Result<()> {
+        let agreed = self.shared.trust.clone().ok();
+        if agreed.is_none() && !resumed {
+            return Ok(());
+        }
+        let cwd = config.cwd.clone();
+        let opened = opened.and_then(Value::as_str).map(String::from);
+        let read = tokio::task::spawn_blocking(move || {
+            let here = std::fs::canonicalize(&cwd).ok();
+            let there = opened.and_then(|at| std::fs::canonicalize(at).ok());
+            let files = agreed.map(|digest| {
+                let now = project_files::read(Path::new(&cwd));
+                now.agreeable() && now.digest == digest
+            });
+            (here.is_some() && there == here, files)
+        });
+        let why = match read.await.unwrap_or((false, None)) {
+            (true, None | Some(true)) => return Ok(()),
+            (true, Some(false)) => {
+                "the project's files are not, or cannot be read as, the ones you agreed to. Look \
+                 at them again, then start the Thread again"
+            }
+            (false, _) => "Muse did not open it in this Thread's folder",
+        };
+        let started = if self.shared.trust.is_ok() {
+            ". A hook or MCP server of the project may already have started"
+        } else {
+            ""
+        };
+        Err(RuntimeError::Protocol(format!(
+            "Tervin ended this Muse session before sending a prompt: {why}{started}"
+        )))
     }
 
     /// The one `user.prompted` for a prompt, emitted before its write so no reply precedes it.
@@ -1695,13 +1959,21 @@ impl AgentSession for MuseSession {
     }
 
     fn permissions(&self) -> PermissionState {
+        let gate = match self.shared.drift.lock().as_deref() {
+            Some(drift) => format!(
+                "Tervin has not seen this Muse Code hold an action back: the installed {drift}. "
+            ),
+            None if !self.shared.bridge_confirmed.load(Ordering::SeqCst) => {
+                "Muse has not confirmed an answer in this session yet. ".into()
+            }
+            None => String::new(),
+        };
         PermissionState {
             mode: protocol::APPROVAL_MODE.to_string(),
-            tervin_can_intercept: self.shared.arbiter.is_some(),
-            explanation: "Muse asks Tervin about every stage its saved rules do not allow, and \
-                          waits for the answer. Its own rules and judge can settle a request \
-                          first, and those are Muse's decisions."
-                .to_string(),
+            // Installed is configuration. The gate is claimed on the evidence the bridge waits for.
+            tervin_can_intercept: self.shared.arbiter.is_some()
+                && self.capabilities().native_permission_bridge == CapabilityLevel::Supported,
+            explanation: format!("{gate}{PANEL} {}", trust_said(&self.shared.trust)),
             denials: Vec::new(),
         }
     }
@@ -1750,24 +2022,49 @@ impl AgentSession for MuseSession {
         self.raws.lock().take()
     }
 
-    async fn answer_question(&self, question_id: &str, answers: Vec<String>) -> Result<()> {
+    fn open_question(&self, question_id: &str) -> Result<String> {
         let shared = &self.shared;
-        let (prompt_id, question) = question_id.split_once('/').unwrap_or((question_id, ""));
-        let unknown = || {
-            MuseRuntime::refuse(format!(
-                "answering `{question_id}`: Muse asked no such question in this Thread"
-            ))
-        };
-        let complete = {
+        // A prompt nobody settled outlives the process that asked it here, and takes no answer.
+        if shared.stopped.load(Ordering::SeqCst) || !shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::SessionEnded);
+        }
+        let prompts = shared.prompts.lock();
+        let (prompt_id, question) = named(&prompts, question_id)?;
+        let prompt = &prompts[&prompt_id];
+        if let Some(outcome) = &prompt.settled {
+            return Err(RuntimeError::Protocol(too_late(outcome)));
+        }
+        (prompt.questions.iter())
+            .find(|(id, _, _)| *id == question)
+            .map(|(_, text, _)| text.clone())
+            .ok_or_else(|| never_asked(question_id))
+    }
+
+    async fn answer_question(
+        &self,
+        question_id: &str,
+        answers: Vec<String>,
+    ) -> Result<Vec<TakenAnswer>> {
+        let shared = &self.shared;
+        let (prompt_id, complete) = {
             let mut prompts = shared.prompts.lock();
-            let prompt = prompts.get_mut(prompt_id).ok_or_else(unknown)?;
+            let (prompt_id, question) = named(&prompts, question_id)?;
+            let prompt = (prompts.get_mut(&prompt_id)).ok_or_else(|| never_asked(question_id))?;
             if let Some(outcome) = &prompt.settled {
                 return Err(RuntimeError::Protocol(too_late(outcome)));
             }
-            if !prompt.questions.iter().any(|(id, _, _)| id == question) {
-                return Err(unknown());
+            let offered = prompt.offered.get(&question).map_or(&[][..], Vec::as_slice);
+            let distinct: std::collections::HashSet<_> = answers.iter().collect();
+            let one = !prompt.bounds.contains_key(&question);
+            if answers.iter().any(|label| !offered.contains(label))
+                || distinct.len() != answers.len()
+                || (one && answers.len() != 1)
+            {
+                return Err(RuntimeError::Protocol(
+                    "That is not a choice this question offered, so nothing was sent.".into(),
+                ));
             }
-            if let Some(&(min, max)) = prompt.bounds.get(question) {
+            if let Some(&(min, max)) = prompt.bounds.get(&question) {
                 if !(min..=max).contains(&(answers.len() as u64)) {
                     // Before it is kept: a prompt of several is sent whole, and one refused
                     // answer would hold the others.
@@ -1778,7 +2075,7 @@ impl AgentSession for MuseSession {
                     )));
                 }
             }
-            prompt.answers.insert(question.to_string(), answers);
+            prompt.answers.insert(question, answers);
             // MSP answers every question of a prompt at once, so a prompt is sent when its
             // last question has the person's answer.
             let all: Option<Vec<Value>> = prompt
@@ -1795,20 +2092,35 @@ impl AgentSession for MuseSession {
                         })
                 })
                 .collect();
-            all.map(|all| {
+            let complete = all.map(|all| {
                 let command = uuid7();
                 // Kept rather than refused in flight: smaller, and a failed press can be retried.
                 prompt.commands.push(command.clone());
-                (command, all)
-            })
+                let taken = prompt
+                    .questions
+                    .iter()
+                    .map(|(id, text, _)| TakenAnswer {
+                        question_id: self::question_id(&prompt_id, id),
+                        question: text.clone(),
+                        answers: prompt.answers.get(id).cloned().unwrap_or_default(),
+                    })
+                    .collect();
+                (command, all, taken)
+            });
+            (prompt_id, complete)
         };
-        let Some((command, all)) = complete else {
-            return Ok(());
+        let Some((command, all, taken)) = complete else {
+            return Ok(Vec::new());
         };
         let params = json!({"commandId": command, "sessionId": shared.session()?, "userInputId": prompt_id, "answers": all});
         match shared.call("userInput/answer", params, REQUEST_TIMEOUT).await? {
-            Ok(_) => Ok(()),
-            Err((-32056, _)) => Err(RuntimeError::Protocol(match shared.prompts.lock().get(prompt_id).and_then(|p| p.settled.clone()) {
+            // A decision is recorded on this word, so no other one is read as it.
+            Ok(said) if said["status"] == "accepted" => Ok(taken),
+            Ok(said) => Err(RuntimeError::Protocol(format!(
+                "Muse did not say that it accepted this answer; it said {}.",
+                said["status"]
+            ))),
+            Err((-32056, _)) => Err(RuntimeError::Protocol(match shared.prompts.lock().get(&prompt_id).and_then(|p| p.settled.clone()) {
                 Some(outcome) => too_late(&outcome),
                 None => "This question was already settled before your answer arrived; Muse did not receive it.".into(),
             })),
@@ -1821,24 +2133,17 @@ impl AgentSession for MuseSession {
 
     async fn question_engaged(&self, question_id: &str) -> Result<()> {
         let shared = &self.shared;
-        let (prompt_id, question) = question_id.split_once('/').unwrap_or((question_id, ""));
-        let first = {
+        let (prompt_id, first) = {
             let mut prompts = shared.prompts.lock();
             // The whole id is checked before anything changes: touching a question Muse
             // never asked is not touching the one whose countdown this would disarm.
-            let prompt = prompts
-                .get_mut(prompt_id)
-                .filter(|p| p.questions.iter().any(|(id, _, _)| id == question))
-                .ok_or_else(|| {
-                    MuseRuntime::refuse(format!(
-                        "engaging with `{question_id}`: Muse asked no such question in this Thread"
-                    ))
-                })?;
+            let (prompt_id, _) = named(&prompts, question_id)?;
+            let prompt = (prompts.get_mut(&prompt_id)).ok_or_else(|| never_asked(question_id))?;
             // Once per prompt, and never after it settled: a settled countdown has
             // nothing left to disarm.
             let first = !prompt.engaged && prompt.settled.is_none();
             prompt.engaged |= first;
-            first
+            (prompt_id, first)
         };
         if first {
             shared
@@ -2144,7 +2449,7 @@ for line in sys.stdin:
         for (name, level) in declared.entries() {
             match level {
                 CapabilityLevel::Supported => {
-                    panic!("{name} is Supported, and no Muse session has been observed")
+                    panic!("{name} is Supported before a session has shown it")
                 }
                 CapabilityLevel::Unknown => panic!("{name} is Unknown; say what is known"),
                 other => assert!(

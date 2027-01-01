@@ -143,6 +143,11 @@ write outside the open project asks only for you, and so does a line that runs a
 the person or recorded, so it never needs an approval. A rule added or a grant given later can
 change the answer.
 
+A pane that `list-panes` gives the kind `kept-shell` is a shell on another machine, its `host`. Only
+`send-text --submit` reaches it, and the person is asked every time. The answer comes after Tervin has asked
+that machine, so it takes seconds. `request-status` says whether the line was typed. Nothing says whether it ran:
+there is no Block, and `wait-block` has nothing to wait for.
+
 ## Ask for an approval
 
 You cannot approve anything yourself, and there is no verb that would let you. A command that

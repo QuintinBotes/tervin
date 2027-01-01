@@ -33,6 +33,7 @@ use crate::gates::{self, Held, Lock};
 use crate::orbit;
 use crate::review_voice_run;
 use crate::state::AppState;
+use crate::warden::QueueStep;
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use git_service::{GitService, RebaseStep, RebaseVerb, SquashMessage};
 use serde::Serialize;
@@ -854,15 +855,21 @@ async fn finish(
     let mut checked = started;
     if !ready.landed {
         let of = own.clone();
+        let dir = warden_dir(host, &task.id);
         off_thread(move || {
             let of = &of.task;
             let gates = checks.board.project_gates(&of.project_root).map_err(stop)?;
-            if gates.is_empty() {
+            let warden = QueueStep::of(
+                checks.warden_cli.as_deref(),
+                Path::new(&of.project_root),
+                dir,
+            );
+            if gates.is_empty() && warden.is_none() {
                 return Ok(());
             }
             // With no Thread the work is the queue's own to name.
             let queued = of.worktree.as_deref().filter(|_| of.thread_id.is_none());
-            gates::pass_now(&checks, &of.id, queued.map(Path::new))
+            gates::pass_now(&checks, &of.id, queued.map(Path::new), warden.as_ref())
                 .map_err(|why| stop(format!("{why}.")))
         })
         .await?;
@@ -896,6 +903,11 @@ async fn finish(
         arena::retire_losers(host, &task.id).await;
     }
     done
+}
+
+/// Where a step's Warden check writes, beside Orbit's own folder in Tervin's data.
+fn warden_dir(host: &VerdictHost<'_>, task: &TaskId) -> PathBuf {
+    host.orbit.with_file_name("warden").join(task.as_str())
 }
 
 async fn off_thread<T: Send + 'static>(
@@ -1472,7 +1484,8 @@ pub struct QueueRow {
 pub struct QueueView {
     pub rows: Vec<QueueRow>,
     pub sets: Vec<set::SetView>,
-    /// How many checks this project has, which each merge from the queue runs.
+    /// How many checks each merge from the queue runs: the project's, and Warden's where it has
+    /// the pipeline.
     pub checks: usize,
 }
 
@@ -1564,7 +1577,8 @@ pub fn list_queue(
     Ok(QueueView {
         rows,
         sets,
-        checks: board.project_gates(&project).map_err(board_error)?.len(),
+        checks: board.project_gates(&project).map_err(board_error)?.len()
+            + usize::from(QueueStep::of(None, root, PathBuf::new()).is_some()),
     })
 }
 

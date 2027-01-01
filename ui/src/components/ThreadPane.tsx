@@ -128,7 +128,8 @@ export function ThreadPane({
           </p>
         )}
         {thread ? (
-          <div className="min-h-0 flex-1">
+          // Scrolls where an approval below leaves less than the panel needs: its reply box drew over the card.
+          <div className="min-h-0 flex-1 overflow-y-auto" data-testid="thread-pane-panel">
             <ThreadPanel paneThread={threadId} />
           </div>
         ) : (

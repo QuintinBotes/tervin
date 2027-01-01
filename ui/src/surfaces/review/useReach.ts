@@ -40,7 +40,7 @@ export function useReach(root: string | null) {
   }
 
   const banner = !reach ? null
-    : t("reach.dependentsAreNeitherChangedNor", { n: reach.neither_count, total: reach.dependents, m: reach.changed_symbols, snapshot: reach.snapshot ?? "unnamed", commit: short(reach.commit) });
+    : t("reach.dependentsAreNeitherChangedNor", { n: reach.neither_count, total: reach.dependents, m: reach.changed_symbols, snapshot: reach.snapshot ?? t("reach.unnamed"), commit: short(reach.commit) });
   return {
     offered: root !== null,
     label: asking === here ? t("reach.askingProofmesh") : t("reach.checkWhatThisChangeReaches"),

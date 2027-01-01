@@ -240,7 +240,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# namn behöver citeras och listas} other {# namn behöver citeras och listas}} inte. Det skalets egen Tab kan skriva det.",
   "farshell.reports":
     "Korten i den här panelen är vad skalet inuti `{command}` rapporterar. Tervin kan inte kontrollera det.",
-  "pane.zoomed": "zoomad, {n, plural, one {# annan panel} other {# andra paneler}} dolda",
+  "pane.zoomed": "zoomad, {n, plural, one {# annan panel dold} other {# andra paneler dolda}}",
   "program.status.idle": "vilar",
   "program.status.working": "arbetar",
   "program.status.done": "klar",
@@ -301,7 +301,7 @@ export const LINES: LanguageFile["LINES"] = {
   "judge.held":
     "Den får inga verktyg: Tervin erbjuder inga och nekar varje anrop den gör. Den startar i en tom katalog, inte i det här projektet eller en bana.",
   "judge.beside":
-    "Claude Code lägger till sin egen systemprompt, och det dina inställningar för den lägger till: din CLAUDE.md på användarnivå och utdatan från dina hooks. Tervin läser inte dem och visar dem inte här.",
+    "Claude Code lägger till sin egen systemprompt, och det dina inställningar för den lägger till: din CLAUDE.md på användarnivå och utdatan från dina hooks. Tervin läser dem inte och visar dem inte här.",
   "judge.opinion": "Svaret är en åsikt. Det väljer ingen bana och registrerar inget utslag.",
   "judge.profile": "Domarens profil",
   "judge.lanes": "Skickade banor",
@@ -462,7 +462,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.noHosts": "Dina ssh-inställningar namnger ingen maskin.",
   "move.machine": "Maskin",
   "move.machine.pick": "Välj en maskin",
-  "move.machines": "Värdar i din ssh config",
+  "move.machines": "Värdar i din ssh-konfiguration",
   "move.repo": "Projektets mapp på {host}",
   "move.asks": "Kontrollera frågar {host} vad den har. Den får veta den här mappen och inget annat.",
   "move.asking": "Frågar {host} vad den har…",
@@ -709,6 +709,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.toast.storedCommand.type": "Skriv in det",
   "app.toast.resumeAgent":
     "En Claude Code-session sågs i ”{title}” innan Tervin startade om. Skriv in det lägger kommandot som fortsätter den vid panelens prompt. Ingen Return skickas med; ditt skals tangentbindningar gäller. Att köra det kan kosta tokens. Kommandot: {command}",
+  "app.toast.resumeCodex":
+    "Codex hade en session öppen i ”{title}” innan Tervin startade om. Skriv in det lägger kommandot som fortsätter den vid panelens prompt. Ingen Return skickas med; ditt skals tangentbindningar gäller. Att köra det kan kosta tokens. Kommandot: {command}",
   "app.toast.heldCommand":
     "”{title}” öppnades med ett kommando som kan starta en agent, så Tervin startade det inte på egen hand. Skriv in det lägger det vid panelens prompt. Ingen Return skickas med; ditt skals tangentbindningar gäller. Att köra det kan kosta tokens. Kommandot: {command}",
   "app.notice.noThreadToInterrupt": "Ingen Thread är vald, så det finns ingen tur att avbryta.",
@@ -900,7 +902,7 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.runsProgram": "Kör ett program",
   "extensions.kindUnknown": "Okänt om det kör ett program",
   "extensions.program.warning":
-    "Kör ett program som dig. Tervin stoppar inte det programmet gör på egen hand.",
+    "Kör ett program med dina rättigheter. Tervin stoppar inte det programmet gör på egen hand.",
   "extensions.program.confined":
     "macOS håller det här programmet borta från dina filer och från nätverket. Tervin kontrollerade det på den här Macen när det startade. Programmet kan läsa sin egen mapp och macOS, Xcodes och Homebrews mappar, och skriva till en egen mapp.",
   "extensions.program.confined.network":
@@ -1098,7 +1100,7 @@ export const LINES: LanguageFile["LINES"] = {
     ". En trigger utlöses när ett mönster matchar projektets utdata, utan att någon är närvarande. Ett kommando den kör läggs fram för Tervin Rules som vilket annat som helst: de stoppar det en regel namnger och det klassificeraren kallar riskfyllt, och tillåter resten utan att fråga.",
   "workspace.unattended.output":
     " En Thread som också ber att få bifoga det matchade kommandots utdata skickar den utdatan till den agent som kör den; det är det enda i den här katalogen som lämnar den här maskinen.",
-  "workspace.decision.lines": "de här {n, plural, one {# kommandoraden} other {# kommandoraderna}}",
+  "workspace.decision.lines": "{n, plural, one {den här kommandoraden} other {de här # kommandoraderna}}",
   "workspace.decision.above": "det som står ovan",
   "workspace.decision.notPolicy": "{lines}, inte policy.yaml",
   "workspace.decision.given":
@@ -1116,7 +1118,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.scope.overlay": "Medan ett överlägg är öppet",
   "keymap.scope.overlay.hint":
     "Paletten, sökningen, Inställningar och resten. De har redan tangentbordet, så Escape är en bindning här och en ensam bokstav är det fortfarande inte.",
-  "keymap.scope.composer": "I ett skrivfält för agent",
+  "keymap.scope.composer": "I en agents skrivfält",
   "keymap.scope.composer.hint": "Promptrutan på ytan Agenter.",
   "keymap.scope.approval": "I en panel som visar ett godkännande",
   "keymap.scope.approval.hint":
@@ -1152,7 +1154,7 @@ export const LINES: LanguageFile["LINES"] = {
   "disclosure.note.guided": "En mening på vanligt språk under ett kommando, och ingen andra.",
   "disclosure.note.standard": "Standardläget. Förklaringar där en yta har någon att ge.",
   "disclosure.note.expert":
-    "Ingen förklarande text, och ingen bekräftelse som inte bär säkerhet. Säkerhetsbekräftelser finns kvar: ingen nivå i Tervin tar bort någon.",
+    "Ingen förklarande text, och ingen bekräftelse som inte behövs för säkerheten. Säkerhetsbekräftelser finns kvar: ingen nivå i Tervin tar bort någon.",
   "disclosure.readsToday":
     "En yta läser nivån: i Guided har ett Block en mening under kommandot där Tervins klassificerare har en, och ingen där den inte har det. Inget annat ändras än. Expert tar inte bort någon text, och ingen nivå tar bort en säkerhetsbekräftelse.",
   "ledger.unread":
@@ -1275,7 +1277,7 @@ export const LINES: LanguageFile["LINES"] = {
   "history.filter.tag": "Visa bara Block taggade {name}",
   "history.filter.host": "Värd",
   "history.filter.host.hint":
-    "Bara kommandon som registrerats på en maskin. Ett Block vars värd aldrig rapporterades listas som okänd och kan inte väljas här.",
+    "Bara kommandon som registrerats på en maskin. Ett Block vars värd aldrig rapporterades listas som okänt och kan inte väljas här.",
   "history.filter.host.all": "Alla värdar",
   "history.search.placeholder": "Sök i kommandon, utdata och anteckningar",
   "history.search.label": "Sök i historiken",
@@ -1313,6 +1315,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Ingen värd registrerades för det här Blocket. Tervin vet inte vilken maskin det kördes på, och antar inte att det var den här.",
   "gate.stoppable": "kan stoppas",
   "gate.unstoppable": "kan inte stoppas",
+  "gate.unconfirmed": "inte bekräftat",
+  "gate.unconfirmed.why":
+    "Agenten väntar på ditt svar och agerar sedan själv. Tervin skickar ett nekande vidare, och ingenting bekräftar att det stoppade något.",
   "inbox.label": "Beslut som väntar på dig",
   "inbox.count": "{n, plural, one {# beslut väntar på dig} other {# beslut väntar på dig}}",
   "inbox.order": "ordnade efter vad de når",
@@ -1358,6 +1363,11 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin kunde inte ha stoppat det här, och att svara ångrar det inte.",
   "approval.action.label": "raden som kommer att köras",
   "approval.action.claim": "så som den kommer att köras: en variabel visas som sig själv, aldrig sitt värde",
+  "approval.typedOn.label": "raden som ska skrivas på {host}",
+  "approval.typedOn.claim":
+    "så som den kommer att skrivas: en variabel visas som sig själv, aldrig sitt värde",
+  "approval.typedOn.onceOnly":
+    "En rad för {host} skrivs bara på ditt svar här: en gång, exakt som den visas, eller inte alls. Inget stående skapas av den.",
   "approval.action.writtenOut": "Utskrivet, med varje osynligt tecken namngivet:",
   "approval.external.who": "externt verktyg",
   "inbox.attach.sheetOnly":
@@ -1389,6 +1399,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.refusedVia.audit": "Granskning",
   "approval.defer.held":
     "Ingenting är avgjort. Begäran väntar fortfarande och åtgärden är fortsatt blockerad; du svarar på den i {where}.",
+  "approval.defer.waits":
+    "Ingenting är avgjort. Begäran väntar fortfarande och agenten väntar; du svarar på den i {where}.",
   "approval.defer.observed":
     "Ingenting är avgjort. Begäran väntar fortfarande och flyttas till {where}. Tervin kunde inte ha stoppat åtgärden på något sätt.",
   "approval.defer.label": "Svara i {where}",
@@ -1408,7 +1420,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.recordRefusal": "Registrera ett nekande",
   "approval.alwaysDeny": "Neka alltid det här",
   "approval.alwaysDeny.why":
-    "Nekar det här och lägger till en regel som nekar den här raden från och med nu, oavsett hur den har blanksteg och vem som frågar. Du kan ta bort den i Inställningar.",
+    "Nekar det här och lägger till en regel som nekar den här raden från och med nu, oavsett hur blankstegen ser ut och vem som frågar. Du kan ta bort den i Inställningar.",
   "approval.alwaysDeny.name": "Alltid nekad från ett godkännande",
   "approval.alwaysDeny.reason": "Användaren nekar alltid det här.",
   "deck.group.waiting": "Väntar på dig",
@@ -1464,7 +1476,7 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.plan.why": "Öppna den här Threadens plan",
   "deck.forget": "Glöm",
   "deck.forget.why": "Glöm ”{title}”: tidslinjen försvinner, dess Block finns kvar",
-  "agents.role.none": "ingen roll",
+  "agents.role.none": "ingen Role",
   "agents.role.why": "Den Role som Tasken som startade den här Threaden fick, så som den var vid start.",
   "agents.role.level.why":
     "Den Role som den här Threaden startades under och dess behörighetsnivå, som låstes vid start. Nivån är strängare än dina regler, aldrig lösare, och omfattar de åtgärder agenten frågar Tervin om.",
@@ -1522,6 +1534,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Mer än en kan väljas och sedan skickas tillsammans.",
   "agents.question.send": "Skicka svar",
   "agents.question.sent": "Valt: {answer}. {agent} har inte bekräftat det än.",
+  "agents.question.held": "Valt: {answer}. Ingenting skickas förrän de andra frågorna har ett svar.",
   "agents.question.together":
     "Frågor som ställs tillsammans besvaras tillsammans, när var och en har ett svar.",
   "agents.question.timedOut": "tiden gick ut, obesvarad",
@@ -1758,7 +1771,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.worktree.keptDirty":
     "Threaden avslutades. Dess worktree {path} behölls hel på branchen {branch} med {n, plural, one {# ocommittad fil} other {# ocommittade filer}}: {reason}",
   "thread.refusedBy.rules": "stoppad av Tervin Rules",
-  "thread.refusedBy.role": "nekad under rollen den arbetade under",
+  "thread.refusedBy.role": "nekad under den Role den arbetade under",
   "thread.refusedBy.runtime": "nekad av runtimen som arbetade med den",
   "thread.refusedBy.unattributed": "stoppad av en gate som briefingen inte namngav",
   "thread.briefing.chip": "briefing",
@@ -1813,7 +1826,7 @@ export const LINES: LanguageFile["LINES"] = {
   "handoff.target": "Skicka det till",
   "handoff.target.launch": "En ny Thread på {name}",
   "handoff.target.thread": "{title}, körs redan",
-  "handoff.ask": "Be nästa",
+  "handoff.ask": "Begäran till nästa",
   "handoff.askBlank": "Skriv en instruktion till nästa agent.",
   "handoff.leftOut": "Utelämnat: en rad var, efter alla steg som Tervin fann fortfarande pågående",
   "handoff.preparing": "Förbereder paketet igen med dina ändringar.",
@@ -1861,7 +1874,7 @@ export const LINES: LanguageFile["LINES"] = {
   "picture.kind": "Tervin bifogar en PNG eller en JPEG, och den här bilden är ingendera.",
   "picture.large": "Bilden är större än {most} MB.",
   "picture.refused": "Den här agenten får ingen bild: {reason}",
-  "picture.unknown": "Tervin vet inte att den här agenten tar emot bilder, så den skickar den ingen.",
+  "picture.unknown": "Tervin vet inte att den här agenten tar emot bilder, så den får ingen.",
   "picture.pathInstead": "Sökvägen skrevs i stället.",
   "picture.terminal": "Terminalrutten skriver text vid en prompt. Välj Agent för att bifoga en bild.",
   "picture.noPane": "Panelen har inget skal som körs, så ingenting skrevs.",
@@ -1923,7 +1936,7 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.jump": "Hoppa till slutet",
   "debug.jump.label": "Hoppa till slutet, {behind}",
   "debug.match": "Matcha",
-  "debug.match.label": "Matcha text",
+  "debug.match.label": "Text att matcha",
   "debug.counts": "{n, plural, one {# rad} other {# rader}}",
   "debug.counts.hidden": " · {n} dolda av filtret",
   "debug.source.thread": "Thread",
@@ -1950,6 +1963,10 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "läst från {n} av {reporting} {n, plural, one {kommando} other {kommandon}} som rapporterade en",
   "debug.dock.group.show": "Visa {what}",
+  "debug.dock.group.errors": "{n, plural, one {fel} other {fel}}",
+  "debug.dock.group.warnings": "{n, plural, one {varning} other {varningar}}",
+  "debug.dock.group.info": "{n, plural, one {info} other {info}}",
+  "debug.dock.group.hints": "{n, plural, one {tips} other {tips}}",
   "debug.dock.group.hide": "Dölj {what}",
   "debug.diagnostic.open": "Öppna {path} i Review. Review visar filens diff, inte rad {line}.",
   "debug.diagnostic.noRoute":
@@ -2103,7 +2120,7 @@ export const LINES: LanguageFile["LINES"] = {
   "argument.cancel": "Avbryt",
   "argument.listed": "{n, plural, one {# val listat.} other {# val listade.}}",
   "argument.leftOut":
-    "{n, plural, one {# till utelämnades: det är för långt eller innehåller ett tecken du inte skulle se.} other {# till utelämnades: var och en är för lång eller innehåller ett tecken du inte skulle se.}}",
+    "{n, plural, one {# till utelämnades: det är för långt eller innehåller ett tecken du inte skulle se.} other {# till utelämnades: vart och ett är för långt eller innehåller ett tecken du inte skulle se.}}",
   "argument.truncated": "Det fanns fler. Bara de första listas.",
   "argument.flag": "Värdet börjar med -, så ett kommando kan läsa det som en flagga.",
   "argument.shell":
@@ -2220,8 +2237,8 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.heading": "Text i filer",
   "search.text.none": "Ingen rad i filerna som lästes matchar ”{query}”.",
   "search.text.none.yet": "Ingen träff än.",
-  "search.text.reading": "{n, plural, one {# fil} other {# filer}} lästa hittills.",
-  "search.text.read": "{n, plural, one {# fil} other {# filer}} lästa.",
+  "search.text.reading": "{n, plural, one {# fil läst} other {# filer lästa}} hittills.",
+  "search.text.read": "{n, plural, one {# fil läst} other {# filer lästa}}.",
   "search.text.scope": "Filer som git ignorerar och dolda filer, som .env, söks inte.",
   "search.text.matches": "Den stannade vid {n} träffar. Välj bara Text i filer för upp till {most}.",
   "search.text.matches.all": "Den stannade vid {n} träffar, så det kan finnas fler.",
@@ -2236,7 +2253,14 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.left.deep": "det som finns i {n, plural, one {# mapp} other {# mappar}} 24 nivåer ned",
   "search.text.left.lines": "{n, plural, one {# rad} other {# rader}} över 64 KB",
   "search.text.filtered":
-    "Inte sökt: en fils text säger ingenting om vem som skrev den, var eller när. {named} {n, plural, one {är} other {är}} satt. Rensa det för att söka i filerna igen.",
+    "Inte sökt: en fils text säger ingenting om vem som skrev den, var eller när. {named} {n, plural, one {är satt} other {är satta}}. Rensa det för att söka i filerna igen.",
+  "search.set.project": "projekt",
+  "search.set.branch": "branch",
+  "search.set.host": "värd",
+  "search.set.date": "datum",
+  "search.set.status": "status",
+  "search.set.tag": "tagg",
+  "search.set.errors": "fel",
   "search.scrollback.bound":
     "{panes, plural, one {# panel sökt} other {# paneler sökta}}, nyaste raden först, med högst {rows} matchande rader per panel. En flik du inte har öppnat har ingen terminal att söka i. {find}",
   "search.scrollback.secret":
@@ -2246,7 +2270,7 @@ export const LINES: LanguageFile["LINES"] = {
   "search.scrollback.regex":
     "Inte sökt: öppna terminaler söks bara efter ren text, eftersom ett reguljärt uttryck kan låsa fönstret. {find}",
   "search.scrollback.filtered":
-    "Inte sökt: en panel innehåller text och ingenting om var den kom från (ingen branch, ingen maskin, ingen avslutsstatus, ingen agent). {named} {n, plural, one {är} other {är}} satt. Rensa det för att söka i de öppna panelerna igen.",
+    "Inte sökt: en panel innehåller text och ingenting om var den kom från (ingen branch, ingen maskin, ingen avslutsstatus, ingen agent). {named} {n, plural, one {är satt} other {är satta}}. Rensa det för att söka i de öppna panelerna igen.",
   "search.scrollback.heading": "Scrollback över panelerna",
   "search.scrollback.none":
     "Ingen panel har en terminal än, så det finns ingen scrollback att söka i. En flik som aldrig har varit på skärmen har inte startat något skal.",
@@ -2386,7 +2410,7 @@ export const LINES: LanguageFile["LINES"] = {
   "dictation.settings.own": "Den här Macens språk",
   "dictation.settings.absent": "{language} (finns inte på den här Macen)",
   "dictation.settings.elsewhere":
-    "{n, plural, one {Ett språk till är} other {# språk till är}} utelämnade, eftersom macOS skulle skicka ljudet till Apple.",
+    "{n, plural, one {Ett språk till är utelämnat} other {# språk till är utelämnade}}, eftersom macOS skulle skicka ljudet till Apple.",
   "pane.mouse.keep": "Håll musen borta från program här",
   "pane.mouse.give": "Låt program här använda musen",
   "pane.mouse.kept": "Program i panelen får inte längre musen: att dra markerar text.",
@@ -2505,7 +2529,7 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.changed.gone": "Filen finns inte längre på disk. Din ändring finns kvar här.",
   "viewer.changed.conflict": "Filen ändrades på disk medan du redigerade den.",
   "viewer.changed.counts":
-    "{added, plural, one {# rad} other {# rader}} tillagda och {removed, plural, one {# borttagen} other {# borttagna}} på disk.",
+    "{added, plural, one {# rad tillagd} other {# rader tillagda}} och {removed, plural, one {# borttagen} other {# borttagna}} på disk.",
   "viewer.changed.reading": "Läser versionen på disk…",
   "viewer.changed.others":
     "{n, plural, one {# annan öppen fil har ändrats på disk} other {# andra öppna filer har ändrats på disk}}: {names}.",
@@ -2615,7 +2639,7 @@ export const LINES: LanguageFile["LINES"] = {
   "lsp.severity.hint": "Tips",
   "lsp.list.show": "Visa listan",
   "lsp.list.hide": "Dölj listan",
-  "lsp.list.more": "{n, plural, one {# till är} other {# till är}} inte listade.",
+  "lsp.list.more": "{n, plural, one {# till är inte listad.} other {# till är inte listade.}}",
   "lsp.describe": "Beskriv",
   "lsp.describe.why": "Vad språkservern säger om namnet vid markören",
   "lsp.describe.none": "Språkservern har inget att säga om den här platsen.",
@@ -2638,7 +2662,7 @@ export const LINES: LanguageFile["LINES"] = {
   "lsp.consent.what":
     "Starta {server} för det här projektet? Tervin startar den nu, och varje gång du öppnar en fil den läser här, tills du slår av den.",
   "lsp.consent.program": "Program",
-  "lsp.consent.real": "Vilket är",
+  "lsp.consent.real": "Som är",
   "lsp.consent.args": "Argument",
   "lsp.consent.noArgs": "inga",
   "lsp.consent.folder": "Mapp",
@@ -2684,7 +2708,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.reject.do": "Förkasta",
   "review.reject.cancel": "Avbryt",
   "review.applying": "Tillämpar",
-  "review.applied": "{done} av {n, plural, one {# fil} other {# filer}} tillämpade.",
+  "review.applied": "{done} av {n, plural, one {# fil tillämpad} other {# filer tillämpade}}.",
   "review.failed": "{path} tillämpades inte: {reason}",
   "review.changedSince":
     "den ändrades efter att Review läste den. Titta på den igen innan du godtar eller avvisar den.",
@@ -2728,7 +2752,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.composer.emacs.why": "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f: det ditt skal gör.",
   "settings.composer.native": "Inbyggt",
   "settings.composer.native.note":
-    "Inga bindningar görs anspråk på. Välj ett läge om dina händer väntar sig ett.",
+    "Tervin gör inte anspråk på några bindningar. Välj ett läge om dina händer väntar sig ett.",
   "settings.composer.native.why": "Exakt det alla andra textfält på det här systemet gör.",
   "settings.composer.vim": "Vim",
   "settings.composer.vim.note":
@@ -2830,7 +2854,7 @@ export const LINES: LanguageFile["LINES"] = {
   "host.here.git": "Det här är Git på den här Macen. Panelen i fokus är på {host}.",
   "host.here.review":
     "Review läser den här Macens checkout. Hämta en branch från {host} för att granska den här.",
-  "host.here.board": "Den här Board hör till projektet på den här Macen. Panelen i fokus är på {host}.",
+  "host.here.board": "Den här Boarden hör till projektet på den här Macen. Panelen i fokus är på {host}.",
   "hostRead.open.files": "Läs filer på {host}",
   "hostRead.open.git": "Läs Git på {host}",
   "hostRead.open.review": "Visa vad som ändrats på {host}",
@@ -2840,7 +2864,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Mapp där",
   "hostRead.start": "Varje skript börjar med",
   "hostRead.agree":
-    "Ingenting har skickats än. Genom att trycka på Godta låter du varje tryck här skicka ett av de här till {host}, tills Tervin stängs.",
+    "Ingenting har skickats än. Genom att trycka på Godta låter du varje tryck här, och varje rad som du eller ett verktyg ber Tervin skriva i den här shellen, skicka ett av de här till {host}, tills Tervin stängs. Du tillfrågas fortfarande om varje rad.",
   "hostRead.press": "Godta och läs",
   "hostRead.back": "Visa den här Macen",
   "hostRead.files": "Filer",
@@ -2900,7 +2924,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostCopy.asks": "Visa kommandot frågar {host} efter namnen i mappen. Ingenting kopieras än.",
   "hostCopy.asking": "Frågar {host} efter namnen…",
   "hostCopy.names": "{n, plural, one {Ett namn} other {# namn}} att kopiera",
-  "hostCopy.leftOut": "{n, plural, one {Ett namn} other {# namn}} utelämnade",
+  "hostCopy.leftOut": "{n, plural, one {Ett namn utelämnat} other {# namn utelämnade}}",
   "hostCopy.remote.to": "Var det hamnar på {host}: en mapp, eller ett nytt namn. Tomt är din hemmapp där.",
   "hostCopy.local.into": "Var på den här Macen den nya mappen hamnar",
   "hostCopy.local.what": "Fil eller mapp på den här Macen",
@@ -3018,9 +3042,9 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.variable.notSet": "{name} är inte satt i Tervins miljö{namedBy}.",
   "providers.variable.namedBy": ", namngiven av profilen {profiles}",
   "providers.result.answered":
-    "Nådde {host}, {models, plural, one {# modell} other {# modeller}} listade, {time}.",
+    "Nådde {host}, {models, plural, one {# modell listad} other {# modeller listade}}, {time}.",
   "providers.result.answeredMore":
-    "Nådde {host}, {models, plural, one {# modell} other {# modeller}} listade i det här svaret, {time}; leverantören säger att det finns fler.",
+    "Nådde {host}, {models, plural, one {# modell listad} other {# modeller listade}} i det här svaret, {time}; leverantören säger att det finns fler.",
   "providers.result.fromLoginShell": "Nyckeln lästes från ditt inloggningsskal.",
   "providers.result.refused": "Ingenting svarar på {host}. Kontrollerat {time}.",
   "providers.result.undecided":
@@ -3057,6 +3081,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testa: {command}",
   "providers.button.pending": "Väntar på svar från testet av {name}.",
   "providers.refused": "Testet kördes inte: {error}",
+  "providers.muse.button": "Läs Muses modeller",
+  "providers.muse.why":
+    "Startar `muse serve --provider echo` med `MUSE_NO_AUTO_UPDATE=1`, ber om modellistan och stänger den. Tervin har inte observerat om `muse serve` gör nätverksförsök eller startar något från din Muse-konfiguration.",
+  "providers.muse.busy": "Väntar på att Muse svarar med sin modellista.",
+  "providers.muse.read":
+    "{models, plural, one {# modell läst} other {# modeller lästa}} sedan Tervin startade. En start erbjuder dem.",
+  "providers.muse.failed": "Muses modeller lästes inte: {error}",
   "settings.nav.isolation": "Standardisolering",
   "settings.nav.isolation.line":
     "Vad docker svarade, vilken nivå och avbild en start här utgår från, och en kontroll som startar containrar bara när du trycker.",
@@ -3160,7 +3191,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Agenterna Tervin hittade på den här maskinen, och profilerna som startar dem.",
   "settings.nav.advanced": "Avancerat",
   "settings.nav.advanced.line":
-    "Tangentbordet, shellhooken, roller, värdar, Ledgern, macOS och vad det här bygget är. Utseende, tangenter och hur notiser låter sparas också i settings.toml i Tervins konfigurationskatalog.",
+    "Tangentbordet, shellhooken, Roles, värdar, Ledgern, macOS och vad det här bygget är. Utseende, tangenter och hur notiser låter sparas också i settings.toml i Tervins konfigurationskatalog.",
   "settings.other": "Inställningar från en annan terminal",
   "settings.other.line":
     "Vad iTerm2, Terminal eller Alacritty är inställt på, visat innan du tar något av det.",
@@ -3396,6 +3427,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.museSkills": "Muses skills i det här projektet: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse listar inga skills i det här projektet.",
   "settings.hostPlugins.museSaid": "Muse säger: {said}",
+  "settings.hostPlugins.codexSkills": "Codex skills i det här projektet: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex listar inga skills i det här projektet.",
+  "settings.hostPlugins.codexSkillsNote": "Codex lista över skills: {said}.",
+  "settings.hostPlugins.notListed": "{host} listar det inte.",
+  "settings.hostPlugins.notAsked":
+    "{host} tillfrågades inte, så det är inte känt om den har det här pluginet.",
+  "settings.hostPlugins.notRead":
+    "{host} gav ingen pluginlista som Tervin kunde läsa, så det är inte känt om den har det här pluginet.",
   "settings.hostPlugins.held": "Muse håller det här tills du godkänner det.",
   "settings.hostPlugins.activate": "Aktivera på Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -3438,11 +3477,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Namnet på den nya branchen. Den får inte finnas än.",
   "template.base": "Branchen att utgå från. Tomt betyder den commit som är utcheckad nu.",
   "template.pickFolder": "Välj en mapp…",
-  "template.worktree.makes": "Öppna skapar en Git-worktree på",
-  "template.worktree.on": "på den nya branchen",
-  "template.worktree.from": "med start från",
+  "template.worktree.whole":
+    "Öppna skapar en Git-worktree på {path} på den nya branchen {branch}, med start från {base} ({commit}). Tervin tar aldrig bort den.",
   "template.worktree.head": "den commit som är utcheckad nu",
-  "template.worktree.stays": "Tervin tar aldrig bort den.",
   "template.worktree.leftUnopened":
     "Worktreen på {path} skapades och finns kvar. Ingenting öppnades i den och inget kommando kördes, eftersom granskningen stängdes eller projektet ändrades först.",
   "template.worktree.elsewhere":
@@ -3556,6 +3593,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.addAnAcpAgent": "Lägg till en ACP-agent",
   "settings.label.agentProfiles": "Agentprofiler",
   "settings.label.keepRunning": "Fortsätt köra när Tervin stängs",
+  "settings.label.acpVersion": "ACP-version",
   "settings.label.secretAddress": "Hemligheter via en lokal adress",
   "settings.label.mcpFile": "MCP-servrar för ACP-agenter",
   "settings.label.routingRules": "Dina routningsregler",
@@ -3868,7 +3906,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Registrerar vad som begärdes, vad som beslutades, av vem och vad som kördes. Poster äldre än historikinställningen raderas.",
   "settings.policyRules.hint":
     "Tervin äger godkännandena, vilken agent som än agerar. Ett godkännande är knutet till den exakta åtgärden: att godkänna `rm -rf build` godkänner aldrig `rm -rf /`.",
-  "settings.label.boardRules": "Boardregler",
+  "settings.label.boardRules": "Board-regler",
   "settings.boardRules.hint":
     "Högst 10 flyttar per regel efter en ändring. En regel som når det slår av sig själv och säger det här.",
   "settings.label.routines": "Rutiner",
@@ -3997,19 +4035,46 @@ export const LINES: LanguageFile["LINES"] = {
     "Lästa ur dina skalalias och konfigurationskataloger, och ingenting antas automatiskt.",
   "settings.agentProfiles.hint":
     "En profil per installation eller konto, och den avgör helt vilket konto som körs: skalalias gäller inte, och en omgivande CLAUDE_CONFIG_DIR rensas, ärvs aldrig.",
+  "settings.acpVersion.hint":
+    "Tervin ber en agent om ACP 1 om du inte begär ACP 2 här. Varje rad säger vad en session här visade, och ingenting innan en har öppnats.",
+  "settings.acpVersion.unverified": "Overifierat",
+  "settings.acpVersion.none": "Ber om ACP {version}. Ingen session har registrerats med den här versionen.",
+  "settings.acpVersion.opened":
+    "Ber om ACP {version}. En session öppnades senast {date}, och ingenting den frågade har besvarats.",
+  "settings.acpVersion.answered":
+    "Ber om ACP {version}. En session öppnades senast {date}, och en fråga från agenten besvarades första gången {answered}.",
+  "settings.acpVersion.request": "Begär ACP {version}",
+  "settings.acpVersion.requestFor": "Begär ACP {version} för {name}",
+  "settings.acpVersion.covers":
+    "Dina godkännanden täcker då bara det agenten frågar om. Den väntar på ditt svar och Tervin skickar det vidare. Ingenting bekräftar att ett nekande stoppade något.",
+  "settings.acpVersion.differs":
+    "Under ACP 1 kan agenten lämna sina kommandon och filändringar till Tervin, och att neka en av dem stoppar den. Under ACP 2 kör agenten sina egna kommandon och skriver sina egna filer.",
+  "settings.acpVersion.once":
+    "Varje ja är ditt och gäller en gång. En regel som tillåter något svarar inte åt dig; en regel som nekar gör det fortfarande.",
+  "settings.acpVersion.unasked":
+    "Det agenten gör utan att fråga visas som observerat, efter att den har rapporterat det.",
+  "settings.acpVersion.otherwise":
+    "Om den svarar med en annan version stänger Tervin anslutningen innan någon session startas och försöker inte igen.",
+  "settings.acpVersion.limits":
+    "ACP 2 är inte slutgiltigt, och Tervin har inte setts använda det med någon leverantörs agent. En session som körs behåller den version den har. Rutiner startar inte den här profilen medan den ber om ACP 2.",
+  "settings.acpVersion.program":
+    "Det här gäller programmet nedan. Om programmet, dess argument eller dess miljö ändras i Inställningar går det tillbaka till ACP 1. Ett namn utan sökväg slås upp varje gång en session startar.",
+  "settings.acpVersion.keep": "Behåll ACP 1",
   "settings.keepRunning.hint":
-    "Av tills du slår på det. En ny Codex-Thread som du startar i en egen worktree fortsätter då efter att du avslutat Tervin, tills du öppnar det igen eller ett dygn har gått. Alla andra Threads slutar med Tervin, som nu.",
+    "Av tills du slår på det. En ny Codex- eller Claude Code-Thread som du startar i en egen worktree fortsätter då efter att du har avslutat Tervin, tills du öppnar Tervin igen eller ett dygn har gått. Alla andra avslutas med Tervin.",
   "settings.keepRunning.asks":
     "Medan Tervin är stängt svarar det på ingenting: det agenten frågar väntar och läggs fram för dig när du öppnar Tervin. Det Codex gör utan att fråga fortsätter utan att någon tittar: kommandon som dess sandlåda tillåter, och verktyg från dina egna MCP-servrar, som körs utanför den sandlådan.",
+  "settings.keepRunning.claude":
+    "Claude Code väntar vid sitt nästa verktygsanrop, även vid ett som dina regler tillåter, eftersom dina regler finns i Tervin. Verktyget den kör och det den skriver fortsätter. Om den, när du avslutar, ännu inte har frågat Tervin om något verktygsanrop, eller inte har svarat på något som Tervin skickade till den, avslutas den med Tervin.",
   "settings.keepRunning.risk":
     "Risken: varje program som körs som du kan kanske nå agenten medan Tervin är stängt, och godkänna det den frågar. Tervins kontroller gör det svårare och förhindrar det inte.",
   "settings.keepRunning.limits":
-    "Tervin har inte setts göra det här med en riktig Codex-tur, eller över en uppdatering av en installerad app. Ett nyare Tervin som läggs där det här finns fortsätter med agenten. Ett i en annan mapp kan varken fortsätta med den eller stoppa den. Öppna inte ett äldre medan en agent hålls kvar: det kanske bara kan stoppa den, eller inte vet att den finns där.",
+    "Tervin har setts göra det här med en riktig Codex och en riktig Claude Code, vardera i högst en minut. Det har inte setts under flera timmar, eller över en uppdatering av en installerad app. En nyare Tervin som läggs där den här ligger fortsätter med agenten. En i en annan mapp kan varken fortsätta med den eller stoppa den. Öppna inte en äldre Tervin medan en agent hålls igång: den kanske bara kan stoppa agenten, eller inte vet att agenten finns.",
   "settings.keepRunning.switch": "Håll {name} igång när Tervin stängs",
   "settings.keepRunning.secret":
     "Profilen använder en hemlighet via en lokal adress, och den adressen stängs med Tervin.",
   "settings.keepRunning.none":
-    "Ingen av dina agentprofiler kan hållas kvar: bara Codex, genom sin app-server, kan det.",
+    "Ingen av dina agentprofiler kan hållas igång: bara Codex, genom sin app-server, och Claude Code kan det.",
   "settings.secretAddress.hint":
     "Låter en agent läsa från en webbplats med en hemlighet, utan att Tervin ger den hemligheten. Varje hemlighet gäller en webbplats. Av tills du ställer in en här.",
   "settings.secretAddress.route":
@@ -4120,7 +4185,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcp.registry.words": "Sök efter, om du vill",
   "settings.mcp.registry.read": "Läs registret",
   "settings.mcp.registry.reading": "Läser registret…",
-  "settings.mcp.registry.head": "{n, plural, one {En server} other {# servrar}}, så som listade på",
+  "settings.mcp.registry.head":
+    "{n, plural, one {En server, så som den listades på} other {# servrar, så som de listades på}}",
   "settings.mcp.registry.more": "Registret har mer än den här sidan. Sök för att avgränsa.",
   "settings.mcp.registry.noWay": "Ingenting här som Tervin kan skriva ned som ett program eller en adress.",
   "settings.routing.rules": "{n, plural, one {# regel} other {# regler}}",
@@ -4480,10 +4546,10 @@ export const LINES: LanguageFile["LINES"] = {
   "unknot.campaign": "Plan från en Unknot-kampanj",
   "unknot.campaigns": "Kampanjer",
   "unknot.write": "Skriv Spec-filen",
-  "unknot.file": "Skapa {n, plural, one {# föreslagen Task} other {# föreslagna Tasks}}",
-  "unknot.filed": "Planen skapad",
-  "unknot.replayed": "Den här planen har redan skapats. Dess Tasks finns på Board.",
-  "unknot.created": "{n, plural, one {# Task skapad} other {# Tasks skapade}} på Board.",
+  "unknot.file": "Lägg upp {n, plural, one {# föreslagen Task} other {# föreslagna Tasks}}",
+  "unknot.filed": "Planen upplagd",
+  "unknot.replayed": "Den här planen var redan upplagd. Dess Tasks finns på Board.",
+  "unknot.created": "{n, plural, one {# Task upplagd} other {# Tasks upplagda}} på Board.",
   "unknot.diagnosing": "Kör unknot diagnose och registrerar en körning i .unknot/…",
   "unknot.bundle.reading": "Läser Unknots bevispaket…",
   "unknot.specs.loading": "Läser projektets Spec-filer…",
@@ -4513,7 +4579,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tokenLimit.field": "Tokens",
   "tokenLimit.hint":
     "Vid så här många tokens pausar Taskens agent och frågar dig. Varje token dess runtime rapporterar räknas, även cachade, och en agent som inte rapporterar någon stoppas aldrig. Lämna tomt för ingen gräns.",
-  "tokenLimit.notANumber": "Ett heltal större än noll, till exempel 50 000.",
+  "tokenLimit.notANumber": "Ett heltal större än noll, till exempel 50,000.",
   "tokenLimit.save": "Spara",
   "tokenLimit.raise": "Höj gränsen",
   "tokenLimit.raise.above": "Sätt den över de {used} som redan använts.",
@@ -4545,7 +4611,7 @@ export const LINES: LanguageFile["LINES"] = {
   "paneHead.runsIn.kube.why":
     "Aktuell kontext i filen som panelens skal ger kubectl, läst vid senaste prompten i någon panel. En ändring utanför Tervin syns vid nästa, och --context på ett kommando går före.",
   "paneHead.runsIn.none":
-    "Panelen i fokus skal har inte rapporterat någon Python-miljö, någon Node-version som Tervin kan läsa eller någon Kubernetes-kontext.",
+    "Skalet i panelen i fokus har inte rapporterat någon Python-miljö, någon Node-version som Tervin kan läsa eller någon Kubernetes-kontext.",
   "paneHead.branchOutside":
     "Ingen branch ritas: katalogen ligger utanför det öppna projektet, och Tervin läser git bara innanför det.",
   "glyph.running": "Körs",
@@ -4673,7 +4739,7 @@ export const LINES: LanguageFile["LINES"] = {
   "aliasOffer.type": "Sätt in det i raden",
   "aliasOffer.gone": "Raden eller aliaset är inte det som visades längre, så ingenting ändrades.",
   "optionHelp.name": "Flaggor på den här raden",
-  "optionHelp.source": "Med {program} --help:s ord",
+  "optionHelp.source": "Så som {program} --help skriver det",
   "optionHelp.unsaid":
     "Panelens skal talar inte om sina funktioner och alias, så ett som gjorts här under det namnet syns inte.",
   "optionHelp.none": "ingen hjälp hittad",
@@ -4705,12 +4771,12 @@ export const LINES: LanguageFile["LINES"] = {
   "glyph.unreachable": "Går inte att nå",
   "launchpad.title": "Launchpad",
   "launchpad.where":
-    "Launchpad listar repots öppna issues och pull requests, och gör en issue till en Task. Öppna det från paletten eller från en ändringsuppsättning.",
-  "launchpad.reading": "Läser öppna issues och pull requests genom gh.",
+    "Launchpad listar repots öppna ärenden och pull requests, och gör ett ärende till en Task. Öppna Launchpad från paletten eller från en ändringsuppsättning.",
+  "launchpad.reading": "Läser öppna ärenden och pull requests genom gh.",
   "launchpad.sentence":
-    "Öppet på github.com/{repo}, så som gh läste det. Gör en Task läser den issuen genom gh och lägger den på Board. Det ändrar ingenting på GitHub och startar ingen agent.",
+    "Öppet på github.com/{repo}, så som gh läste det. Gör en Task läser det ärendet genom gh och lägger upp det på Board. Det ändrar ingenting på GitHub och startar ingen agent.",
   "launchpad.more": "GitHub kan ha fler än de {n} av varje som läses.",
-  "launchpad.issues": "Issues",
+  "launchpad.issues": "Ärenden",
   "launchpad.pulls": "Pull requests",
   "launchpad.none": "Inga öppna.",
   "launchpad.take": "Gör en Task",
@@ -4750,6 +4816,9 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Arenabana {lane}, vald av dig. {then}",
   "mergeQueue.check": "{name}: {said}, så som Tervin observerade det.",
+  "mergeQueue.warden": "warden: {said}",
+  "mergeQueue.warden.ran": "{ran}. Kön kör inte stegen e2e, agent och snapshot.",
+  "mergeQueue.warden.not": "Kön kör inte stegen e2e, agent och snapshot.",
   "mergeQueue.with": "Mergas tillsammans med {key}, alla eller ingen.",
   "mergeQueue.waits": "Godkänd. Väntar på {keys} i sin uppsättning.",
   "mergeQueue.stopped.set":
@@ -4800,7 +4869,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.daemon.asking": "Frågar daemonen på {socket} efter dess paneler.",
   "diagnostics.daemon.unreachable": "Daemonen på {socket} svarade inte fönstret: {reason}",
   "diagnostics.daemon.notAttached":
-    "{n, plural, one {# panel lever} other {# paneler lever}} i daemonen och är inte anslutna av fönstret.",
+    "{n, plural, one {# panel lever i daemonen och är inte ansluten av fönstret} other {# paneler lever i daemonen och är inte anslutna av fönstret}}.",
   "diagnostics.renderer": "Renderare",
   "diagnostics.renderer.none": "Ingen panel ritar än.",
   "diagnostics.renderer.fellBack": "Bytte till {to} efter att en körning slutade svara.",
@@ -4888,7 +4957,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.requests.sent": "Skickade byte",
   "diagnostics.requests.received": "Lästa byte",
   "diagnostics.requests.asked": "bad {name} att nå {to}",
-  "diagnostics.requests.askedUnknown": "bad {name}; Tervin vet inte vilken värd det nådde, om någon",
+  "diagnostics.requests.askedUnknown": "frågade {name}; Tervin vet inte vilken värd det nådde, om någon",
   "diagnostics.requests.page": "{to}, för sidan",
   "diagnostics.requests.proxied": "{to}, eller proxyn inställd i Tervins miljö",
   "diagnostics.requests.unread.address": "en adress Tervin inte kunde läsa",
@@ -4959,7 +5028,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.readFrom": "{name}, läst {time} från {file}",
   "graph.code.notDrawn": "{n} {what}, inte ritade",
   "graph.code.outside": "Namngivna utanför projektet och inte öppnade: {paths}",
-  "graph.code.external": "{n, plural, one {# beroende} other {# beroenden}} inte ritade",
+  "graph.code.external": "{n, plural, one {# beroende inte ritat} other {# beroenden inte ritade}}",
   "graph.code.trail": "Var du är i kartan",
   "graph.code.up": "Upp till {name}",
   "graph.code.ignored": "ignoreras av git",
@@ -5002,8 +5071,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.view.trace.tip": "En kolumn per Thread, i den ordning sakerna hände i den",
   "graph.view.threads": "Threads",
   "graph.view.threads.tip": "En cirkel per Thread, inramad av den Task den startades från",
-  "graph.view.roles": "Roller",
-  "graph.view.roles.tip": "En cirkel per sparad roll, med de Threads som startats som den",
+  "graph.view.roles": "Roles",
+  "graph.view.roles.tip": "En cirkel per sparad Role, med de Threads som startats som den",
   "graph.reset": "Återställ vyn",
   "graph.reset.from": "Återställ vyn, från {zoom} %",
   "graph.inspector.label": "Inspektör",
@@ -5016,8 +5085,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.replay.toast": "Spelar upp från det registrerade spåret. Ingen modell anropas och ingen fil skrivs.",
   "graph.inspector.runtime": "Runtime",
   "graph.inspector.state": "Tillstånd",
-  "graph.inspector.role": "Roll",
-  "graph.inspector.role.none": "Ingen roll registrerad",
+  "graph.inspector.role": "Role",
+  "graph.inspector.role.none": "Ingen Role registrerad",
   "graph.inspector.task": "Task",
   "graph.inspector.task.none": "Ingen förseglad Run namnger en Task",
   "graph.inspector.unreported": "inte rapporterat av den här runtimen",
@@ -5026,6 +5095,8 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "väntar",
   "graph.inspector.command": "Kommando",
+  "graph.inspector.command.asked":
+    "{command} (som agenten bad om det; Thread säger vad en annan hook gjorde med det)",
   "graph.inspector.result": "Resultat",
   "graph.inspector.exit": "Avslutskod",
   "graph.inspector.subagent": "Underagent",
@@ -5058,7 +5129,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.flag": "Flagga",
   "graph.inspector.agents": "Agenter",
   "graph.inspector.mode": "Standardläge",
-  "graph.inspector.filter": "Filtrera Agents på roll",
+  "graph.inspector.filter": "Filtrera agenter på Role",
   "graph.flag.stalled": "{name} har inte gett någon utdata på {for}. Ingenting misslyckades.",
   "graph.flag.stalled.tool":
     "{name} har inte gett någon utdata på {for}. Ingenting misslyckades; den väntar på ett verktyg som inte väntar på något.",
@@ -5066,7 +5137,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.flag.bottleneck.only":
     "{tag} har varit öppen i {for}, och inget anrop i den här Threaden har blivit klart att jämföra med.",
   "graph.flag.waiting":
-    "{role} har ett öppet beslut. Arbetet bakom den här rollen går inte vidare förrän du svarar.",
+    "{role} har ett öppet beslut. Arbetet bakom den här Rolen går inte vidare förrän du svarar.",
   "graph.role.agents": "{n, plural, one {# agent} other {# agenter}}",
   "graph.role.waiting": "{n} väntar",
   "graph.role.handoffs": "{n, plural, one {# överlämning} other {# överlämningar}}",
@@ -5074,18 +5145,18 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.alerts.label": "Flaggor",
   "graph.alerts.trace": "{n, plural, one {# nod behöver tittas på} other {# noder behöver tittas på}}",
   "graph.alerts.threads": "{n, plural, one {# Thread behöver tittas på} other {# Threads behöver tittas på}}",
-  "graph.alerts.roles": "{n, plural, one {# roll behöver tittas på} other {# roller behöver tittas på}}",
+  "graph.alerts.roles": "{n, plural, one {# Role behöver tittas på} other {# Roles behöver tittas på}}",
   "graph.filter.trace": "Endast flaggade",
   "graph.filter.trace.on": "Visar {n} flaggade",
   "graph.filter.trace.tip": "Tona ned varje nod som Tervin inte har flaggat",
   "graph.filter.waiting": "Endast väntande",
   "graph.filter.waiting.on": "Visar väntande",
   "graph.filter.threads.tip": "Tona ned varje Thread som inte väntar på dig",
-  "graph.filter.roles.tip": "Tona ned varje roll där ingenting väntar på dig",
-  "graph.legend.label": "Roller",
+  "graph.filter.roles.tip": "Tona ned varje Role där ingenting väntar på dig",
+  "graph.legend.label": "Roles",
   "graph.note.trace": "En kolumn per Thread, i den ordning sakerna hände i den.",
   "graph.note.threads": "En ruta är en Spec, och en linje är en överlämning som Tervin registrerade.",
-  "graph.note.roles": "En linje räknar överlämningarna registrerade mellan två rollers Threads.",
+  "graph.note.roles": "En linje räknar överlämningarna som registrerats mellan Threads i två Roles.",
   "graph.inspector.request": "Begäran, {verdict}",
   "graph.readout.live": "live, {span} hittills",
   "graph.readout.at": "{at} av {span}",
@@ -5144,7 +5215,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.gates.all":
     "{n, plural, one {Den enda körningen} other {Alla # körningar}} i den här maskinens ledger, efter vad som stod mellan var och en och att den kördes.",
   "usage.gates.newest":
-    "De nyaste {n} körningarna i den här maskinens ledger, efter vad som stod mellan var och en och att den kördes. Eventuella äldre körningar finns i Historik.",
+    "De nyaste {n} körningarna i den här maskinens Ledger, efter vad som stod mellan var och en och att den kördes. Eventuella äldre körningar finns i Historik.",
   "usage.gates.count": "{count} av {n}",
   "usage.gates.unknown":
     "Ett gateord som det här bygget inte känner räknas som oläsligt, aldrig som någon av ovanstående gates.",
@@ -5162,7 +5233,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.verdicts.sendBack": "Skicka tillbaka",
   "usage.verdicts.reject": "Avvisa",
   "usage.verdicts.unreadable":
-    "{n, plural, one {# utslag på den här Board kunde inte läsas och finns} other {# utslag på den här Board kunde inte läsas och finns}} inte med i något resultat.",
+    "{n, plural, one {# utslag på den här Boarden kunde inte läsas och finns} other {# utslag på den här Boarden kunde inte läsas och finns}} inte med i något resultat.",
   "usage.verdicts.unscoped":
     "{n, plural, one {# utslag om en Task som inte registrerar något projekt räknas inte, när det än gavs: det kan inte} other {# utslag om Tasks som inte registrerar något projekt räknas inte, när de än gavs: de kan inte}} placeras i ett projekt.",
   "usage.waits": "Hur länge gates väntade",
@@ -5173,11 +5244,11 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.waits.noMedian":
     "{requests, plural, one {# gatebegäran} other {# gatebegäranden}} gjorda i perioden, ingen med en besvarad väntan, så det finns ingen median.",
   "usage.waits.none": "Ingen gate begärdes i perioden.",
-  "usage.waits.open": "{n, plural, one {# är} other {# är}} fortfarande öppna.",
+  "usage.waits.open": "{n, plural, one {# är fortfarande öppen} other {# är fortfarande öppna}}.",
   "usage.waits.negative":
     "{n, plural, one {# besvarades innan den begärdes och finns} other {# besvarades innan de begärdes och finns}} inte i någon median.",
   "usage.waits.unreadable":
-    "{n, plural, one {# gate på den här Board} other {# gates på den här Board}} kunde inte läsas.",
+    "{n, plural, one {# gate på den här Boarden} other {# gates på den här Boarden}} kunde inte läsas.",
   "usage.waits.unscoped":
     "{n, plural, one {# gate registrerar inget projekt och räknas inte, när den än begärdes: den kan inte} other {# gates registrerar inget projekt och räknas inte, när de än begärdes: de kan inte}} placeras i ett projekt.",
   "verdicts.title": "Utslag",
@@ -5210,14 +5281,14 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cycles.about":
     "Varje Task från första flytten till Pågår till första flytten till Klar, i perioden efter när den först blev klar.",
   "usage.cycles.median":
-    "Medianen {time} från första start till första avslut, över {n, plural, one {# Task} other {# Tasks}} först klara i perioden. Skicka tillbaka startar inte om klockan.",
-  "usage.cycles.none": "Ingen Task blev först klar i perioden.",
+    "Medianen {time} från första start till första avslut, över {n, plural, one {# Task som blev klar} other {# Tasks som blev klara}} för första gången i perioden. Skicka tillbaka startar inte om klockan.",
+  "usage.cycles.none": "Ingen Task blev klar för första gången i perioden.",
   "usage.cycles.noMedian":
-    "{n, plural, one {# Task blev} other {# Tasks blev}} först klara i perioden, ingen efter att ha startats, så det finns ingen median.",
+    "{n, plural, one {# Task blev klar} other {# Tasks blev klara}} för första gången i perioden, ingen efter att ha startats, så det finns ingen median.",
   "usage.cycles.unstarted":
     "{n, plural, one {# blev klar utan att först startas och har} other {# blev klara utan att först startas och har}} ingen tid.",
   "usage.cycles.unreadable":
-    "{n, plural, one {# Task på den här Board har} other {# Tasks på den här Board har}} en flytt som inte kunde läsas.",
+    "{n, plural, one {# Task på den här Boarden har} other {# Tasks på den här Boarden har}} en flytt som inte kunde läsas.",
   "usage.cycles.unscoped":
     "{n, plural, one {# Task registrerar inget projekt och räknas inte: den kan inte} other {# Tasks registrerar inget projekt och räknas inte: de kan inte}} placeras i ett projekt.",
   "usage.routines": "Vad rutinerna gjorde",
@@ -5232,6 +5303,21 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# körning har} other {# körningar har}} inget registrerat slut och {n, plural, one {räknas} other {räknas}} inte som utlösta.",
   "usage.routines.unread":
     "{n, plural, one {# startad Thread} other {# startade Threads}} kunde inte läsas, så om {n, plural, one {den} other {de}} hålls eller har misslyckats är inte känt.",
+  "warden.ask": "Fråga Warden",
+  "warden.asking": "Frågar Warden…",
+  "warden.asks": "Kör {cli} på {store}.",
+  "warden.asked": "Så som {cli} svarade från {store}.",
+  "warden.noStore": "Det finns inget Warden-lager på {store}. `node scripts/warden.mjs` bygger ett.",
+  "warden.openRun": "Öppna dess Run",
+  "warden.coverage": "Täckning per krav, från Warden",
+  "warden.coverage.none": "Lagret innehåller inget krav.",
+  "warden.unlinked": "Ingen körning i lagret innehåller {keys}",
+  "warden.latest": "senast besvarat av {execution}",
+  "warden.flaky": "Instabila tester, från Warden",
+  "warden.flaky.none": "Warden kallar inget test i lagret instabilt.",
+  "warden.flaky.flaky": "Instabilt",
+  "warden.flaky.quarantined": "I karantän",
+  "warden.flaky.events": "{n, plural, one {# karantänhändelse} other {# karantänhändelser}}",
   "usage.notDrawn": "Inte ritat än",
   "usage.notDrawn.days": "Kostnad och tokens per dag",
   "usage.notDrawn.days.why":
@@ -5250,8 +5336,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.usage": "Användning",
   "app.diagnostics": "Diagnostik",
   "app.settings": "Inställningar",
-  "app.thisShellEnds": "Det här skalet avslutas:",
-  "app.theseShellsEnd": "De här skalen avslutas:",
+  "app.shellsEnd": "{n, plural, one {Det här skalet avslutas:} other {De här skalen avslutas:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Avbryt",
   "app.closePane": "Stäng panelen",
   "app.replaceTab": "Ersätt flik",
@@ -5304,14 +5390,15 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Vem som frågade",
   "approvalSheet.itReaches": "Det når",
   "approvalSheet.stoppable": "Kan stoppas",
+  "approvalSheet.stoppable.yes": "ja",
+  "approvalSheet.stoppable.no": "nej",
   "approvalSheet.afterwards": "Efteråt",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin kan inte ångra det. Ditt svar går till granskningsloggen, i Inställningar under Regler.",
   "approvalSheet.workingDirectory": "Arbetskatalog",
   "approvalSheet.host": "Värd",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Vad du än väljer går till granskningsloggen som ditt beslut, och Inställningar listar de som det inte kunde skriva. Att tillåta det här tillåter exakt den här åtgärden och ingen annan: ett ja till",
-  "approvalSheet.isNeverAYesTo": "är aldrig ett ja till",
+  "approvalSheet.yourDecisionIsLogged":
+    "Vad du än väljer går till granskningsloggen som ditt beslut, och Inställningar listar de som inte kunde skrivas dit. Att tillåta det här tillåter exakt den här åtgärden och ingen annan: ett ja till {asked} är aldrig ett ja till {other}.",
   "approvalSheet.tervinDidNotWorkThis": "Tervin räknade inte ut det här: begäran är ingen kommandorad.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin kunde inte avgöra det. Raden består av substitutioner, så vart den pekar avgörs när den körs.",
@@ -5319,9 +5406,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "Sökvägar utanför den kopia av repot som den här Threaden fick.",
   "approvalSheet.pathsInsideTheCopyOf": "Sökvägar inne i den kopia av repot som den här Threaden fick.",
   "blocksPanel.running": "Körs",
-  "blocksPanel.commands": "{n} kommandon",
   "blocksPanel.noBlocksMatchThisFilter":
-    "Inget Block matchar filtret. Rensa sökrutan ovan, eller slå av chippen bredvid; vilken som helst av dem kan hålla listan tom.",
+    "Inget Block matchar filtret. Rensa sökrutan ovan, eller slå av märkena bredvid; vilket som helst av dem kan hålla listan tom.",
   "blocksPanel.noBlocksYet": "Inga Block än.",
   "blocksPanel.newTabInTheCommand": "Ny flik i kommandopaletten",
   "blocksPanel.opensAShellAndEach":
@@ -5375,7 +5461,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Programmet rapporterar aktivitet och angav ingen mängd, så ingen procentsats kan visas",
   "codeBlock.thisFenceIsNotClosed":
     "Det här kodblocket stängs inte i filen, så allt efter det visas som kod.",
-  "commandHistory.moreLines": "{n, plural, one {… # rad till} other {… # rader till}}",
+  "commandHistory.moreLines": "… {n, plural, one {# rad till} other {# rader till}}",
   "commandHistory.thereIsNoPaneTo": "Det finns ingen panel att skicka ett kommando till.",
   "commandHistory.theFocusedPaneHasNo":
     "Panelen med fokus har inget skal som det här fönstret når, så ingenting skrevs.",
@@ -5464,7 +5550,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.arrangePanes": "Arrangera paneler: {label}",
   "commandPalette.movePaneToTab": "Flytta panel till flik: {tabDisplayTitle}",
   "commandPalette.swapPaneWithNext": "Byt plats på panelen med nästa",
-  "commandPalette.detachPaneToNewTab": "Lyft ut panelen till en ny flik",
+  "commandPalette.detachPaneToNewTab": "Lossa panelen till en ny flik",
   "commandPalette.goTo2": "Gå till {label}",
   "commandPalette.historyCommandsRunsAndDecisions": "Historik: kommandon, körningar och beslut",
   "commandPalette.requestsTervinMade": "Begäranden som Tervin gjort",
@@ -5546,7 +5632,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ för att flytta, ↵ för att infoga. Att godta en skriver de saknade tecknen vid prompten. Ingen Return skickas med; ditt skals tangentbindningar gäller.",
   "completionMenu.close": "Stäng",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} kommandon",
   "completionMenu.wholeLine": "hela raden",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules kunde inte läsa raden: {failed}",
   "completionMenu.aliasExpanded": "Alias expanderat",
@@ -5610,14 +5695,18 @@ export const LINES: LanguageFile["LINES"] = {
     "nedan registrerar flikarna och panelerna du står i, och den öppnas likadant nästa gång.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Ingenting öppet här kan öppnas igen, så det finns inget att spara. En panel som kör en agent går inte att starta om; dess Thread finns i Historik.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} kan sparas.",
   "connectionsPanel.launch": "Starta",
   "connectionsPanel.save": "Spara",
   "connectionsPanel.cancel": "Avbryt",
   "connectionsPanel.commandFor": "Kommando för {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "Ett kommando sparat här skrivs vid panelens prompt när uppställningen öppnas, med markören efter. Tervin skickar det inte.",
-  "connectionsPanel.in": "{p} i {t}",
+  "connectionsPanel.runsCommands": "kör {commands}",
+  "connectionsPanel.typesCommands": "skriver {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# panel} other {# paneler}} i {tabs, plural, one {# flik} other {# flikar}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "{panes, plural, one {# panel} other {# paneler}} i {tabs, plural, one {# flik} other {# flikar}} kan sparas.",
   "connectionsPanel.runs": "Kör: {preview}",
   "connectionsPanel.startsIn": "Startar i",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5662,8 +5751,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin kunde inte ta reda på vilka ändpunkter som körs, så ingenting kan frågas än.",
   "describeCommand.lookAgain": "Titta igen",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Ingen modelländpunkt svarar, så det finns inget att fråga och ingenting skickas. Starta en lokal server som LM Studio eller Ollama, eller lägg till en ändpunkt i Inställningar, Agenter:",
+  "describeCommand.noEndpointOpenSettings":
+    "Ingen modelländpunkt svarar, så det finns inget att fråga och ingenting skickas. Starta en lokal server som LM Studio eller Ollama, eller lägg till en ändpunkt i Inställningar, Agenter: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Inställningar i kommandopaletten",
   "describeCommand.answeredBy": "Besvarat av",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5774,11 +5863,12 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.lane2": ", bana {letter}",
   "launchModal.roleRecordedOnTheTask": "Role registrerad på Tasken",
   "launchModal.noRolesAreDefinedIn":
-    "Inga roller är definierade i det här projektet, så starten registrerar ingen. Inställningar → Avancerat → Roller definierar en.",
-  "launchModal.role": "Roll",
+    "Inga Roles är definierade i det här projektet, så starten registrerar ingen. Inställningar → Avancerat → Roles definierar en.",
+  "launchModal.role": "Role",
   "launchModal.selectABaseBranch": "Välj en basbranch",
   "launchModal.localBranches": "Lokala brancher",
   "launchModal.branch": "Branch",
+  "launchModal.branchLine": "Branch: {branch}",
   "launchModal.whereItRuns": "Var den körs",
   "launchModal.thisMachine2": "Den här maskinen",
   "launchModal.hostsInYourSshConfig": "Värdar i din ssh-konfiguration",
@@ -5819,6 +5909,45 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "för att skriva den första raden i den.",
   "markdownView.nothingCanBeAddedTo": "Ingenting kan läggas till i den här: {notWritable}",
   "markdownView.imageNotLoaded": "[bilden inte inläst",
+  "museTrust.open": "Projektfiler för Muse",
+  "museTrust.openWhy":
+    "Se vilka av det här projektets filer Muse kan läsa in, och avgör om Tervin låter den göra det.",
+  "museTrust.notLoaded":
+    "Tervin startade Muse utan förtroende för det här projektet. Muses dokumentation säger att den då inte läser in projektets skills, regler, hooks och MCP-servrar.",
+  "museTrust.allowed":
+    "Tervin startade den här Threaden med projektets filer tillåtna. Vad Muse gjorde med dem rapporterar den själv.",
+  "museTrust.title": "Låta Muse läsa in det här projektets filer?",
+  "museTrust.reading": "Läser filerna.",
+  "museTrust.programs":
+    "Hooks och MCP-servrar är program. Om du godtar kan Muse starta dem med dina rättigheter, och Tervin frågar dig inte innan de agerar. Ett plugin under .agents/ kan ha med sig egna. Skills och regler talar om för agenten vad den ska göra.",
+  "museTrust.flag":
+    "Om du godtar startar Tervin Muse med --trust-workspace i den här mappen, och i en checkout som Tervin skapar från den, så länge filerna är exakt de här. Ditt svar sparas, och Tervin kontrollerar filerna igen vid varje start och återupptagning. En Thread som körs nu ändras inte.",
+  "museTrust.limits":
+    "Vad Tervin inte kan täcka: Muse publicerar ingen fullständig lista över vad den läser in, så den kanske läser en fil som inte finns här. Ett program som en hook eller MCP-server anger finns inte i listan, och det gör inte heller ett plugin som installerats från något annat ställe. Muse kan läsa en ändrad fil igen medan en Thread körs.",
+  "museTrust.folder": "Muse startar i",
+  "museTrust.repository": "Filer anges utifrån",
+  "museTrust.digest": "Digest för listan",
+  "museTrust.files": "Filer ({count})",
+  "museTrust.none": "Tervin hittade inga filer här som Muse är känd för att läsa in.",
+  "museTrust.file": "{bytes} byte, SHA-256 {digest}",
+  "museTrust.link": "nås via en länk; filen är {link}",
+  "museTrust.hooks": "anger hooks: program som Muse kan köra",
+  "museTrust.servers": "anger MCP-servrar: program som Muse kan starta",
+  "museTrust.unasked": "Du har inte godtagit. Tervin startar Muse här utan förtroende för projektet.",
+  "museTrust.given": "Du godtog exakt de här filerna ({at}).",
+  "museTrust.through": "Det svaret gavs för {project}. Tar du tillbaka det här upphör det även där.",
+  "museTrust.stale":
+    "Du godtog ({at}), men filerna är inte desamma nu, eller så kunde inte alla läsas. Så länge det är så räknas inte ditt svar, och Tervin startar Muse här utan förtroende för projektet.",
+  "museTrust.changed": "Ändrad: {path}",
+  "museTrust.added": "Tillagd: {path}",
+  "museTrust.removed": "Borttagen: {path}",
+  "museTrust.problems": "Du kan inte godta de här filerna, eftersom:",
+  "museTrust.agree": "Godta de här filerna",
+  "museTrust.withdraw": "Ta tillbaka mitt svar",
+  "museTrust.decline": "Godta inte",
+  "museTrust.close": "Stäng",
+  "museTrust.again": "Läs filerna igen",
+  "museTrust.answering": "Kontrollerar filerna igen innan ditt svar sparas.",
   "notebook.isStillBeingSavedIt": "{path} sparas fortfarande. Den öppnas när det är klart.",
   "notebook.wroteBytesTo": "Skrev {bytes} byte till {path}.",
   "notebook.noRunsOutputWentInto": "Ingen körnings utdata hamnade i den.",
@@ -5840,8 +5969,9 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", committad till repot, med prosa och kommandoceller som körs en i taget.",
   "notebook.commands": "{n, plural, one {# kommando} other {# kommandon}}",
-  "notebook.runs": "{n, plural, one {# körning} other {# körningar}}",
-  "notebook.recorded": "registrerade",
+  "notebook.runsInList": "{n, plural, one {# körning registrerad} other {# körningar registrerade}}",
+  "notebook.runsDropped":
+    "{n, plural, one {# äldre körningsreferens togs} other {# äldre körningsreferenser togs}} bort: en notebook behåller de senaste per cell. Själva Blocken finns fortfarande i historiken.",
   "notebook.discoveryStoppedAtItsCap":
     "Upptäckten stannade vid sin gräns, så det här är en del av det som finns där och inte allt.",
   "notebook.newNotebookName": "Namn på ny notebook",
@@ -5851,10 +5981,6 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.hasNotFinishedTervinFollows": "”{name}” har inte avslutats. Tervin följer en sekvens åt gången.",
   "notebook.theFocusedPaneHasNo":
     "Panelen i fokus har inget skal som körs, så det finns inget att skicka ett kommando till.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# äldre körningsreferens togs} other {# äldre körningsreferenser togs}}",
-  "notebook.droppedANotebookKeepsThe":
-    "bort: en notebook behåller de senaste per cell. Själva Blocken finns fortfarande i historiken.",
   "notebook.line": "Rad {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Den här notebooken är tom.",
   "notebook.edit": "Redigera",
@@ -5898,7 +6024,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Processen har avslutats. {closeChord} stänger panelen.",
   "paneTree.processExited": "Processen har avslutats.",
   "paneTree.resizePanes": "Ändra storlek på panelerna",
-  "partnerSheet.reported": "{command}: rapporterade {passed}",
+  "partnerSheet.reportedPassed": "{command}: rapporterad som godkänd",
+  "partnerSheet.reportedFailed": "{command}: rapporterad som misslyckad",
   "pasteHistory.thereIsNoPaneTo": "Det finns ingen panel att klistra in i.",
   "pasteHistory.pasteHistory": "Klistringshistorik",
   "pasteHistory.searchWhatYouCopiedOr": "Sök i det du har kopierat eller klistrat här",
@@ -5953,6 +6080,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "från {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin har redan det här namnet",
   "projectInstructions.ignoredIsPresent": "ignoreras, {beside} finns",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "läses",
+  "projectInstructions.ignored": "ignoreras",
   "projectInstructions.readAfterWorkspaceTrust": "läses efter att arbetsytan betrotts",
   "projectInstructions.inForce": "gäller",
   "projectInstructions.afterTrust": "efter förtroende",
@@ -5968,7 +6098,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code har sin upptäckt av CLAUDE.md / AGENTS.md hårdkodad (verifierat i 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex läser AGENTS.md som sin instruktionsfil",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse läser AGENTS.md, eller CLAUDE.md där ingen AGENTS.md ligger bredvid, och bara efter att du har betrott arbetsytan i Muse (observerat i 1.5.5)",
+    "Muse läser AGENTS.md, eller CLAUDE.md där ingen AGENTS.md ligger bredvid, och bara när arbetsytan är betrodd (observerat i 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI läser GEMINI.md som sin kontextfil",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor läser .cursorrules och .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":
@@ -5989,6 +6119,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.noMatches": "Inga träffar",
   "promptHistory.nothingRecordedYet": "Ingenting registrerat än",
   "promptHistory.results": "{n, plural, one {# resultat} other {# resultat}}",
+  "promptHistory.you": "du",
   "promptHistory.searchWhatYouAskedAnd": "Sök i vad du har frågat och vad agenter svarade",
   "promptHistory.searchPrompts": "Sök promptar",
   "promptHistory.nothingMatchesSearchCoversYour":
@@ -6022,8 +6153,8 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Sök sparade kommandon",
   "savedCommands.searchSavedCommands2": "Sök sparade kommandon",
   "savedCommands.nothingSavedMatches": "Inget sparat matchar ”{query}”.",
-  "savedCommands.nothingSavedYet": "Inget sparat än.",
-  "savedCommands.belowWritesOneWithThe": "nedan skriver ett, med de delar som varierar namngivna:",
+  "savedCommands.nothingYetSaveOne":
+    "Inget sparat än. {control} nedan skriver ett, med de delar som varierar namngivna: {example}.",
   "savedCommands.toFill": "{n} att fylla i",
   "savedCommands.forgetThisCommand": "Glöm det här kommandot",
   "savedCommands.forget": "Glöm",
@@ -6043,9 +6174,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Inga delar att fylla i; det går direkt till panelen.",
   "savedCommands.youWillBeAskedFor": "Du blir tillfrågad om: {unique}",
   "savedCommands.save": "Spara",
-  "savedPrompts.noPromptIsKeptYet": "Ingen prompt sparad än.",
+  "savedPrompts.nothingYetKeepOne":
+    "Ingen prompt sparad än. {control} nedan skriver en, med de delar som varierar namngivna: {example}.",
   "savedPrompts.keepAPrompt": "Spara en prompt",
-  "savedPrompts.belowWritesOneWithThe": "nedan skriver en, med de delar som varierar namngivna:",
   "searchOverlay.n1LongCommand": "1 långt kommando",
   "searchOverlay.longCommands": "{inPart} långa kommandon",
   "searchOverlay.searchedInPart": ", {result} sökta delvis",
@@ -6118,6 +6249,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} körs i panelen. Det här öppnar Tervins register över det, ”{title}”.",
   "terminalPane.noBranch": "ingen branch",
+  "terminalPane.mode": "Läge: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Läser inmatning den inte ekar: skärmen sparas inte, broadcast hålls, klistring sparas inte",
   "terminalPane.searchScrollback": "Sök i scrollbacken",
@@ -6223,8 +6355,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "ansi black · {ratio} · en fyllning snarare än en textfärg, så den mäts och räknas inte ovan",
   "themeEditor.swatch": "{key} färgprov",
-  "threadPanel.noThreadOpenDescribeA":
-    "Ingen Thread öppen. Beskriv en uppgift i skrivfältet nedan och skicka den med",
+  "threadPanel.noThreadOpenSendOne":
+    "Ingen Thread öppen. Beskriv en uppgift i skrivfältet nedan och skicka den med {control}.",
   "threadPanel.theSendButton": "Skickaknappen",
   "threadPanel.nothingHasHappenedOnThis": "Ingenting har hänt i den här Threaden än.",
   "threadPanel.typesThisAtTheFocused":
@@ -6329,7 +6461,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Senaste dygnet",
   "universalSearch.pastWeek": "Senaste veckan",
   "universalSearch.pastMonth": "Senaste månaden",
-  "universalSearch.and": "{controls} och {last}",
   "universalSearch.theFiltersCouldNotBe":
     "{n, plural, one {Filtret} other {Filtren}} {named} kunde inte byggas: {reasons} {n, plural, one {Det saknas} other {De saknas}} här för att en läsning misslyckades, inte för att det inte finns något att välja.",
   "universalSearch.blocks": "Block",
@@ -6352,7 +6483,7 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.tag": "Tagg",
   "universalSearch.thereIsNoFocusedPane": "Ingen panel har fokus att lägga ”{command}” i.",
   "universalSearch.thisBuildDoesNotKnow":
-    "Det här bygget vet inte vad källan ”{source}” söker i, så det kan inte säga vad som skulle matcha här. Värden är nyare än gränssnittet.",
+    "Det här bygget vet inte vad källan ”{source}” söker i, så det kan inte säga vad som skulle matcha här. Värdprocessen är nyare än gränssnittet.",
   "universalSearch.typeToSearchWhatThe":
     "Skriv för att söka i det de öppna panelerna håller, kommandona du har kört, promptar och svar i varje Thread, namnen och texten i filerna i det här projektet och repots commits.",
   "universalSearch.blocksPromptsFileNamesAnd": "{failure} Block, promptar, filnamn och commits söktes inte.",
@@ -6370,7 +6501,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} hittills",
   "universalSearch.theMostAskedFor": "{counted} · så många som begärdes",
   "universalSearch.aPaneThatHasClosed": "en panel som har stängts",
-  "universalSearch.and2": "{set} och {last}",
   "universalSearch.open": "öppen",
   "webPage.webPage": "webbsida: {site}",
   "welcome.aTerminalFirstAgentsRun":
@@ -6442,6 +6572,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Panelen i fokus har inget skal som körs, så det finns inget att skicka en sekvens till.",
   "workflows.eachStepIsPutTo":
     "Varje steg läggs fram för Tervin Rules, skrivs vid prompten i panelen i fokus och skickas. Körningen stannar vid det första steget som inte lyckas.",
+  "workflows.lineOnHost":
+    "Den här raden läggs fram för dig och skrivs sedan i shellen på {host}. Tervin ser inte om den kördes.",
   "workflows.nothingWillBeSubmittedWhile": "Ingenting skickas medan en annan sekvens fortfarande pågår.",
   "workflows.thisPaneCannotReportWhat":
     "Panelen kan inte rapportera vad ett steg gjorde, så ingenting skickas till den.",
@@ -6454,6 +6586,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.waitingItsTurn": "väntar på sin tur",
   "workflows.everyStepThatRanLeft":
     "Varje steg som kördes lämnade ett Block i panelen, med utdata och avslutskod.",
+  "workflows.noBlockFromHost":
+    "Ingenting på {host} talar om för Tervin vad en rad gjorde, så det finns inget Block och ingen avslutningskod.",
   "workflows.cancellingStopsTheNextStep":
     "Att avbryta hindrar att nästa steg skickas. Ett steg som redan körs i panelen dödas inte.",
   "workflows.backToWorkflows": "Tillbaka till workflows",
@@ -6520,7 +6654,8 @@ export const LINES: LanguageFile["LINES"] = {
   "workspaceDirectory.openAsksTheHostAgain2":
     "Öppna frågar värden igen och öppnar de här panelerna bara om ingenting ovan har ändrats. Kommandon skrivs och väntar på Return.",
   "workspaceDirectory.askingTheHostAgain": "Frågar värden igen…",
-  "workspaceDirectory.theHostDidNotSay": "Värden sa inte vart varje katalog leder, så ingenting kan öppnas.",
+  "workspaceDirectory.theHostDidNotSay":
+    "Värdprocessen sa inte vart varje katalog leder, så ingenting kan öppnas.",
   "workspaceDirectory.theTwoAnswersNamedDifferent":
     "De två svaren angav olika rötter för repot, så ingenting kan öppnas.",
   "workspaceDirectory.nothingInThisLayoutCan": "Ingenting i layouten kan öppnas.",
@@ -6539,7 +6674,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.assignAgent": "Tilldela agent",
   "board.anAgentIsOnThis": "En agent arbetar på den här Tasken i en Thread som det här fönstret inte har.",
   "board.taskActions": "Åtgärder för Tasken",
-  "board.role": "Roll: {name}",
+  "board.role": "Role: {name}",
   "board.spec": "Spec",
   "board.reconnect": "Återanslut",
   "board.fetchBranch": "Hämta branch",
@@ -6575,8 +6710,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "Väntar",
   "graph.noPackagesOnThisMap": "Inga paket på kartan",
   "graph.noAgentsRunning": "Inga agenter körs",
-  "graph.threads": "Threads",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} registrerade överlämningar",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# paket} other {# paket}}, {dependencies, plural, one {# beroende} other {# beroenden}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} other {# Threads}}, {handoffs, plural, one {# registrerad överlämning} other {# registrerade överlämningar}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# Role} other {# Roles}}, {handoffs, plural, one {# registrerad överlämning} other {# registrerade överlämningar}}",
   "history.history": "Historik",
   "history.aboutTheseResults": "Om de här resultaten",
   "history.slowestHere": "Långsammast här",
@@ -6727,7 +6866,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.copyAsInTotoStatement": "Kopiera som in-toto-uttalande",
   "runs.copyingTheSelectedTrace": "Kopierar det valda spåret…",
   "runs.theStoredInlineOutputCould": "Den lagrade utdatan i raden gick inte att avkoda.",
-  "runs.checkpoints": "Kontrollpunkter",
+  "runs.checkpoints": "Checkpoints",
   "runs.openInReview": "Öppna i Review",
   "runs.after": "efter {command}",
   "runs.replay": "Spela upp igen",
@@ -6743,6 +6882,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "nekad",
   "runs.ran": "kördes",
   "runs.exit": "avslutskod {exit}",
+  "runs.circuitBreakerSession": "circuit-breaker-session",
+  "runs.circuitBreakerSessionWasOpen":
+    "Den här sessionen var öppen under den här Runen, och fortfarande öppen när dess logg lästes. Det här är posterna som circuit-breaker gav; en post behöver inte komma från den här Runen.",
+  "runs.circuitBreakerLogIsEmpty": "Sessionens logg har inga poster.",
+  "runs.recordedByCircuitBreaker": "registrerad av circuit-breaker",
   "runs.byScriptsWardenMjs": "av scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Spåret för den valda Runen",
   "runs.run2": "Run {id}",
@@ -6752,7 +6896,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.ended": "Avslutad",
   "runs.exitCode": "Avslutskod",
   "runs.noExitCodeWasRecorded": "Ingen avslutskod registrerades.",
-  "runs.role": "Roll",
+  "runs.role": "Role",
   "runs.noRoleWasRecordedOn": "Ingen Role registrerades för den här Runen.",
   "runs.task2": "Task",
   "runs.noTaskWasRecordedOn":
@@ -6805,6 +6949,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.leaveGroup": "Lämna gruppen",
   "tabMenu.closeTab": "Stäng fliken",
   "timeline.approvalRequested": "godkännande begärt",
+  "timeline.completed": "slutfört",
   "timeline.at": "{kind} vid {at}",
   "timeline.playhead": "Uppspelningsläge",
   "timeline.pause": "Pausa",
@@ -6837,6 +6982,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Filen anger {slot} och dess {field} två gånger, och det går inte att veta vilken som avsågs.",
   "themefile.thatFileGivesWithoutA": "Filen anger {slot} utan en röd, grön och blå komponent mellan 0 och 1.",
   "themefile.thatIterm2ColourSchemeHas": "iTerm2-färgschemat saknar {missing}.",
+  "themefile.importedFromIterm2": "Importerat från ett iTerm2-färgschema ritat för {background}.{read}",
+  "themefile.coloursAreGivenIn": "Dess färger anges i {spaces} och läses som sRGB.",
+  "themefile.carriedTransparency": "{names} hade genomskinlighet, vilket en palett inte har.",
   "themes.dark": "Mörk",
   "themes.light": "Ljus",
   "themes.aStoredTheme": "ett sparat tema",
@@ -6988,7 +7136,8 @@ export const LINES: LanguageFile["LINES"] = {
   "ghostty.aKeyHeldSystemWide":
     "En tangent som hålls för hela systemet ställs in i Inställningar, Tangentbord.",
   "ghostty.tervinSendsAKeysAction": "Tervin skickar en tangents åtgärd till en panel.",
-  "ghostty.tervinDoesNotBothAct": "Tervin både utför och skickar inte vidare samma tangent.",
+  "ghostty.tervinDoesNotBothAct":
+    "Antingen agerar Tervin på en tangent eller så skickar det den vidare, aldrig både och.",
   "ghostty.tervinsOwnKeysStaySettings":
     "Tervins egna tangenter står kvar; Inställningar, Tangentbord ändrar dem.",
   "ghostty.tervinCannotNameThatKey": "Tervin kan inte namnge den tangenten.",
@@ -7035,9 +7184,9 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.dockPaneRight": "Docka panelen till höger",
   "keymap.dockPaneBottom": "Docka panelen nertill",
   "keymap.focusFloatingOrDocked": "Fokusera flytande eller dockad",
-  "keymap.newSpace": "Ny yta",
-  "keymap.nextSpace": "Nästa yta",
-  "keymap.previousSpace": "Föregående yta",
+  "keymap.newSpace": "Nytt utrymme",
+  "keymap.nextSpace": "Nästa utrymme",
+  "keymap.previousSpace": "Föregående utrymme",
   "keymap.newTabInThisSplit": "Ny flik i den här delningen",
   "keymap.joinAnotherSplitsTabs": "Ta in en annan delnings flikar",
   "keymap.leaveThisSplitsTabs": "Lämna den här delningens flikar",
@@ -7093,13 +7242,13 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.selectAll": "Markera allt",
   "keymap.clearTerminal": "Rensa terminalen",
   "keymap.copyWithLinesJoined": "Kopiera med sammanfogade rader",
-  "keymap.showACoveredValue": "Visa ett dolt värde",
+  "keymap.showACoveredValue": "Visa ett täckt värde",
   "keymap.toggleMouseReporting": "Växla musrapportering",
   "keymap.increaseFontSize": "Öka teckenstorleken",
   "keymap.decreaseFontSize": "Minska teckenstorleken",
   "keymap.resetFontSize": "Återställ teckenstorleken",
   "keymap.completeThisCommand": "Komplettera det här kommandot",
-  "keymap.broadcastInputToThisTab": "Sänd inmatningen till den här fliken",
+  "keymap.broadcastInputToThisTab": "Broadcasta inmatningen till den här fliken",
   "keymap.viModeScrollback": "Scrollback i vi-läge",
   "keymap.hintLinksPathsAndHashes": "Markera länkar, sökvägar och hashar",
   "keymap.takeSuggestedWord": "Ta det föreslagna ordet",
@@ -7147,7 +7296,6 @@ export const LINES: LanguageFile["LINES"] = {
     "”{keys}” är inte ett giltigt kortkommando eller en giltig sekvens av kortkommandon.",
   "layouts.theTerminalProfileIsNo":
     "Terminalprofilen {profileId} finns inte längre i terminals.toml, så {titles} i ”{name}” öppnas utan dess tema och typsnitt. Vad de kör påverkas inte: kommandot, katalogen och miljön sparades med konfigurationen.",
-  "layouts.and": "{quoted} och {quoted2}",
   "layouts.aControlCharacterWhichA": "ett styrtecken, som en radredigerare läser som en tangent",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "ett dubbelriktat formateringstecken, som ändrar ordningen kommandot ritas i",
@@ -7263,12 +7411,15 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.atStepOf": "vid steg {what} av {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Nekad innan något skickades",
   "runrecord.failedExit": "Misslyckades{where}, avslutskod {exitCode} · {took}",
+  "runrecord.typedOnHost": "Skriven på {host}, inte sedd köra",
+  "runrecord.maybeTypedOnHost": "Skickad till {host}, inte känt om den skrevs",
   "runrecord.stoppedWaiting": "Slutade vänta{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Nekad{where}: flera kommandorader",
   "runrecord.paneStoppedReporting": "Panelen slutade rapportera{where} · {took}",
   "scrollback.scrollbackViMode": "Scrollback i vi-läge",
   "scrollback.lineOf": "rad {line} av {total}",
   "scrollback.selectingLines": "markerar rader",
+  "scrollback.selecting": "markerar",
   "scrollback.pending": "{pending} väntar",
   "session.tabsSplitsEachPanesDirectory":
     "Flikar, delningar, varje panels katalog och dess senaste utdata kommer tillbaka vid start.",
@@ -7281,12 +7432,35 @@ export const LINES: LanguageFile["LINES"] = {
   "severity.refused": "Nekad",
   "severity.error": "Fel",
   "severity.warning": "Varning",
+  "count.errors": "{n, plural, one {# fel} other {# fel}}",
+  "count.warnings": "{n, plural, one {# varning} other {# varningar}}",
+  "count.info": "{n, plural, one {# info} other {# info}}",
+  "count.hints": "{n, plural, one {# tips} other {# tips}}",
+  "count.panes": "{n, plural, one {# panel} other {# paneler}}",
+  "count.commandLines": "{n, plural, one {# kommandorad} other {# kommandorader}}",
+  "count.cells": "{n, plural, one {# cell} other {# celler}}",
+  "count.servers": "{n, plural, one {# server} other {# servrar}}",
+  "count.messages": "{n, plural, one {# meddelande} other {# meddelanden}}",
+  "count.characters": "{n, plural, one {# tecken} other {# tecken}}",
+  "blockStatus.running": "körs",
+  "blockStatus.succeeded": "lyckades",
+  "blockStatus.failed": "misslyckades",
+  "blockStatus.interrupted": "avbrutet",
+  "blockStatus.unknown": "okänt",
   "steprunner.tervinDidNotSayWhich":
     "Tervin sade inte vilken katalog det här steget bedömdes för. Starta det igen.",
   "steprunner.theStepsAfterItWere":
     "{n, plural, one {Det # steget efter skickades} other {De # stegen efter skickades}} inte.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# steg} other {# steg}} kördes, och vart och ett lyckades.",
+  "steprunner.typedOnHost":
+    "{name}: skrivet i shellen på {host}. Tervin ser inte om det kördes; panelen visar det.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: överlämnat till tmux på {host}, som inte sade om den skrev det. Titta på panelen innan du kör det igen.",
+  "steprunner.typed": "skrivet, inte sett köra",
+  "steprunner.maybeTyped": "skickat, inte känt om det skrevs",
+  "steprunner.oneStepOnHost":
+    "Shellen på {host} tar emot en rad i taget från Tervin, eftersom ingenting där talar om för Tervin när ett steg är klart. Kör de här stegen själv i shellen.",
   "steprunner.wasNotStarted": "{name} startades inte. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} stannade före {where}: {reason} Ingenting skickades för det.{rest}",
@@ -7307,8 +7481,11 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "inte skickat",
   "steprunner.theSequence": "sekvensen",
   "steprunner.stepOf": "steg {what} av {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "väntar på behörighet för",
-  "steprunner.finishedAt": "blev klar vid",
+  "steprunner.underWay.checking": "{name}: kontrollerar {where}.",
+  "steprunner.underWay.waiting": "{name}: väntar på behörighet för {where}.",
+  "steprunner.underWay.running": "{name}: kör {where}.",
+  "steprunner.underWay.finished": "{name}: blev klar vid {where}.",
+  "steprunner.finished": "klart",
   "steprunner.itFailed": "det misslyckades.",
   "steprunner.itExited": "det avslutades med {exitCode}.",
   "steprunner.itWasInterrupted": "det avbröts.",
@@ -7345,19 +7522,23 @@ export const LINES: LanguageFile["LINES"] = {
   "store.reviewInspectorOpen": "Review, inspektören öppen",
   "store.debugBench": "Felsökningsbänken",
   "store.diagnosticsInspectorOpen": "Diagnostik, inspektören öppen",
-  "store.panesInTabs": "paneler i {tabs} flikar",
-  "store.broadcast": "Sändning · {total} {panes}",
+  "store.broadcastToPanes": "Broadcast · {total, plural, one {# panel} other {# paneler}}",
+  "store.broadcastToTabs":
+    "Broadcast · {total, plural, one {# panel} other {# paneler}} i {tabs, plural, one {# flik} other {# flikar}}",
+  "store.broadcastToSome":
+    "Broadcast · {reachable} av {total, plural, one {# panel} other {# paneler}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Broadcast · {reachable} av {total, plural, one {# panel} other {# paneler}} i {tabs, plural, one {# flik} other {# flikar}}; {why}",
   "store.oneShellHasExited": "ett skal har avslutats",
   "store.shellsHaveExited": "{exited} skal har avslutats",
   "store.oneHasNoSessionYet": "en har ingen session än",
   "store.haveNoSessionYet": "{starting} har ingen session än",
   "store.oneHasLostItsSupervisor": "en har tappat sin övervakare",
   "store.haveLostTheirSupervisor": "{lost} har tappat sin övervakare",
-  "store.broadcastOf": "Sändning · {reachable} av {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
-    "Sändning är på: det du skriver i en panel den täcker går till alla paneler den täcker på en gång. Ingenting grindar det, och en inklistring du bekräftar en gång skickas till alla. Nya paneler går inte med; slå av och på igen för att ta med dem.",
+    "Broadcast är på: det du skriver i en panel den täcker går till alla paneler den täcker på en gång. Ingenting grindar det, och en inklistring du bekräftar en gång skickas till alla. Nya paneler går inte med; slå av och på igen för att ta med dem.",
   "store.broadcastIsHoldingAPane":
-    "Sändningen håller inne: en panel den täcker läser inmatning som den inte ekar (en lösenordsprompt), så inget du skriver når de andra. Den fortsätter när den prompten är besvarad.",
+    "Broadcast håller inne: en panel den täcker läser inmatning som den inte ekar (en lösenordsprompt), så inget du skriver når de andra. Den fortsätter när den prompten är besvarad.",
   "store.aShell": "ett skal",
   "store.n1PaneRunningAnAgent": "1 panel som kör en agent utelämnades: {agents}.",
   "store.panesRunningAnAgentWere": "{n} paneler som kör en agent utelämnades: {agents}.",
@@ -7372,9 +7553,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Worktreen för {title}, {worktree}, finns inte längre på disk, så ingen terminal öppnades där. {reason}",
   "store.nothingToDetachThisPane": "Inget att lossa: den här panelen är den enda i sin flik.",
   "store.broadcastNeedsASecondPane":
-    "Sändning behöver en andra panel i den här fliken: den täcker panelerna som är öppna när du slår på den, och paneler som öppnas efteråt går inte med.",
+    "Broadcast behöver en andra panel i den här fliken: den täcker panelerna som är öppna när du slår på den, och paneler som öppnas efteråt går inte med.",
   "store.broadcastWasNotSwitchedOn":
-    "Sändning slogs inte på: den behöver minst två paneler som den inte utelämnar, och den här fliken har {n}. {leftOut}",
+    "Broadcast slogs inte på: den behöver minst två paneler som den inte utelämnar, och den här fliken har {n}. {leftOut}",
   "store.whatYouTypeInThis": "Det du skriver i den här panelen når bara den.",
   "store.focusOneAndChooseIn": "Fokusera en och välj ”{add}” i paletten för att lägga till den.",
   "store.moreWereAlsoRefused": "{n} till nekades också.",
@@ -7411,7 +7592,7 @@ export const LINES: LanguageFile["LINES"] = {
   "store.theSessionEndedBeforeA":
     "Sessionen avslutades innan en hållen prompt kunde skickas. Den finns kvar ovanför meddelanderutan: ”{summarise}”",
   "store.theSessionEndedBeforeHeld":
-    "Sessionen avslutades innan {n} hållna prompter kunde skickas. De finns kvar ovanför meddelanderutan.",
+    "Sessionen avslutades innan {n} hållna promptar kunde skickas. De finns kvar ovanför meddelanderutan.",
   "store.sendingAHeldPromptFailed": "Det gick inte att skicka en hållen prompt: {unsent} (”{summarise}”)",
   "store.hasNoWindowsToAttach": "”{session}” har inga fönster att ansluta till, så ingenting öppnades.",
   "store.aTmuxSession": "en tmux-session",
@@ -7550,8 +7731,10 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} den startar",
   "triggers.withheldThisProjectsTervinIs":
     "Tillbakahållen: {held}. Projektets .tervin/ är godkänd, och den här triggern lästes från andra filer än de godkända, som Tervin läser in själv inom några sekunder. Mönstret matchar nu, vilket inte kör något.",
-  "triggers.offUntilThisProjectsTervin":
-    "Av tills projektets .tervin/ är godkänd{again}: {held}. Mönstret matchar nu, vilket inte kör något.",
+  "triggers.offUntilApproved":
+    "Av tills projektets .tervin/ är godkänd: {held}. Mönstret matchar nu, vilket inte kör något.",
+  "triggers.offUntilApprovedAgain":
+    "Av tills projektets .tervin/ är godkänd igen: {held}. Mönstret matchar nu, vilket inte kör något.",
   "viewport.linesBelow": "{n, plural, one {# rad} other {# rader}} nedanför",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7565,7 +7748,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.theThreadsThisProjectHas":
     "De Threads projektet har kört gick inte att läsa, så den här tomma listan är ingen räkning av dem.",
   "agents.noAgentThreadsYet": "Inga agent-Threads än.",
-  "previews.previews": "förhandsvisningar",
+  "previews.previews": "Förhandsvisningar",
   "previews.isDrivingThisPage": "{name} styr den här sidan",
   "previews.noAgentIsDrivingThis": "Ingen agent styr den här sidan",
   "previews.lastAction": "Senaste åtgärden: {last}",
@@ -7680,7 +7863,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.clarifying": "Förtydligas",
   "board.ofCriteriaMet": "{met} av {n} kriterier uppfyllda",
   "board.openQuestionsOn": "{n, plural, one {# öppen fråga} other {# öppna frågor}} om {spec}",
-  "board.onGithub": "#{number} {entry} på GitHub",
+  "board.issueOpen": "#{number} öppet på GitHub",
+  "board.issueClosed": "#{number} stängt på GitHub",
   "board.port": "Port {port}",
   "board.on": "på {alias}",
   "board.noAgentIsOnThis": "Ingen agent arbetar på den här Tasken här; ett klick markerar den.",
@@ -7808,7 +7992,7 @@ export const LINES: LanguageFile["LINES"] = {
   "gitViews.rebase": "Rebase",
   "gitViews.commitAndPush": "Committa och pusha",
   "gitViews.compare": "Jämför",
-  "gitViews.checkpoints": "Kontrollpunkter",
+  "gitViews.checkpoints": "Checkpoints",
   "review.review": "Review",
   "review.commitAndPush": "Committa och pusha",
   "review.compare": "Jämför",
@@ -7849,10 +8033,10 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Innehåller",
   "branchPull.thisCloneHasNotSeen":
     "Den här klonen har inte sett {into} på origin, så den kan inte säga vilka commits.",
-  "branchPull.thatDoesNotHave": "{count} som {into} inte har",
+  "branchPull.commitsMissingThere": "{n, plural, one {# commit} other {# commits}} som {into} inte har",
   "branchPull.olderOnesToo": "{n} äldre också.",
-  "branchPull.onHereAreNotOn":
-    "{commits} på {from} här {n, plural, one {finns} other {finns}} inte på origin, så {n, plural, one {den finns} other {de finns}} inte med i detta.{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# commit} other {# commits}} på {from} här {n, plural, one {finns} other {finns}} inte på origin, så {n, plural, one {den finns} other {de finns}} inte med i detta.{push}",
   "branchPull.openingThePullRequest": "Öppnar pull requesten",
   "branchPull.createPullRequest": "Skapa pull request",
   "branchPull.ghDidNotSayWhich": "gh sade inte vilken pull request den öppnade.",
@@ -7877,6 +8061,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "inget namngivet",
   "breaker.blames": "skyller på {blames}",
   "breaker.cites": "hänvisar till {cites}",
+  "breaker.undocumented": "odokumenterad: {what}",
+  "breaker.acknowledged": "kvitterad",
   "breaker.citesNothing": "hänvisar inte till något",
   "breaker.verdict": "utslag {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -7896,7 +8082,7 @@ export const LINES: LanguageFile["LINES"] = {
   "changes.authoredByInThread": "{uncommitted}. Skriven av {runtimeName} i Thread {threadId}.",
   "changes.alsoChangedByInThread": "Även ändrad av {runtimeName} i Thread {threadId}.",
   "changes.thisIsYourProjectDirectory":
-    "Det här är din projektkatalog, inte en kopia av repot som en agent fått, så ingen Thread har skrivit den att skicka till.",
+    "Det här är din projektkatalog, inte en kopia av repot som en agent fått, så ingen Thread har skrivit den och det finns ingen att skicka till.",
   "changes.noThreadIsRecordedFor":
     "Ingen Thread är registrerad för den här ändringsuppsättningen, så det finns inget att skicka till.",
   "changes.theThreadThatWroteThis":
@@ -7926,7 +8112,7 @@ export const LINES: LanguageFile["LINES"] = {
   "changes.stashes": "Stashar",
   "changes.launchpad": "Launchpad",
   "changes.rebase": "Rebase",
-  "changes.checkpoints": "Kontrollpunkter",
+  "changes.checkpoints": "Checkpoints",
   "comments.sentButCouldNotBe":
     "Skickat, men {what} gick inte att ta bort från Tasken och kommer att listas igen: {list}",
   "comments.sentCommentsToAt":
@@ -7951,7 +8137,7 @@ export const LINES: LanguageFile["LINES"] = {
   "comments.sendComments": "Skicka kommentarer",
   "commit.readingWhatIsStaged": "Läser vad som är stageat.",
   "commit.nothingIsStagedAcceptA":
-    "Ingenting är stageat. Godkänn en fil eller en hunk under Ändringar, eller använd git add i en panel: en fil som git inte spårar än kan bara läggas till där.",
+    "Ingenting är stageat. Godta en fil eller en hunk under Ändringar, eller använd git add i en panel: en fil som git inte spårar än kan bara läggas till där.",
   "commit.on": ", på {branch}",
   "commit.onNoBranch": ", utan branch",
   "commit.as": ", som {author}",
@@ -7989,12 +8175,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} och {n} till",
   "conflicts.isMarkedResolved": "{path} är markerad som löst.",
   "conflicts.writtenStillHasSomethingTo": "Skrivet. {path} har fortfarande något att reda ut.",
-  "conflicts.takeAllOf": "Ta allt från {kind}",
-  "conflicts.deleteItAsDid": "Ta bort den, som {kind} gjorde",
-  "conflicts.takesAllOfFrom": "tar allt av {path} från {kind}",
-  "conflicts.deletes": "tar bort {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Det här {exists}. Den andra sidans ändringar i den, och allt som hittills lösts i den, går förlorade.",
+  "conflicts.ours.takeAll": "Ta allt från vår",
+  "conflicts.ours.deleteIt": "Ta bort den, som vår gjorde",
+  "conflicts.ours.takesAll":
+    "Det här tar allt av {path} från vår. Den andra sidans ändringar i den, och allt som hittills lösts i den, går förlorade.",
+  "conflicts.theirs.takeAll": "Ta allt från deras",
+  "conflicts.theirs.deleteIt": "Ta bort den, som deras gjorde",
+  "conflicts.theirs.takesAll":
+    "Det här tar allt av {path} från deras. Den andra sidans ändringar i den, och allt som hittills lösts i den, går förlorade.",
+  "conflicts.deletesFile":
+    "Det här tar bort {path}. Den andra sidans ändringar i den, och allt som hittills lösts i den, går förlorade.",
   "conflicts.markResolvedAsItIs": "Markera som löst som den är",
   "conflicts.thisTakesAsItIs": "Det här tar {path} som den ligger på disk nu.",
   "conflicts.thisFileIsNotText": "Filen är inte text, så den avgörs i sin helhet.",
@@ -8017,16 +8207,22 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "I en rebase är vår det som commits spelas upp på och deras den commit som spelas upp.",
   "conflicts.oursIsWhatWasHere": "Vår är det som fanns här, och deras är det som kom in.",
-  "conflicts.continueThe": "Fortsätt {word}",
-  "conflicts.gitGoesOnWithThe":
-    "Git går vidare med {word} och committar det som är löst här, med meddelandet det förberett.",
   "conflicts.itThenRuns": "Sedan kör det: {runs}",
-  "conflicts.theWentOn": "{word} gick vidare.",
-  "conflicts.abortThe": "Avbryt {word}",
-  "conflicts.thisPutsBackToBefore":
-    "Det här återställer {checkout} till före {word}. Varje lösning går förlorad",
   "conflicts.andSoIsAnythingUncommitted": ", och det gör också allt ocommittat i {lost}.",
-  "conflicts.theWasAborted": "{word} avbröts.",
+  "conflicts.rebase.continue": "Fortsätt rebasen",
+  "conflicts.rebase.goesOn":
+    "Git går vidare med rebasen och committar det som är löst här, med meddelandet det förberett.",
+  "conflicts.rebase.wentOn": "Rebasen gick vidare.",
+  "conflicts.rebase.abort": "Avbryt rebasen",
+  "conflicts.rebase.putsBack": "Det här återställer {checkout} till före rebasen. Varje lösning går förlorad",
+  "conflicts.rebase.aborted": "Rebasen avbröts.",
+  "conflicts.merge.continue": "Fortsätt mergen",
+  "conflicts.merge.goesOn":
+    "Git går vidare med mergen och committar det som är löst här, med meddelandet det förberett.",
+  "conflicts.merge.wentOn": "Mergen gick vidare.",
+  "conflicts.merge.abort": "Avbryt mergen",
+  "conflicts.merge.putsBack": "Det här återställer {checkout} till före mergen. Varje lösning går förlorad",
+  "conflicts.merge.aborted": "Mergen avbröts.",
   "conflicts.whatYouTypedForWhich":
     "Det du skrev för {path}, som har ändrats sedan dess. Kopiera det för att använda det.",
   "conflicts.conflictsCouldNotBeRead": "Konflikterna gick inte att läsa: {problem}",
@@ -8172,6 +8368,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub rapporterar inga granskningstrådar.",
   "pullRequest.noAuthor": "Ingen författare",
   "pullRequest.on": "{said} på {t}, {t2}",
+  "pullRequest.thread.resolved": "löst",
+  "pullRequest.thread.unresolved": "olöst",
+  "pullRequest.thread.outdated": "{state}, inaktuell",
   "pullRequest.moreCommentsWereNotRead": "{commentsUnread} kommentarer till lästes inte.",
   "pullRequest.sendTheThreadOn": "Skicka tråden på {t}",
   "pullRequest.sendTickedToTheAgent": "Skicka de förbockade till agenten",
@@ -8183,6 +8382,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.anUnnamedCommit": "en commit utan namn",
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# beroende är} other {# beroenden är}} varken ändrade eller testade, av {total} som {m, plural, one {den # ändrade symbolen har} other {de # ändrade symbolerna har}}, enligt Proofmesh vid ögonblicksbilden {snapshot} ({commit}).",
+  "reach.unnamed": "utan namn",
   "reach.askingProofmesh": "Frågar Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Kontrollera vad den här ändringen når (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh kunde inte svara: {problem}",
@@ -8262,17 +8462,17 @@ export const LINES: LanguageFile["LINES"] = {
     "Rebasen stannade halvvägs. Reda ut den under Konflikter. {stopped}",
   "rewrite.theRebaseStoppedPartway": "Rebasen stannade halvvägs.",
   "rewrite.rebasedGitBranchNameBrings": "Rebasad. git branch <name> {before} tar tillbaka det den ersatte.",
-  "rewrite.chooseWhoseCopyOfThe2": "Välj vems kopia av repot du vill se kontrollpunkterna för.",
-  "rewrite.readingTheCheckpoints": "Läser kontrollpunkterna.",
+  "rewrite.chooseWhoseCopyOfThe2": "Välj vems kopia av repot du vill se checkpoints för.",
+  "rewrite.readingTheCheckpoints": "Läser checkpoints.",
   "rewrite.noCheckpointYetOneIs":
-    "Ingen kontrollpunkt än. En tas före varje prompt som går till agenten, och efter varje kommando som blir klart här.",
+    "Ingen checkpoint än. En tas före varje prompt som går till agenten, och efter varje kommando som blir klart här.",
   "rewrite.takenBeforeEachPromptWent":
     "Tagna innan varje prompt gick till agenten och efter varje kommando som blev klart här, nyaste först. Filer som git ignorerar, och repon klonade inne i det här, finns inte med, och en återställning rör dem inte. Stoppa agenten innan du återställer.",
   "rewrite.restore": "Återställ",
   "rewrite.thisPutsTheFilesIn":
-    "Det här lägger tillbaka filerna i den här kopian av repot som de var här. Commits förblir som de är. Tervin tar först en kontrollpunkt av filerna som de är nu, så ingenting går förlorat.",
+    "Det här lägger tillbaka filerna i den här kopian av repot som de var här. Commits förblir som de är. Tervin tar först en checkpoint av filerna som de är nu, så ingenting går förlorat.",
   "rewrite.restoredCheckpointHoldsTheFiles":
-    "Återställt. Kontrollpunkten {before} innehåller filerna som de var, och att återställa den lägger tillbaka dem.",
+    "Återställt. Checkpointen {before} innehåller filerna som de var, och att återställa den lägger tillbaka dem.",
   "verdict.currentRole": "{roleName} (nuvarande Role)",
   "verdict.noRole": "Ingen Role",
   "verdict.runtimeNotRecorded": "runtime inte registrerad",
@@ -8282,10 +8482,11 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", ingen testkörning observerad",
   "verdict.on": "{role} på {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Dess ändring gick inte att läsa",
-  "verdict.changedSinceTheBase": "{files} ändrade sedan basen",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} utanför det här projektets katalog, som ett godkännande också mergar",
-  "verdict.notCommittedWhichAnApproval": "{uncommitted} inte committade, vilket ett godkännande inte mergar",
+  "verdict.filesChanged": "{n, plural, one {# fil ändrad} other {# filer ändrade}} sedan basen",
+  "verdict.filesOutside":
+    "{n, plural, one {# fil} other {# filer}} utanför det här projektets katalog, som ett godkännande också mergar",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# fil inte committad} other {# filer inte committade}}, vilket ett godkännande inte mergar",
   "verdict.testsReportedInTheOutput2":
     "Test rapporterade i utdatan från {testsCommand}: {passed} godkända, {failed} misslyckade",
   "verdict.noTestRunObserved2": "Ingen testkörning observerad",
@@ -8308,7 +8509,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.approvedAndSquashMergedThe": "Godkänd och squash-mergad; worktreen och branchen togs bort.",
   "verdict.approvedNoWorktreeToDelete": "Godkänd. Ingen worktree att ta bort och ingen merge utfördes.",
   "verdict.rejectedAndCancelledAnyWorktree":
-    "Avvisad och avbruten; en eventuell worktree behålls tills arkivering.",
+    "Avvisad och avbruten; en eventuell worktree behålls fram till arkiveringen.",
   "verdict.sentBackToInProgress": "Skickad tillbaka till Pågår med anteckningen som nästa prompt.",
   "verdict.sentBackToReadyFor":
     "Skickad tillbaka till Redo för agent med anteckningen bifogad. Ingen Thread att prompta i det här fönstret.",
@@ -8322,7 +8523,9 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.reconcileTheIncompleteLaunchBefore2":
     "Stäm av den ofullständiga starten före Godkänn och merga; dess registrering av branch eller worktree saknas.",
   "verdict.worktreeRejectKeepsItUntil":
-    "Worktree: {worktree}. Avvisa behåller den tills arkivering; Godkänn och merga tar bort den och dess branch efter att mergen gått in.",
+    "Worktree: {worktree}. Avvisa behåller den tills den arkiveras; Godkänn och merga tar bort den och dess branch efter att mergen gått in.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: ingen.",
   "verdict.noWorktreeToDeleteApprove":
     "Ingen worktree att ta bort. Godkänn registrerar utslaget utan att utföra en merge.",
   "verdict.or": "{approveLabel} eller",
@@ -8331,7 +8534,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noThreadToPromptWas":
     "Ingen Thread att prompta observerades i det här fönstret vid senaste uppdateringen. Skicka tillbaka kontrollerar igen och bifogar anteckningen till Redo för agent om ingen körs.",
   "verdict.threadLivenessCoversThisWindow":
-    "Threadens liv täcker bara det här fönstret; en Thread under en daemon som det här fönstret aldrig startade observeras inte här.",
+    "Kontrollen av om Threads körs gäller bara det här fönstret; en Thread under en daemon som det här fönstret aldrig startade observeras inte här.",
   "verdict.squashIntoAsReviewLast": "Squash in i {landsOn}, som Review senast läste den",
   "verdict.squashIntoTheProjectsBranch":
     "Squash in i projektets branch, som namnges här när Taskens ändring har lästs",
@@ -8357,14 +8560,14 @@ export const LINES: LanguageFile["LINES"] = {
   "runCheckpoints.passed": "{passed} godkända",
   "runCheckpoints.failed": "{failed} misslyckade",
   "runCheckpoints.theSameFilesAsThe": "Samma filer som den utcheckade committen",
-  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Oförändrat sedan kontrollpunkten före",
-  "runCheckpoints.sinceTheCheckpointBefore": "{changed} sedan kontrollpunkten före",
-  "runCheckpoints.checkpointsOnRun": "Kontrollpunkter för run_{thread}",
-  "runCheckpoints.readingTheCheckpoints": "Läser kontrollpunkterna.",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Oförändrat sedan checkpointen före",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} sedan checkpointen före",
+  "runCheckpoints.checkpointsOnRun": "Checkpoints för run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Läser checkpoints.",
   "runCheckpoints.noCheckpointsYetOneIs":
-    "Inga kontrollpunkter än. En tas efter varje kommando som blir klart i Threadens kopia av repot.",
+    "Inga checkpoints än. En tas efter varje kommando som blir klart i Threadens kopia av repot.",
   "runCheckpoints.tervinHoldsNoCheckpointOf":
-    "Tervin har ingen kontrollpunkt för den här Threadens kommandon. De tas bara för en agent med en egen kopia av repot, och försvinner när den kopian tas bort.",
+    "Tervin har ingen checkpoint för den här Threadens kommandon. De tas bara för en agent med en egen kopia av repot, och försvinner när den kopian tas bort.",
   "runs.you": "Du",
   "runs.sidecarTervinStarted": "{name} (sidecar startad av Tervin)",
   "runs.extensionsProgram": "{id} (tilläggets program)",
@@ -8399,7 +8602,7 @@ export const LINES: LanguageFile["LINES"] = {
   "about.tervinItselfReachesTheNetwork":
     "Tervin når själv nätet bara på de ställen SECURITY.md listar, vart och ett med vad det bär. En agent du kör är ett separat program och ansluter till sin egen leverantör. För varje HTTP-MCP-server du aktiverar ger Tervin en kompatibel ACP-agent URL:en och headrarna, inklusive eventuell bearer-token. Agenten ansluter till servern.",
   "agents.tervinDidNotFindThe":
-    "Tervin hittade inte {displayName}. Anteckningen nedan säger hur man installerar det.",
+    "Tervin hittade inte {displayName}. Anteckningen nedan säger hur man installerar den.",
   "agents.tervinFoundReadyToStart":
     "Tervin hittade {displayName} redo att starta. Upptäckten kör ingen tur, så det är inget bevis för att den fungerar.",
   "agents.tervinFoundAndItIs":
@@ -8418,13 +8621,12 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.addProfile": "Lägg till profil",
   "agents.lookingForInstalledAgents": "Söker efter installerade agenter…",
   "agents.tervinGates": "Tervin grindar",
-  "agents.observed2": "Observerade",
+  "agents.observed2": "Observerat",
   "agents.theListsBelowAreThings":
     "Listorna nedan är saker som har hänt, och en runtime utan någotdera saknas hellre än att visas som noll.",
   "agents.supportedWhereARuntimeSupports":
     "Stöds där en runtime stöder det, och krävs ingenstans: Tervins egen tillståndsgate, plan- och verktygshändelser går inte över MCP.",
   "agents.channelRelay": "Kanalrelä {level}: {channelRelay}",
-  "agents.servers": "{n} servrar",
   "agents.n1ToolInTheSession": "1 verktyg i sessionen",
   "agents.toolsInTheSession": "{tools} verktyg i sessionen",
   "agents.mcpServersForAcpAgents2": "MCP-servrar för ACP-agenter konfigureras i",
@@ -8440,7 +8642,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Frågar värden om extern styrning är på…",
   "agents.noSocketIsBoundSo":
     "Ingen socket är bunden, så tervin ctl har inget att ansluta till. De två AppleScript-verben svarar fortfarande de program valet nedan släpper in. Slå av detta för att stänga dem, eller av och på igen för att försöka med socketen på nytt.",
-  "agents.messages": "{n} meddelanden",
   "agents.mostRecent": "Senaste, {row}",
   "agents.hideMessage": "Dölj meddelandet",
   "agents.showMessage": "Visa meddelandet",
@@ -8477,6 +8678,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Storlek · {fontSize}px",
   "appearance.lineHeight": "Radhöjd · {lineHeight}",
   "appearance.dimInactivePanes": "Tona ned inaktiva paneler · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Tona ned inaktiva paneler · av",
   "appearance.panesWithoutTheKeyboardFade":
     "Paneler utan tangentbordet tonar mot terminalens bakgrund och stannar vid {round}% så att en klockas märke på kanten syns.",
   "appearance.scrollbackLines": "Scrollback · {scrollback} rader",
@@ -8517,7 +8719,7 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.besideTheNameTypesThe":
     "bredvid namnet skriver den skalciterade sökvägen vid den fokuserade panelens prompt utan någon Return.",
   "appearance.theFallbackRecordHasBeen":
-    "Reservposten har rensats, men renderaren är fortfarande låst till {renderer}. Välj Automatiskt nedan för att låta Tervin prova WebGL igen.",
+    "Uppgiften om nedtrappningen har rensats, men renderaren är fortfarande låst till {renderer}. Välj Automatiskt nedan för att låta Tervin prova WebGL igen.",
   "appearance.tryTheFastRendererAgain": "Prova den snabba renderaren igen",
   "appearance.use": "Använd",
   "appearance.untilTheyHaveBeenOut": "tills de har varit ur sikte i en minut",
@@ -8604,7 +8806,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.pressTheChordForThe2": "Tryck kortkommandot för snabbterminalen. Escape avbryter.",
   "keyboard.isAlsoHereAChord":
     "{chord} är också {shadowed} här. Ett kortkommando som operativsystemet håller levereras till Tervin som snabbtangenten var det än trycks, så den bindningen slutar svara på det.",
-  "keyboard.theHostCouldNotBe": "Värden gick inte att fråga: {unreadable}",
+  "keyboard.theHostCouldNotBe": "Värdprocessen gick inte att fråga: {unreadable}",
   "keyboard.readingTheSetting": "Läser inställningen…",
   "keyboard.notSet": "Inte satt",
   "keyboard.isStoredAndThisBuild":
@@ -8708,7 +8910,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.savedNothingWasRun": "Sparat. Ingenting kördes.",
   "reviewvoice.bundle": "Paket",
   "reviewvoice.thePathToReviewVoice":
-    "Sökvägen till review-voice.mjs. Lämnad tom kör Tervin det review-voice-tillägg som en värd listar som aktiverat.",
+    "Sökvägen till review-voice.mjs. Lämnad tom kör Tervin det review-voice-plugin som en värd listar som aktiverat.",
   "reviewvoice.pathToReviewVoiceMjs": "Sökväg till review-voice.mjs",
   "reviewvoice.save": "Spara",
   "reviewvoice.readingTheStore": "Läser lagret",
@@ -8722,6 +8924,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", lager {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice har inte sparat någon policy.",
   "reviewvoice.approvedEarlierNotActive": "godkänd tidigare, inte aktiv",
+  "reviewvoice.active": "aktiv",
+  "reviewvoice.pending": "väntar",
   "reviewvoice.anotherRowReadsTheSame":
     "En annan rad lyder likadant, så godkänn den med /review-voice:policy, efter dess id {policyId}.",
   "reviewvoice.approveV": "Godkänn {p} v{version}",
@@ -8758,21 +8962,21 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.readingThisProjectsRoles": "Läser det här projektets Roles…",
   "roles.keptInTheBoardsDatabase":
     "Sparas i Board-databasen, per projekt. En Role som skrevs innan Tervin avgränsade dem erbjuds överallt tills den sparas från ett projekt.",
-  "roles.thisRole": "den här Role",
+  "roles.thisRole": "den här Rolen",
   "roles.editing": "Redigerar {form}",
   "roles.name": "Namn",
   "roles.tile": "Ruta",
   "roles.noTile2": "Ingen ruta",
   "roles.thisRoleWasWrittenBefore":
-    "Den här Role skrevs innan Tervin sparade en form, och har fortfarande ingen om du inte väljer en. Egen är formen för en Role som de andra fyra inte beskriver.",
+    "Den här Rolen skrevs innan Tervin sparade en form, och har fortfarande ingen om du inte väljer en. Egen är formen för en Role som de andra fyra inte beskriver.",
   "roles.theShapeIsTheDesigns": "Formen är designens. Accenten nedan är färgen den ritas i.",
   "roles.whatABlockHeaderAnd": "Vad ett Blockhuvud och ett Threadkort kommer att rita.",
   "roles.accentAHexColour": "Accent · en hexfärg, {eXAMPLEHEX}",
   "roles.theColourTheTileIs":
-    "Färgen som rutan ritas i, och en färgruta där det inte finns någon ruta. Hex, eftersom ritningen sätter värdet direkt och ett som den inte kan läsa inte skulle synas. Värden nekar sådana hellre än att spara ett.",
+    "Färgen som rutan ritas i, och en färgruta där det inte finns någon ruta. Hex, eftersom ritningen sätter värdet direkt och ett som den inte kan läsa inte skulle synas. Tervin nekar sådana hellre än att spara ett.",
   "roles.defaultMode": "Standardläge",
   "roles.whatThisRoleSuggestsA":
-    "Vad den här Role föreslår. En start använder Taskens eget läge, och övervakat flera-agentläge har en plangate framför sig.",
+    "Vad den här Rolen föreslår. En start använder Taskens eget läge, och övervakat flera-agentläge har en plangate framför sig.",
   "roles.permissionLevel": "Behörighetsnivå",
   "roles.fixedForAThreadWhen": "{rOLELEVELS} Fast för en Thread när den startas.",
   "roles.tools": "Verktyg",
@@ -8803,7 +9007,7 @@ export const LINES: LanguageFile["LINES"] = {
   "rules.tervinCouldNotReadIts":
     "Tervin kunde inte läsa sina policyregler, så inga listas. Det säger inget om vilka regler som gäller: motorn har sin egen kopia. {rules}",
   "rules.tervinCouldNotSaveThese":
-    "Tervin kunde inte spara de här i granskningsloggen, och den här listan försvinner när Tervin avslutas. Ett godkännande som en person gett stod fortfarande; ett tillåt som Tervin skulle ha agerat på av sig självt nekades i stället. {set}",
+    "Tervin kunde inte spara de här i granskningsloggen, och den här listan försvinner när Tervin avslutas. Ett godkännande som en person gett stod fortfarande; ett tillåtande som Tervin skulle ha agerat på av sig självt nekades i stället. {set}",
   "rules.tervinCouldNotReadThe":
     "Tervin kunde inte läsa granskningsloggen, så den visar inget av den. Poster skrivs av regelmotorn och går inte förlorade av en misslyckad läsning. {audit}",
   "rules.readingTheAuditLog": "Läser granskningsloggen…",
@@ -8879,6 +9083,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "fet text",
   "terminallook.letterSpacingScreenPx": "Teckenavstånd · {letterSpacing} skärmpixlar",
   "terminallook.smallestContrast": "Minsta kontrast · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Minsta kontrast · av",
   "terminallook.spaceBesideTextPx": "Utrymme vid sidan av texten · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Utrymme ovanför och nedanför texten · {terminalPaddingY} px",
   "terminallook.off": "Av",
@@ -8904,7 +9109,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (vilken användning som helst)",
   "settings.overTheControlSocket": "{text} (över kontrollsocketen)",
   "settings.theSystemSettingHasNot": "Systeminställningen har inte lästs än.",
-  "settings.theSystemIsCurrently": "Systemet är just nu {system}.",
+  "settings.systemIsLight": "Systemet är just nu ljust.",
+  "settings.systemIsUnreadable": "Systemets utseende kan inte läsas just nu.",
+  "settings.systemIsDark": "Systemet är just nu mörkt.",
   "settings.drawingWith": "Ritar med {renderer}.",
   "settings.panesAreDrawingWithA":
     "Panelerna ritar med {inUse}. En panel går över till DOM-renderaren på egen hand när dess WebGL-kontext går förlorad.",
@@ -8941,7 +9148,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.alwaysOnAcpAgentsAnd":
     "Alltid på. ACP-agenter och Codex läser filer utan att fråga Tervin, så att slå av läsning gick inte att upprätthålla.",
   "settings.keptAsYouWroteIt":
-    "Sparad som du skrev den och läses av ingenting. Brytaren för underagenter under Verktyg avgör om den här Roles Thread får starta en, där agenten frågar Tervin först.",
+    "Sparad som du skrev den och läses av ingenting. Brytaren för underagenter under Verktyg avgör om den här Rolens Thread får starta en, där agenten frågar Tervin först.",
   "settings.aRoleNeedsAName": "En Role behöver ett namn. Det är det en startväljare erbjuder.",
   "settings.pickATileARole":
     "Välj en ruta. En Role utan är hur det här bygget registrerar en som skrevs innan det sparade en form, och Egen är valet för en Role som de andra fyra inte beskriver.",
@@ -8953,6 +9160,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "docker hittades: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Inget sparat för det här projektet: en start tar Taskens egen nivå.",
+  "settings.savedTier": "Sparat: {tier}.",
+  "settings.containerProbe": "Container: {note}",
   "settings.couldNotBeReadUntil":
     "{path} gick inte att läsa: {reason}. Tills den är rättad eller borttagen behöver en start en nivå vald i sin modal.",
   "settings.noId": "inget id",
@@ -8975,7 +9184,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.at": "{host} på {guest}",
   "settings.theContainerLaunchAtMounted": "Containerstarten {at} monterade: {mounts}.",
   "settings.everyCheckHeldAWrite":
-    "varje kontroll höll (en skrivning inne i monteringen, ingen utanför, inga capabilities)",
+    "varje kontroll gick igenom (en skrivning inne i monteringen, ingen utanför, inga capabilities)",
   "settings.inObservedAt": "{tier}, {agent} i {imageId}, observerat {at}: {saw}",
   "issuesSheet.filedIssues": "Lade upp {n} ärenden",
   "issuesSheet.on": "{filed} på {repo}.",
@@ -8988,10 +9197,9 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Inte etiketter på {repo}, så utelämnade: {labelsLeftOff}.",
   "issuesSheet.cancel": "Avbryt",
   "issuesSheet.sending": "Skickar…",
-  "issuesSheet.issues": "{n} ärenden",
-  "issuesSheet.createOn": "Skapa {drafts} på {repo}",
+  "issuesSheet.createIssuesOn": "Skapa {n, plural, one {# ärende} other {# ärenden}} på {repo}",
+  "issuesSheet.labels": "Etiketter: {labels}",
   "specFiles.specFiles": "specfiler",
-  "specFiles.files": "{n} filer",
   "specFiles.theSpecFilesCouldNot": "Specfilerna gick inte att läsa: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Den här katalogen innehåller fler specfiler än Tervin listar, så det ovan är en del av den.",
@@ -9016,11 +9224,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Spara {unsaved} svar i spec.md",
   "specFiles.theFileAsItIs": "filen som den ligger på disk",
   "specFiles.checkTheFileAgain": "Kontrollera filen igen",
-  "specFiles.tasks": "{lines} tasks",
-  "specFiles.onTheBoard": "{file}, {imported} på Board.",
-  "specFiles.lines": "{unreadable} rader",
-  "specFiles.notImportedItStartsLike":
-    "{file} inte importerade: de börjar som en task och gick inte att läsa.",
+  "specFiles.tasksOnTheBoard": "{n, plural, one {# task} other {# tasks}}, {imported} på Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# rad inte importerad: den börjar} other {# rader inte importerade: de börjar}} som en task och gick inte att läsa.",
   "specFiles.filesATaskForEach":
     "Lägger upp en Task för varje rad som Board inte har någon för. En förbockad rad lägger inte upp något, och ingenting startas.",
   "specFiles.importTasksMd": "Importera tasks.md",
@@ -9053,7 +9259,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Den här Specen var godkänd, och filen har ändrats sedan dess. Det ovan är inte den text någon godkände.",
   "specFiles.proposedTasks": "föreslagna tasks",
   "specFiles.noCriteriaYet": "{name} · inga kriterier än",
-  "specFiles.roleIsSetOnThe": "rollen sätts på kortet · inga kriterier än",
+  "specFiles.roleIsSetOnThe": "Rolen sätts på kortet · inga kriterier än",
   "specFiles.roleFor": "Role för \"{title}\"",
   "specFiles.noRole": "Ingen Role",
   "specFiles.roles": "Roles",
@@ -9081,8 +9287,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.somethingElseOnThisSpec": "Något annat på den här Specen körs fortfarande.",
   "specFiles.recordsTheAnswerInThe": "Registrerar svaret i Board. Filen skrivs bara av Spara.",
   "specFiles.resolve": "Lös",
-  "specs.theRolesToolsRefusedIt": "rollen {role}s verktyg nekade det",
+  "specs.theRolesToolsRefusedIt": "verktygen för Rolen {role} nekade det",
   "specs.tervinRulesStoppedIt": "Tervin Rules stoppade det",
+  "specs.refusalNotConfirmed":
+    "Tervin skickade ett nekande vidare; ingenting bekräftar att det stoppade något",
   "specs.aStandingTervinRuleStopped": "en stående Tervinregel stoppade det, utan att någon tillfrågades",
   "specs.theRuntimeStoppedItTervin": "runtimen stoppade det; Tervin observerade bara",
   "specs.whoStoppedItWasNot": "vem som stoppade det registrerades inte",
@@ -9115,6 +9323,8 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.specs2": "Specs",
   "specs.noRequirementInThisFile":
     "Inget krav i den här filen har något id. Skriv `R1:` före ett krav och `(for: R1)` på det kriterium som bevisar det.",
+  "specs.noTestNamed":
+    "Inget kriterium här namnger ett test. Skriv `(test: <filePath>::<name>)` på ett, så kan Warden svara för det.",
   "specs.noCriterion": "inget kriterium",
   "specs.task": "Task {taskKeys}",
   "specs.noTask": "ingen Task",
@@ -9140,12 +9350,9 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.alreadyOnTheBoard": "{already} finns redan på Board.",
   "specs.ofThemChangedInThe": "{changed} av dem har ändrats i filen sedan dess och lämnades som importerade.",
   "specs.alreadyTickedInTheFile": "{doneInFile} redan förbockade i filen.",
-  "specs.lines": "{notImported} rader",
-  "specs.notImported": "{did} inte importerade.",
-  "specs.lines2": "{ticked} rader",
-  "specs.tickedInTasksMd": "Bockade för {ticked} i tasks.md.",
-  "specs.answers": "{saved} svar",
-  "specs.savedIntoSpecMd": "Sparade {saved} i spec.md.",
+  "specs.linesNotImported": "{n, plural, one {# rad inte importerad} other {# rader inte importerade}}.",
+  "specs.linesTicked": "Bockade för {n, plural, one {# rad} other {# rader}} i tasks.md.",
+  "specs.answersSaved": "Sparade {n, plural, one {# svar} other {# svar}} i spec.md.",
   "specs.answeredHereAndOpenUntil": "Besvarad här, och öppen tills Spara skriver in det i spec.md.",
   "specs.questionResolved": "Frågan löst.",
   "specs.noReasonWasGiven": "inget skäl angavs",
@@ -9153,6 +9360,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Ingenting är öppet.",
   "specs.stillOpen": "{did} {open} fortfarande öppna.",
   "specs.decidedHereAt": "Beslutat här {at}: {answer}",
+  "specs.askedByTheAgent": "ställd av agenten medan den arbetade",
   "specs.recordedByOrbitAs": "registrerat av orbit som {foreignId}",
   "specs.on": "på {taskKey}",
   "specs.unblocks": "avblockerar {unblocks}",
@@ -9177,7 +9385,7 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.notInstalled": "{name} inte installerad",
   "readouts.versionUnknown": "{name} okänd version",
   "readouts.tervinsInterfaceDoesNotRecognise":
-    "Tervins gränssnitt känner inte igen vad värden sade om `{name}`, så det kan inte rapportera någon version. Värden skickade: {jSON}",
+    "Tervins gränssnitt känner inte igen vad värdprocessen sade om `{name}`, så det kan inte rapportera någon version. Värdprocessen skickade: {jSON}",
   "readouts.tervinCouldNotAskThis":
     "Tervin kunde inte fråga den här maskinen vilka versioner som är installerade: {reason}",
   "readouts.tervinCouldNotAskThis2": "Tervin kunde inte fråga den här maskinen om dess belastning: {reason}",
@@ -9186,10 +9394,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "{machine} av den här maskinens processorer används.",
   "readouts.ofThisMachinesMemoryIs":
     "{machine} av den här maskinens minne används: aktivt, fast och komprimerat.",
-  "readouts.ofThatIsTheTervin":
-    "{mine} av de {machine} är de {counted} som Tervin startade: det här fönstrets paneler och det som körs i dem. Tervins eget fönster är inte med bland dem.",
-  "readouts.ofThatIsTheResident":
-    "{mine} av de {machine} är det residenta minnet för de {counted} som Tervin startade. Residentminne räknar en sida i varje process som har den mappad, så det de processerna delar räknas mer än en gång.",
+  "readouts.shareOfProcessors":
+    "{mine} av de {machine} är {n, plural, one {den # process} other {de # processer}} som Tervin startade: det här fönstrets paneler och det som körs i dem. Tervins eget fönster är inte med bland dem.",
+  "readouts.shareOfMemory":
+    "{mine} av de {machine} är det residenta minnet för {n, plural, one {den # process} other {de # processer}} som Tervin startade. Residentminne räknar en sida i varje process som har den mappad, så det de processerna delar räknas mer än en gång.",
   "readouts.nothingTervinStartedIsRunning":
     "Inget som Tervin startade körs, så inget av detta tal är Tervins.",
   "readouts.theContextInspector": "Kontextinspektören",
@@ -9331,7 +9539,7 @@ export const LINES: LanguageFile["LINES"] = {
   "templates.worktreeTab": "Ny flik i en Git-worktree",
   "terminal.filterDidNotStart": "söktråden startade inte",
   "board.offBoard":
-    "{n, plural, one {Ett kort har} other {# kort har}} en status som den här Board inte känner till ({statuses}) och {n, plural, one {ritas} other {ritas}} inte i någon kolumn.",
+    "{n, plural, one {Ett kort har} other {# kort har}} en status som den här Boarden inte känner till ({statuses}) och {n, plural, one {ritas} other {ritas}} inte i någon kolumn.",
   "commit.goes": "{n, plural, one {# commit går} other {# commits går}}.",
   "findings.verifiedByYou": "Verifierat av dig",
   "findings.verifiedBy": "Verifierat av {name}",

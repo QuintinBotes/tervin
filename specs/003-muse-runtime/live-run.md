@@ -1,7 +1,8 @@
 # The one live run
 
-What T002, T012, T020, T024, T029 and T045 wait for, in one command. **Nobody has run it.** It
-spends model turns on the Muse account you are signed in to, so it runs only when the owner says so.
+What T002, T012, T020, T024, T029 and T045 waited for, in one command. **It was run on 2026-12-29**, with
+the owner's word, on Muse 1.5.5; `research.md` R12 has what it said. It
+spends model turns on the Muse account you are signed in to, so another run, on a newer Muse, is again the owner's to allow.
 
 ## Before
 
@@ -23,7 +24,7 @@ Keep the two `--test` names and the three filters: `TERVIN_LIVE_MUSE=1` also swi
 two turns more.
 
 **Model**: `muse-spark-1.3`, or the one in `TERVIN_LIVE_MUSE_MODEL`. It was in the catalogue 1.4.20
-answered; 1.5.5's has not been read. A model Muse does not have fails the launch or the turn, and
+answered, and it ran on 1.5.5. A model Muse does not have fails the launch or the turn, and
 its words are printed.
 
 **Turns**: three expected, four at most. One turn may be several model calls. Every launch runs in

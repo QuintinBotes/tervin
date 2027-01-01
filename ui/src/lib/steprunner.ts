@@ -101,7 +101,7 @@ import * as api from "./api";
 // points that way.
 import type { StepOrigin } from "./runrecord";
 import { describeError, useWorkspace } from "./store";
-import { t } from "./strings";
+import { t, type StringKey } from "./strings";
 
 /**
  * How long a step waits for its Block before the run stops claiming to know.
@@ -159,8 +159,17 @@ export interface Step {
  */
 export type PaneReadiness =
   | { kind: "observed" }
-  | { kind: "unobserved"; reason: string }
+  | { kind: "unobserved"; reason: string; keptOn?: string }
   | { kind: "no-shell" };
+
+/**
+ * The host the pane's shell is kept on, where this many steps can be typed there, or null.
+ *
+ * One, because the step after it would have to wait for its end, and no end is seen there.
+ */
+export function takesOneLine(readiness: PaneReadiness, steps: number): string | null {
+  return readiness.kind === "unobserved" && steps === 1 ? (readiness.keptOn ?? null) : null;
+}
 
 /**
  * How the host answered one permission request.
@@ -223,6 +232,8 @@ export type StepPhase =
 export type StepRunOutcome =
   /** Every step ran and every Block said it succeeded. */
   | { kind: "completed" }
+  /** Its one line was typed at a shell on `host`, or with `heard` false may have been. Not that it ran. */
+  | { kind: "typed"; at: number; host: string; heard: boolean }
   /** Nothing was submitted at all: the pane could not report what a step did. */
   | { kind: "refused"; reason: string }
   /** Tervin Rules said no, or the user did. Nothing was written for this step. */
@@ -299,6 +310,11 @@ export interface StepRunRequest {
   trigger?: string | null;
   /** The match that asked, from `TriggerFired.match`. Set with {@link trigger}. */
   triggerMatch?: number | null;
+  /**
+   * Whether its one line may be typed at a shell kept on another machine. Set only where the person
+   * read the line and chose that pane: a line written for this Mac must not run there instead.
+   */
+  onHost?: boolean;
 }
 
 /** A run, as the store holds it and a surface would draw it. */
@@ -368,6 +384,8 @@ export interface StepPorts {
     trigger: string | null,
     paneId: string,
   ): Promise<api.EvaluationResult>;
+  /** `remote_shell_line`: put one line to the person and type it at the shell kept on a host. */
+  release(paneId: string, line: string, held: (requestId: string) => void): Promise<api.HostLineEnd>;
   /** Answer a request. Resolves to whether the host accepted the decision. */
   resolve(requestId: string, outcome: Record<string, unknown>): Promise<boolean>;
   /** Answers to permission requests as they are recorded; returns an unsubscribe. */
@@ -479,6 +497,16 @@ export function livePorts(access: PaneAccess): StepPorts {
       return evaluation;
     },
 
+    release(paneId, line, held) {
+      const pane = access.backendId(paneId);
+      if (pane === null) return Promise.reject(new Error(t("steprunner.tervinHasNoWayTo")));
+      return api.remoteShellLine(pane, line, (requestId) => {
+        held(requestId);
+        // As in `evaluate`: nothing else tells the window that a question waits.
+        void useWorkspace.getState().refreshApprovals();
+      });
+    },
+
     resolve: (requestId, outcome) =>
       useWorkspace.getState().resolveApproval(requestId, outcome).then(Boolean),
 
@@ -558,6 +586,15 @@ export function startStepRun(request: StepRunRequest, ports: StepPorts): StepRun
   return { id, cancel, outcome: drive(id, request, ports, control) };
 }
 
+/** The sentence of a run that is still going, per phase. */
+const UNDER_WAY = {
+  gating: "steprunner.underWay.checking",
+  waiting: "steprunner.underWay.waiting",
+  running: "steprunner.underWay.running",
+  // Only reachable for a finished run with no outcome, which `drive` never produces.
+  finished: "steprunner.underWay.finished",
+} as const satisfies Record<StepPhase, StringKey>;
+
 /**
  * A sentence saying where a run got to, in the words the interface uses.
  *
@@ -568,7 +605,7 @@ export function startStepRun(request: StepRunRequest, ports: StepPorts): StepRun
 export function describeStepRun(run: StepRun): string {
   const total = run.steps.length;
   const outcome = run.outcome;
-  if (!outcome) return `${run.name}: ${phrase(run.phase)} ${place(run, run.at)}.`;
+  if (!outcome) return t(UNDER_WAY[run.phase], { name: run.name, where: place(run, run.at) });
 
   const at = "at" in outcome ? outcome.at : -1;
   const where = place(run, at);
@@ -583,6 +620,11 @@ export function describeStepRun(run: StepRun): string {
   switch (outcome.kind) {
     case "completed":
       return t("steprunner.stepsRanAndEachOne", { name: run.name, n: total });
+    case "typed":
+      return t(outcome.heard ? "steprunner.typedOnHost" : "steprunner.maybeTypedOnHost", {
+        name: run.name,
+        host: outcome.host,
+      });
     case "refused":
       return t("steprunner.wasNotStarted", { name: run.name, reason: outcome.reason });
     case "denied":
@@ -636,8 +678,10 @@ export function describeStepRun(run: StepRun): string {
  */
 export function stepStateWord(run: StepRun, index: number): string {
   const record = run.done.find((d) => d.index === index);
+  if (run.outcome?.kind === "typed") return t(run.outcome.heard ? "steprunner.typed" : "steprunner.maybeTyped");
   if (record) {
-    return record.exitCode === null ? record.status : t("steprunner.exit", { status: record.status, exitCode: record.exitCode });
+    const status = api.blockStatusWord(record.status);
+    return record.exitCode === null ? status : t("steprunner.exit", { status, exitCode: record.exitCode });
   }
   if (index === run.at && run.outcome === null) {
     switch (run.phase) {
@@ -646,11 +690,11 @@ export function stepStateWord(run: StepRun, index: number): string {
       case "waiting":
         return t("steprunner.waitingForPermission");
       case "running":
-        return "running";
+        return t("blockStatus.running");
       case "finished":
         // Only reachable for a finished run with no outcome, which `drive` never
         // produces — the two are written in the same statement.
-        return "finished";
+        return t("steprunner.finished");
     }
   }
   // Not "skipped": nothing decided against these. The run stopped before reaching them,
@@ -663,22 +707,6 @@ function place(run: StepRun, at: number): string {
   const step = at >= 0 ? run.steps[at] : undefined;
   if (!step) return t("steprunner.theSequence");
   return t("steprunner.stepOf", { what: at + 1, n: run.steps.length, command: step.command });
-}
-
-/** The verb for a phase, for a run that is still going. */
-function phrase(phase: StepPhase): string {
-  switch (phase) {
-    case "gating":
-      return "checking";
-    case "waiting":
-      return t("steprunner.waitingForPermissionFor");
-    case "running":
-      return "running";
-    case "finished":
-      // Only reachable for a finished run with no outcome, which `drive` never
-      // produces — the two are written in the same statement.
-      return t("steprunner.finishedAt");
-  }
 }
 
 /** What a Block that did not succeed says about itself. */
@@ -846,6 +874,18 @@ async function drive(
     }
 
     const readiness = ports.observe(request.paneId);
+    const host = request.onHost ? takesOneLine(readiness, request.steps.length) : null;
+    if (host !== null) {
+      const one = stepLine(request.steps[0]!.command, t("steprunner.stepOf2", { what: 1, n: 1 }));
+      if ("refusal" in one) return finish({ kind: "refused", reason: one.refusal });
+      return finish(await releaseThere(ctx, one.line));
+    }
+    if (request.onHost && readiness.kind === "unobserved" && readiness.keptOn) {
+      return finish({
+        kind: "refused",
+        reason: t("steprunner.oneStepOnHost", { host: readiness.keptOn }),
+      });
+    }
     if (readiness.kind !== "observed") {
       return finish({ kind: "refused", reason: refusal(readiness) });
     }
@@ -987,6 +1027,41 @@ async function drive(
         // about tidying up.
       }
     }
+  }
+}
+
+/**
+ * One line for a shell kept on another machine. The host process asks and types, so a run called
+ * off meanwhile takes its question back, and what the host then says is still what happened.
+ */
+async function releaseThere(ctx: RunContext, line: string): Promise<StepRunOutcome> {
+  const { request, ports, control, run, report } = ctx;
+  report();
+  const takeBack = (requestId: string) => {
+    const reason = t("steprunner.theSequenceEndedBeforeThis", { name: request.name });
+    void ports.resolve(requestId, { outcome: "deny", reason }).catch(() => {});
+  };
+  let end: api.HostLineEnd;
+  try {
+    end = await ports.release(request.paneId, line, (requestId) => {
+      if (control.cancelled) return takeBack(requestId);
+      control.onCancel(() => takeBack(requestId));
+      run.phase = "waiting";
+      report();
+    });
+  } catch (e) {
+    return { kind: "not_decided", at: 0, reason: describeError(e) };
+  }
+  switch (end.kind) {
+    case "typed":
+    case "unknown":
+      return { kind: "typed", at: 0, host: end.host, heard: end.kind === "typed" };
+    case "denied":
+      return control.cancelled
+        ? { kind: "cancelled", at: 0 }
+        : { kind: "denied", at: 0, reason: end.reason };
+    case "not_typed":
+      return { kind: "not_decided", at: 0, reason: end.reason };
   }
 }
 

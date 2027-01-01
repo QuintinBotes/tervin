@@ -2727,6 +2727,7 @@ fn a_thread_says_whether_tervin_could_have_stopped_it_and_never_guesses() {
                 action: "rm -rf build".to_string(),
                 risk: tervin_core::RiskAssessment::benign(),
                 interceptable,
+                unconfirmed: false,
             },
         );
     }
@@ -2783,6 +2784,7 @@ fn a_thread_says_whether_tervin_could_have_stopped_it_and_never_guesses() {
             action: "rm -rf build".to_string(),
             risk: tervin_core::RiskAssessment::benign(),
             interceptable: false,
+            unconfirmed: false,
         },
     );
     let now = gate(&held, &mut client);
@@ -3707,6 +3709,7 @@ fn list_approvals_serves_the_sheets_text_and_thread_and_no_scrollback_file_or_en
         "deadline",
         "created_at",
         "interceptable",
+        "unconfirmed",
         "digest",
     ]
     .into_iter()
@@ -9553,6 +9556,8 @@ fn every_event() -> Vec<Value> {
             "input_summary": "a.rs" }),
         json!({ "type": "tool.completed", "tool_use_id": "t", "tool_name": "Read",
             "is_error": false, "output_summary": "x", "duration_ms": 1 }),
+        json!({ "type": "tool.rewritten", "tool_use_id": "t", "tool_name": "Bash",
+            "hook": "PreToolUse:Bash", "shown": "ls", "rewritten": "rtk ls" }),
         json!({ "type": "subagent.progress", "tool_use_id": "t", "subagent_type": "Explore",
             "description": "x", "tool_uses": 1, "total_tokens": 1, "elapsed_ms": 1 }),
         json!({ "type": "subagent.finished", "tool_use_id": "t", "subagent_type": "Explore",

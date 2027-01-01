@@ -2401,6 +2401,12 @@ async fn output_still_held_open_after_the_exit_yields_no_count() {
         "a count was read from output still being written: {:?}",
         kinds(&events)
     );
+    // How long the command ran, and not the two seconds Tervin then waited on its child.
+    let ran = events.iter().find_map(|e| match e.payload {
+        EventPayload::CommandCompleted { duration_ms, .. } => Some(duration_ms),
+        _ => None,
+    });
+    assert!(ran.unwrap() < 2000, "{ran:?}");
 }
 
 #[tokio::test]
@@ -3734,7 +3740,9 @@ async fn an_agent_that_speaks_only_a_newer_version_is_named_and_not_retried() {
         error.contains("Test ACP agent speaks only ACP 2"),
         "{error}"
     );
-    assert!(error.contains("Nothing was retried"), "{error}");
+    assert!(error.contains("retried nothing"), "{error}");
+    // And how a person asks for the version it does speak.
+    assert!(error.contains("Request ACP 2"), "{error}");
     assert_eq!(
         received(&log).await,
         vec!["initialize".to_string()],

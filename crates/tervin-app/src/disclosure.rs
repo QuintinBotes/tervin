@@ -376,6 +376,8 @@ pub fn approval_row(request: &rules_engine::ApprovalRequest) -> Value {
             .map_or_else(|| json!("waits"), |until| json!(until.to_rfc3339())),
         "created_at": request.created_at.to_rfc3339(),
         "interceptable": request.interceptable,
+        // True where the agent waits and then acts itself, and a refusal is not known to stop it.
+        "unconfirmed": request.unconfirmed,
         "digest": crate::handoff_snapshots::sha256_hex(&request.action),
     })
 }
@@ -718,6 +720,19 @@ fn payload_row(disclosure: &Disclosure, event: &TervinEvent, held: bool) -> Opti
             ..
         } => json!({ "tool_use_id": tool_use_id, "tool": tool_name }),
 
+        // That a hook answered and whether what it did is known. Neither command, for the reason
+        // `tool.requested` carries no arguments.
+        EventPayload::ToolRewritten {
+            tool_use_id,
+            tool_name,
+            rewritten,
+            ..
+        } => json!({
+            "tool_use_id": tool_use_id,
+            "tool": tool_name,
+            "rewrite_known": rewritten.is_some(),
+        }),
+
         // `output_summary` is the adapter's own one-line rendering and is deliberately
         // absent: for a shell tool it is the head of what the command printed, which is
         // the scrollback arriving under another name.
@@ -886,11 +901,13 @@ fn payload_row(disclosure: &Disclosure, event: &TervinEvent, held: bool) -> Opti
             action,
             risk,
             interceptable,
+            unconfirmed,
         } => json!({
             "request_id": request_id.as_str(),
             "action": action,
             "risk": risk_row(risk),
             "interceptable": interceptable,
+            "unconfirmed": unconfirmed,
         }),
 
         EventPayload::PermissionGranted {
@@ -1143,21 +1160,32 @@ pub fn plan_view(disclosure: &Disclosure, events: &[TervinEvent]) -> Option<Valu
 /// and answering it for two hundred rows is two hundred timeline reads for a column.
 pub fn gate_evidence(events: &[TervinEvent]) -> Value {
     let mut requests = 0usize;
-    let mut newest: Option<bool> = None;
+    let mut newest: Option<(bool, bool)> = None;
     for event in events {
-        if let EventPayload::PermissionRequested { interceptable, .. } = &event.payload {
+        if let EventPayload::PermissionRequested {
+            interceptable,
+            unconfirmed,
+            ..
+        } = &event.payload
+        {
             requests += 1;
             // Later events overwrite earlier ones: `thread_events` is in insertion order,
             // so the last one seen is the most recent one.
-            newest = Some(*interceptable);
+            // Under ACP 2 the agent waits and then acts itself, so a refusal is not known to
+            // stop it.
+            newest = Some((*interceptable, *interceptable && !unconfirmed));
         }
     }
     let note = match newest {
-        Some(true) => {
+        Some((_, true)) => {
             "Tervin held the most recent permission request on this Thread and could have \
              stopped it."
         }
-        Some(false) => {
+        Some((true, false)) => {
+            "The agent waited for Tervin's answer to the most recent permission request on this \
+             Thread and acts itself. Nothing confirms that a refusal would have stopped it."
+        }
+        Some((false, false)) => {
             "Tervin saw the most recent permission request on this Thread and could not have \
              stopped it. It is recorded, not approved."
         }
@@ -1167,7 +1195,7 @@ pub fn gate_evidence(events: &[TervinEvent]) -> Value {
         }
     };
     json!({
-        "enforceable": newest,
+        "enforceable": newest.map(|(_, enforceable)| enforceable),
         "requests_observed": requests,
         "note": note,
     })
@@ -1323,6 +1351,30 @@ mod tests {
             served(&wide, form)["detail"]["fields"][0]["options"][0],
             "private choice"
         );
+    }
+
+    #[test]
+    fn a_request_whose_refusal_nothing_confirms_is_no_evidence_of_a_gate() {
+        let asked = |interceptable, unconfirmed| {
+            let payload = EventPayload::PermissionRequested {
+                request_id: tervin_core::RequestId::new(),
+                action: "ls".into(),
+                risk: tervin_core::RiskAssessment::benign(),
+                interceptable,
+                unconfirmed,
+            };
+            gate_evidence(&[TervinEvent::new(
+                tervin_core::AgentIdentity::tervin(),
+                "asked",
+                payload,
+            )])
+        };
+        assert_eq!(asked(true, false)["enforceable"], true);
+        assert_eq!(asked(false, false)["enforceable"], false);
+        let two = asked(true, true);
+        assert_eq!(two["enforceable"], false);
+        let note = two["note"].as_str().unwrap();
+        assert!(note.contains("Nothing confirms"), "{note}");
     }
 
     #[test]

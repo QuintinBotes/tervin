@@ -243,7 +243,19 @@ pub fn fire<T>(
 /// watching, a hook that gives up after a few seconds and lets the call through is no gate.
 /// That is ACP's agents today (the owner's answer, 2026-11-17), and it says a request the
 /// agent makes is held, not that the agent makes one for everything it does.
-fn host_refusal(host: &str, capabilities: &Capabilities) -> Option<String> {
+fn host_refusal(
+    host: &str,
+    capabilities: &Capabilities,
+    profile: &agent_runtime::profile::AgentProfile,
+) -> Option<String> {
+    if profile.acp_protocol.is_some_and(|version| version != 1) {
+        return Some(format!(
+            "{} asks for ACP 2, under which the agent runs its own commands and nothing confirms \
+             that a refusal stops one. A routine launches it under ACP 1 only: Settings, Agents, \
+             Request ACP 1.",
+            profile.name
+        ));
+    }
     let bridge = &capabilities.native_permission_bridge;
     if *bridge == CapabilityLevel::Supported {
         return None;
@@ -302,7 +314,7 @@ fn admit(schedule: &Schedule, prepared: &PreparedLaunch) -> std::result::Result<
         .iter()
         .find(|p| p.id == profile.id)
         .and_then(|p| p.located.as_ref());
-    match host_refusal(&identity.display_name, &runtime.capabilities())
+    match host_refusal(&identity.display_name, &runtime.capabilities(), profile)
         .or_else(|| program_refusal(located, profile))
     {
         Some(why) => Err(why),
@@ -380,22 +392,23 @@ fn agents(state: &AppState) -> Vec<RoutineAgent> {
             let unmet = match runtime {
                 None => Some(format!("{} has no adapter in this build.", profile.name)),
                 Some(runtime) => {
-                    host_refusal(&runtime.identity().display_name, &runtime.capabilities())
-                        .or_else(|| {
-                            let env = profile.resolved_env();
-                            let found = tervin_core::binaries::locate_for(&profile.binary, &env);
-                            program_refusal(Some(&found), profile)
+                    host_refusal(
+                        &runtime.identity().display_name,
+                        &runtime.capabilities(),
+                        profile,
+                    )
+                    .or_else(|| {
+                        let env = profile.resolved_env();
+                        let found = tervin_core::binaries::locate_for(&profile.binary, &env);
+                        program_refusal(Some(&found), profile)
+                    })
+                    .or_else(|| {
+                        // The Launch modal asks a person for one; here nobody is asked.
+                        let named = profile.model.as_deref().unwrap_or_default();
+                        named.trim().is_empty().then(|| {
+                            format!("{} names no model, and a routine picks none.", profile.name)
                         })
-                        .or_else(|| {
-                            // The Launch modal asks a person for one; here nobody is asked.
-                            let named = profile.model.as_deref().unwrap_or_default();
-                            named.trim().is_empty().then(|| {
-                                format!(
-                                    "{} names no model, and a routine picks none.",
-                                    profile.name
-                                )
-                            })
-                        })
+                    })
                 }
             };
             RoutineAgent {
@@ -714,6 +727,19 @@ fn tick(state: &Arc<AppState>, app: &tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    use super::{host_refusal, Capabilities, CapabilityLevel};
+
+    #[test]
+    fn a_routine_does_not_start_an_agent_whose_refusals_nothing_confirms() {
+        let mut profile = agent_runtime::profile::AgentProfile::default_claude();
+        let mut caps = Capabilities::unknown(tervin_core::Tier::Structured);
+        caps.native_permission_bridge = CapabilityLevel::Supported;
+        assert_eq!(host_refusal("Agent", &caps, &profile), None);
+        profile.acp_protocol = Some(2);
+        let why = host_refusal("Agent", &caps, &profile).expect("version 2 is refused");
+        assert!(why.contains("Request ACP 1"), "{why}");
+    }
+
     #[test]
     fn a_routine_can_answer_nothing_and_has_one_way_to_launch() {
         let code = include_str!("routines.rs")

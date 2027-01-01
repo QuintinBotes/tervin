@@ -9,7 +9,7 @@ Buttons and menu rows are verbal nouns ("Αντιγραφή", "Κλείσιμο 
 ## Stays as it is
 
 Tervin's own nouns, with their capital and a neuter article: Block, Thread, Rules (Tervin Rules, τα),
-Ledger, Board, Review, Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode.
+Ledger, Board, Review, Graph, Task, Spec, Run, Launchpad, Sleepy Mode.
 
 What Greek developers say in English, without a plural "s" (the article shows the number): agent (ο),
 branch, checkpoint, clone, commit, diff, endpoint, gate, hook, hunk, merge, notebook, prompt,
@@ -67,3 +67,6 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | waiting on you | σας περιμένει | |
 | window | παράθυρο | |
 | this Mac | αυτός ο Mac | masculine |
+| role | ρόλος | |
+| exit code | κωδικός εξόδου | |
+| dark | σκούρο | |

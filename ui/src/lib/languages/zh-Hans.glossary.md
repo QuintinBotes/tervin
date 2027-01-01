@@ -68,3 +68,14 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | waiting on you | 等你处理 | |
 | window | 窗口 | |
 | workflow | 工作流 | |
+| commit | 提交 | |
+| runtime | 运行时 | |
+| trigger | 触发器 | |
+| prompt | 提示词 | for an agent; 提示符 in a shell |
+| skill | 技能 | |
+| surface | 页面 | |
+| isolation tier | 隔离级别 | |
+| sheet | 面板 | |
+| access token | 令牌 | |
+| Dock | 程序坞 | |
+| circuit-breaker | circuit-breaker | a program name |

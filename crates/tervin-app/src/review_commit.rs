@@ -96,8 +96,11 @@ impl Presses {
     fn passes(&self, checkout: &Checkout, scanned: &str, command: &str) -> Result<Gate> {
         let input = serde_json::json!({ "command": scanned });
         let cwd = checkout.path.display().to_string();
-        let refused = (self.publish_guard)()
-            .and_then(|guard| guard.check("Bash", &input, &cwd, crate::publish_guard::BUDGET));
+        let refused = (self.publish_guard)().and_then(|guard| {
+            guard
+                .check("Bash", &input, &cwd, crate::publish_guard::BUDGET)
+                .err()
+        });
         if let Some(refused) = refused {
             return Err(CommandError::new(
                 "publish_guard",

@@ -485,10 +485,17 @@ const STANDS: &str = "#{session_attached}.#{session_grouped}.#{window_linked}.\
     #{pane_synchronized}.#{pane_in_mode}.#{cursor_x}.#{cursor_y}";
 
 /// A pane that nothing but this window is attached to, and what is in front in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Front {
     pub command: String,
     stands: String,
+    /// The shell's process, when a client last attached and the folder, for a pane on a host.
+    there: Option<String>,
 }
+
+/// Where a shell on a host stands, for [`Front::there`]. A client that attached, typed and went
+/// again leaves its time.
+const THERE: &str = "#{pane_pid} #{session_last_attached} #{pane_current_path}";
 
 /// [`super::TmuxCc::front`].
 pub(super) fn front(control: &ControlMode, pane: &str) -> Result<Front, NotAlone> {
@@ -511,7 +518,34 @@ pub(super) fn front(control: &ControlMode, pane: &str) -> Result<Front, NotAlone
     Ok(Front {
         command: command.to_string(),
         stands: stands.to_string(),
+        there: None,
     })
+}
+
+/// [`super::TmuxCc::stands_in`]. `None` where tmux names no folder: it is empty for one it cannot
+/// read, and one that is not text or holds a line break could not be named again. `front` is held to
+/// it from then on.
+///
+/// shortcut: a folder with one of `#,{}'` in its name is `None` too, as tmux could not compare it;
+/// escape them when somebody has one.
+pub(super) fn stands_in(
+    control: &ControlMode,
+    pane: &str,
+    front: &mut Front,
+) -> Option<(u32, String)> {
+    let ask = format!("display-message -p -t {pane} '{THERE}'");
+    let reply = control.command(&ask).ok()?;
+    let text = reply.text();
+    let there = text.trim_end_matches('\n');
+    let (pid, rest) = there.split_once(' ')?;
+    let (_, folder) = rest.split_once(' ')?;
+    let named = folder.starts_with('/')
+        && !folder.contains(|c: char| {
+            c.is_control() || "#,{}'".contains(c) || c == char::REPLACEMENT_CHARACTER
+        });
+    named.then_some(())?;
+    front.there = Some(there.to_string());
+    Some((pid.parse().ok()?, folder.to_string()))
 }
 
 /// [`super::TmuxCc::write_if`].
@@ -523,12 +557,16 @@ pub(super) fn type_if(
 ) -> Result<mpsc::Receiver<bool>, ControlError> {
     // A shell Tervin gave the hook says itself what runs in it, and another's name is not known to
     // be a word tmux reads as one.
-    let as_it_stood = match is_offered(&front.command) {
-        true => format!(
+    let as_it_stood = match (&front.there, is_offered(&front.command)) {
+        (Some(there), true) => format!(
+            "#{{==:{STANDS}.#{{pane_current_command}}.{THERE},{}.{}.{there}}}",
+            front.stands, front.command
+        ),
+        (_, true) => format!(
             "#{{==:{STANDS}.#{{pane_current_command}},{}.{}}}",
             front.stands, front.command
         ),
-        false => format!("#{{==:{STANDS},{}}}", front.stands),
+        (_, false) => format!("#{{==:{STANDS},{}}}", front.stands),
     };
     let mut keys = format!("send-keys -H -t {pane}");
     for byte in data {

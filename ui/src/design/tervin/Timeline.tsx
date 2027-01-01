@@ -121,11 +121,11 @@ const KEY_STEP = 0.02;
 
 /** The kinds, in the order the design lists them, so a caller can label a legend. */
 const KIND_WORDS: Record<TimelineEventKind, string> = {
-  start: "started",
-  handoff: "handoff",
+  get start() { return t("fleet.started"); },
+  get handoff() { return t("fleet.handoff"); },
   get approval() { return t("timeline.approvalRequested"); },
-  completion: "completed",
-  failure: "failed",
+  get completion() { return t("timeline.completed"); },
+  get failure() { return t("blockStatus.failed"); },
 };
 
 export function Timeline({

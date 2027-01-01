@@ -798,8 +798,8 @@ fn turn_args(
     // the CLI reaches it, rather than a Tervin invention layered beside it.
     //
     // Unquoted, and quoting would not change what Codex reads: its override parser
-    // (`codex-rs/utils/cli/src/config_override.rs` upstream, read on 2026-11-16 and not
-    // executed) parses the value as TOML first and falls back to a bare string, so a
+    // (`codex-rs/utils/cli/src/config_override.rs` upstream, read on 2026-11-16; codex-cli
+    // 0.180.0 was seen to run at the effort given, 2026-12-29) parses the value as TOML first and falls back to a bare string, so a
     // quoted string loses its delimiters. What keeps the value the word that was chosen
     // is `is_effort_token`, which admits nothing TOML reads as anything but a bare word.
     if let Some(effort) = effort {
@@ -985,10 +985,11 @@ impl CodexSession {
             reaped: reaped_rx,
         });
 
-        // stdout: the protocol.
-        {
+        // stdout: the protocol. Answers whether it said the turn is over, which the reaper asks.
+        let stdout_pump = {
             let session = self.clone();
             tokio::spawn(async move {
+                let mut ended = false;
                 let mut lines = BufReader::new(stdout).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     let mut state = session.state.lock();
@@ -1002,14 +1003,16 @@ impl CodexSession {
                     // read from the same line must reach the channel side by side. A send
                     // on an unbounded channel neither blocks nor takes a lock.
                     for event in events {
+                        ended |= (event.payload.announces_state()).is_some_and(|s| s.is_terminal());
                         if !session.emit(event) {
                             // Nobody is listening any more; the Thread is gone.
-                            return;
+                            return true;
                         }
                     }
                 }
-            });
-        }
+                ended
+            })
+        };
 
         // stderr: logs, never the protocol. Kept as diagnostics so a failure has an
         // explanation, and deliberately not parsed — a tracing line is not an event.
@@ -1052,6 +1055,7 @@ impl CodexSession {
                     status = child.wait() => Some(status),
                     _ = stop_rx => None,
                 };
+                let interrupted = finished.is_none();
                 let status = match finished {
                     Some(status) => status,
                     None => {
@@ -1076,6 +1080,7 @@ impl CodexSession {
                     Some(handle) => handle.await.unwrap_or_default(),
                     None => Vec::new(),
                 };
+                let ended = stdout_pump.await.unwrap_or_default();
 
                 let code = status.ok().and_then(|s| s.code());
                 let mut state = session.state.lock();
@@ -1084,8 +1089,17 @@ impl CodexSession {
                 drop(state);
 
                 // A non-zero exit with no `turn.failed` on the wire means the process
-                // died before it could say why — reported rather than swallowed.
-                if code.unwrap_or(0) != 0 {
+                // died before it could say why — reported rather than swallowed. So is an exit
+                // that leaves a turn open, or the Thread reads as working with nothing running.
+                if interrupted && !ended && !session.stopped.load(Ordering::SeqCst) {
+                    session.emit(TervinEvent::new(
+                        CodexRuntime::identity_for(None),
+                        "Interrupted from Tervin.",
+                        EventPayload::ThreadState {
+                            state: ThreadState::Interrupted,
+                        },
+                    ));
+                } else if !interrupted && (code.unwrap_or(0) != 0 || !ended) {
                     let event = TervinEvent::new(
                         CodexRuntime::identity_for(None),
                         {
@@ -1094,6 +1108,9 @@ impl CodexSession {
                                 "codex",
                             );
                             let exit = match code {
+                                Some(0) => {
+                                    format!("{process} exited and never said its turn ended")
+                                }
                                 Some(code) => format!("{process} exited {code}"),
                                 None => format!("{process} was terminated"),
                             };
@@ -1180,6 +1197,7 @@ impl AgentSession for CodexHandle {
             tervin_hook_events: Vec::new(),
             plugins: Vec::new(),
             skills: Vec::new(),
+            workspace_trusted: None,
             // No modes: `codex exec` has no plan mode to switch into, so offering a
             // picker would be offering something that cannot work.
             modes: Vec::new(),
@@ -2005,10 +2023,10 @@ mod tests {
 
     /// What the installed Codex does with `-c model_reasoning_effort=<token>` (spec 007 T031).
     ///
-    /// Not run when it was written, so nothing is recorded here yet: whoever runs it writes
-    /// the `RECORD` line below this comment, and `turn_args` then stops citing the upstream
-    /// parser as read and not executed. A rollout naming no effort is a result too, and is
-    /// printed rather than failed; one naming another effort fails.
+    /// A rollout naming no effort is a result too, and is printed rather than failed; one
+    /// naming another effort fails.
+    ///
+    /// `RECORD codex "codex-cli 0.180.0" asked=low recorded={"low"}`, 2026-12-29.
     ///
     /// `low` on the cheapest model, and one turn: `TERVIN_LIVE_CODEX=1 cargo test -p
     /// agent-runtime --lib -- --nocapture
@@ -2326,6 +2344,41 @@ mod tests {
             Some(&thread_id),
             "the failure event was recorded against no Thread"
         );
+    }
+
+    #[tokio::test]
+    async fn a_turn_whose_process_goes_without_ending_it_does_not_read_as_working() {
+        // Seen in the window on 2026-12-31: a `codex exec` that exited 0 and said nothing more left
+        // its Thread under Running, with no process behind it.
+        let (_, seen) = run_fake(&CODEX_TURN[..3], 0).await;
+        let last = seen.last().unwrap();
+        assert_eq!(last.payload.announces_state(), Some(ThreadState::Failed));
+        assert_eq!(last.summary, "codex exited and never said its turn ended");
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_exec_turn_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = fake_codex(dir.path(), &[], 0);
+        // The app-server is refused, so the launch falls back to `exec`, which then works on.
+        std::fs::write(
+            &binary,
+            "#!/bin/sh\ncase \"$*\" in *exec*) exec /bin/sleep 60;; esac\n",
+        )
+        .unwrap();
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            dir.path().display().to_string(),
+        )
+        .with_prompt("hello");
+        config.binary = Some(binary);
+        let launched = CodexRuntime::new().launch(config).await.unwrap();
+        launched.session.interrupt().await.unwrap();
+        let seen = drain_to_end(launched).await;
+        let states: Vec<_> = (seen.iter())
+            .filter_map(|e| e.payload.announces_state())
+            .collect();
+        assert_eq!(states.last(), Some(&ThreadState::Interrupted));
     }
 
     #[test]

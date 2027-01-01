@@ -85,3 +85,12 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | container | vsebnik | |
 | window | okno | |
 | workflow | potek dela | |
+| daemon | demon | |
+| supervisor | nadzornik | |
+| Role | Role | feminine, not declined |
+| circuit-breaker | circuit-breaker | a program name |
+| renderer | upodabljalnik | |
+| well | terminal | |
+| overlay | prekrivni pogled | |
+| sidecar (plural) | spremljevalni procesi | |
+| flaky | nestabilen | |

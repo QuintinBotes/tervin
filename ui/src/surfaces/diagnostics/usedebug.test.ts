@@ -169,7 +169,7 @@ describe("the Debug hook's rules", () => {
     expect(groups.map((group) => group.rows.length)).toEqual([2, 1, 1, 1]);
     expect(groups[0]!.rows.map((row) => row.key)).toEqual(["blk_1-2", "blk_1-4"]);
     expect(dockGroups([])).toEqual([]);
-    expect(SEVERITY_COUNT_WORD.info).toEqual({ one: "info", many: "info" });
+    expect(SEVERITY_COUNT_WORD.info).toEqual({ counted: "count.info", noun: "debug.dock.group.info" });
   });
 
   it("states_the_read_scope_and_the_cut_without_inventing_a_complete_read", () => {

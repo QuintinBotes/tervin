@@ -44,11 +44,13 @@ import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
 import { overlapLines } from "../lib/overlap";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
+import { withNodes } from "../lib/withnodes";
 import { dropImages, imageLevel, imageRefusal, pasteImage } from "../lib/images";
 // The profile list is `lib/profiles.ts` now: four places draw it, and three of them were
 // importing a component module to reach a pure function.
 import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { AgentLetters } from "./AgentLetters";
+import { MuseTrust } from "./MuseTrust";
 import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
 import { StagedAttachment, StagedNotes, usePromptMenus } from "./PromptMenus";
@@ -58,6 +60,7 @@ import { VerificationRecipe } from "./VerificationRecipe";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { beginSend, draftSent, useIsSending } from "../lib/threadsend";
 import { addressedThread, liveHandles } from "../surfaces/terminal/useComposer";
+import { CoveredText } from "../design/tervin/Covered";
 
 /**
  * Where the composer's next send goes. Two values and no third: an "auto" arm would be
@@ -1244,7 +1247,9 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
           // the first sentence used to be the way out alone, which reads as an
           // instruction with no subject, and `says_something_rather_than_apologising`
           // counts the two halves for exactly this reason.
-          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("threadPanel.noThreadOpenDescribeA")}{" "}<Shortcut action="composer.send" otherwise={t("threadPanel.theSendButton")} />.
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{withNodes(t("threadPanel.noThreadOpenSendOne"), {
+              "{control}": <Shortcut action="composer.send" otherwise={t("threadPanel.theSendButton")} />,
+            })}
           </div>
         ) : grouped.length === 0 && !earlier.line ? (
           // Reachable on every launch: `upsertThread` inserts with `events: []`, and
@@ -1304,6 +1309,9 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
                 {perms.explanation}
               </span>
             </div>
+          )}
+          {thread.runtimeId === "muse" && threadCwd && (
+            <MuseTrust folder={threadCwd} trusted={thread.info?.metadata?.workspace_trusted} />
           )}
           {caps && <CapabilityStrip caps={caps} />}
           {protocol && <div className={cn(META, "select-text")}>{protocol}</div>}
@@ -1431,6 +1439,8 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
               could not reach the model picker was while watching a Thread use the
               wrong model. */}
           <LaunchPickers profile={profile} appliesToNext={!!thread?.info?.running} />
+          {/* Before the first prompt, because what Muse loads is settled when it starts. */}
+          {profile?.runtime_id === "muse" && !continuesThread && nextCwd && <MuseTrust folder={nextCwd} />}
           </>
           )}
 
@@ -1944,7 +1954,11 @@ function LaunchPickers({
   // applies cannot be known" — and only the second has a sentence to say.
   const perModelEfforts = models.some((m) => (m.efforts?.length ?? 0) > 0);
 
-  if (models.length === 0 && efforts.length === 0 && modes.length === 0) return null;
+  // The adapter's own sentence where it lists no model, as the Terminal's composer draws it.
+  const refused = profile && s.agents?.model_selection?.[profile.runtime_id]?.level === "unsupported";
+  const absent = models.length === 0 && !refused ? options?.models_absent : null;
+
+  if (models.length === 0 && efforts.length === 0 && modes.length === 0 && !absent) return null;
 
   const scope = appliesToNext ? t("thread.appliesToNext") : "";
   const describe = (choices: api.LaunchChoice[], value: string) => {
@@ -1954,6 +1968,11 @@ function LaunchPickers({
 
   return (
     <>
+      {absent && (
+        <span className="basis-full text-xs text-muted-foreground select-text" data-testid="thread-model-absent">
+          {absent}
+        </span>
+      )}
       {models.length > 0 && (
         <select
           className={NATIVE_SELECT}
@@ -3832,7 +3851,7 @@ function TimelineRow({
             {severityLabel(severity)}
           </span>
         )}
-        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] select-text">{event.summary}</span>
+        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] select-text"><CoveredText text={event.summary} /></span>
         {verdict && (
           <Badge variant="outline" data-testid="thread-event-claim">
             {t("thread.event.claim", { verdict })}

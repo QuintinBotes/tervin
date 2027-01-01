@@ -67,3 +67,8 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | veredicto | |
 | waiting on you | à sua espera | |
 | window | janela | |
+| Run | Run | feminine |
+| issue | issue | feminine |
+| sidecar | sidecar | |
+| tile | ícone | |
+| You (as a label) | O utilizador | |

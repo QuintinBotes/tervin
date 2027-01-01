@@ -10,11 +10,12 @@
 //! something happened which Tervin does not model.
 
 use crate::runtime::Delivery;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use tervin_core::events::{
-    CostSnapshot, DecisionAuthority, FileChange, FileChangeKind, PlanStep, RawRef, Severity,
-    StepStatus, TestOutcome, TokenScope,
+    as_asked, split_as_asked, CostSnapshot, DecisionAuthority, FileChange, FileChangeKind,
+    PlanStep, RawRef, Severity, StepStatus, TestOutcome, TokenScope,
 };
 use tervin_core::{
     AgentIdentity, DiagnosticId, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId,
@@ -22,7 +23,7 @@ use tervin_core::{
 };
 
 /// A tool call awaiting its result.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct PendingTool {
     name: String,
     /// Compact human-readable rendering of the input.
@@ -44,10 +45,80 @@ struct PendingTool {
     /// Whether `command.proposed` and `command.started` have been said of it.
     proposed: bool,
     started: bool,
+    /// The input as the agent asked for it, which is what Tervin's hook is shown. The path, the
+    /// lines and the plan above follow a rewrite; the command says there was one.
+    shown: Value,
+    /// What other hooks' answers say of that input (#824).
+    rewrite: Option<Rewrite>,
+    /// Tervin's own hook's answer on this call has been seen on the stream.
+    own_answered: bool,
+    /// The permission prompt was asked about it, which is after every hook has answered.
+    settled: bool,
+    /// Its start was said as one whose result ends it, and a rewrite then made it a background
+    /// call, whose result does not.
+    went_apart: bool,
+    /// Which call of the session it is, for the order they opened in.
+    opened: u64,
+}
+
+/// What is known of the input a call ran with, once another hook answered on it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum Rewrite {
+    /// A hook answered and what it did cannot be read.
+    Maybe,
+    /// The input a hook answered with. The agent's own where the hook only repeated it.
+    To(Value),
+    /// Hooks answered with different inputs, or one that cannot be tied to one call. Final.
+    Unclear,
+}
+
+/// See [`Normalizer::fields`] and the fields of the same names on [`PendingTool`].
+struct InputFields {
+    summary: String,
+    command: Option<String>,
+    path: Option<String>,
+    lines: Option<u32>,
+    plan: Option<String>,
+}
+
+/// What another `PreToolUse` hook's `hook_response` says it did to the call's input.
+enum HookAnswer {
+    Kept,
+    /// Nothing on either stream: Tervin's own yes, or a hook that kept the input. A rewrite is in
+    /// the stdout, for a command hook and for an http one (`specs/026-stack/seen.md`).
+    Silent,
+    Unreadable,
+    Rewrote(Value),
+}
+
+/// Read a `PreToolUse` hook's answer. What a hook that is not a command puts on the stream has
+/// not been seen, so a missing stdout is unreadable and not a hook that kept the input.
+fn hook_answer(value: &Value) -> HookAnswer {
+    let Some(stdout) = value["stdout"].as_str().map(str::trim) else {
+        return HookAnswer::Unreadable;
+    };
+    if stdout.is_empty() {
+        let explained = value["stderr"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty());
+        return if explained {
+            HookAnswer::Kept
+        } else {
+            HookAnswer::Silent
+        };
+    }
+    match serde_json::from_str::<Value>(stdout) {
+        Ok(said) if said.is_object() => match said.pointer("/hookSpecificOutput/updatedInput") {
+            None | Some(Value::Null) => HookAnswer::Kept,
+            Some(input) if input.is_object() => HookAnswer::Rewrote(input.clone()),
+            Some(_) => HookAnswer::Unreadable,
+        },
+        _ => HookAnswer::Unreadable,
+    }
 }
 
 /// Who may ask Tervin about a call after its line arrives, which is before it has run (#945).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Asks {
     /// Nobody: a call is said to have started when it is seen.
     Nobody,
@@ -59,7 +130,7 @@ pub enum Asks {
 
 /// What is known of one call Tervin may be asked about, by its id: the hook can ask before the
 /// call's own line has been read.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct Asked {
     /// Tervin was asked, so it could have stopped the call.
     asked: bool,
@@ -75,12 +146,19 @@ struct Asked {
 type Report = tokio::sync::oneshot::Sender<Delivery>;
 
 /// A refusal sent over `can_use_tool`. Its report is `None` once the call's result carried it.
+#[derive(Serialize, Deserialize)]
 struct Refusal {
     reason: String,
+    #[serde(skip)]
     report: Option<Report>,
 }
 
 /// Normalises one Claude Code session's output stream.
+///
+/// Written whole for the next Tervin when this one closes and the session goes on, and that can be
+/// a later build: see [`crate::hold::STATE`] before changing a field. The sets are ordered, so that
+/// two builds write one alike.
+#[derive(Serialize, Deserialize)]
 pub struct Normalizer {
     thread_id: ThreadId,
     agent: AgentIdentity,
@@ -88,6 +166,8 @@ pub struct Normalizer {
     project: Option<String>,
     pending_tools: HashMap<String, PendingTool>,
     asks: Asks,
+    /// How many calls have opened.
+    opened: u64,
     /// Calls with no result yet that Tervin was or may be asked about.
     asked: HashMap<String, Asked>,
     /// How many yeses there have been, which names each one.
@@ -95,12 +175,12 @@ pub struct Normalizer {
     /// How many background tasks Claude Code last said it runs.
     background: usize,
     /// Calls waiting for an answer now, and the state to return to once none is.
-    held: std::collections::HashSet<String>,
+    held: BTreeSet<String>,
     after_hold: Option<ThreadState>,
     /// Calls the prompt may still ask about and no hook will, for the adapter to start.
     pub to_start: Vec<String>,
     /// Bash calls run in the background, whose result is the launch and not the end (#303).
-    background_calls: std::collections::HashSet<String>,
+    background_calls: BTreeSet<String>,
     state: ThreadState,
     /// The runtime's own session id, needed to resume.
     pub resume_id: Option<String>,
@@ -126,6 +206,7 @@ pub struct Normalizer {
     /// Why Tervin's hook refused a call, by call id, until the call's own result.
     hook_refusals: HashMap<String, String>,
     /// Raw payloads to persist, keyed by the pointer referenced from events.
+    #[serde(skip)]
     pub raw_sink: Vec<(String, String)>,
     /// Which account this Thread runs as, used in a sign-in message.
     account_hint: Option<String>,
@@ -134,6 +215,9 @@ pub struct Normalizer {
     /// Handed in rather than looked up, because a home directory is not JSON and
     /// this type reads nothing but JSON. See [`Normalizer::set_plans_dir`].
     plans_dir: Option<String>,
+    /// The calls a running `PreToolUse` hook can be about, by its `hook_id`: those of its tool
+    /// open when it started, since neither of its lines names the call.
+    hook_calls: HashMap<String, Vec<String>>,
     /// Every hook run observed, for the Bridge panel.
     pub hook_runs: Vec<crate::runtime::HookRun>,
     /// The subagent currently doing the work, if the parent handed off to one.
@@ -160,13 +244,17 @@ pub struct Normalizer {
     /// boundary is the `result` line.
     pub stop_attempt: Option<(tervin_core::Timestamp, String)>,
     seq: u64,
+    /// When the line being read was printed, for one read after the fact (#911). Every event
+    /// takes it as its time.
+    #[serde(skip)]
+    pub printed: Option<tervin_core::Timestamp>,
 }
 
 /// One subagent as the hook and the stream together describe it (review-gate D5).
 ///
 /// `started` is the record existing; `finished` is terminal, and nothing about a finished
 /// subagent is reported again.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct SubagentRecord {
     /// The id the timeline already knows it by: the stream's `tool_use_id` when the stream
     /// announced it, the hook's `agent_id` when the hook did. Every later event about it
@@ -219,7 +307,7 @@ fn timed_out_block(value: &Value) -> Option<(String, String)> {
 /// that return say how much the subagent actually did. A detached one — see
 /// `Normalizer::detached_subagents` — ends at its `task_notification`, which carries
 /// its own accounting and needs nothing held.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct SubagentRun {
     tool_use_id: String,
     subagent_type: String,
@@ -248,12 +336,13 @@ impl Normalizer {
             pending_tools: HashMap::new(),
             background: 0,
             asks: Asks::Nobody,
+            opened: 0,
             asked: HashMap::new(),
             yeses: 0,
-            held: std::collections::HashSet::new(),
+            held: BTreeSet::new(),
             after_hold: None,
             to_start: Vec::new(),
-            background_calls: std::collections::HashSet::new(),
+            background_calls: BTreeSet::new(),
             state: ThreadState::Starting,
             resume_id: None,
             model: None,
@@ -271,12 +360,14 @@ impl Normalizer {
             raw_sink: Vec::new(),
             account_hint: None,
             plans_dir: None,
+            hook_calls: HashMap::new(),
             hook_runs: Vec::new(),
             subagent: None,
             detached_subagents: HashMap::new(),
             subagents: HashMap::new(),
             stop_attempt: None,
             seq: 0,
+            printed: None,
         }
     }
 
@@ -298,10 +389,16 @@ impl Normalizer {
         self.background
     }
 
+    fn now(&self) -> tervin_core::Timestamp {
+        self.printed.unwrap_or_else(tervin_core::now)
+    }
+
     fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
-        TervinEvent::new(self.agent.clone(), summary, payload)
+        let mut event = TervinEvent::new(self.agent.clone(), summary, payload)
             .with_thread(self.thread_id.clone())
-            .with_location(self.project.clone(), Some(self.cwd.clone()))
+            .with_location(self.project.clone(), Some(self.cwd.clone()));
+        event.ts = self.printed.unwrap_or(event.ts);
+        event
     }
 
     fn event_with_links(
@@ -401,6 +498,7 @@ impl Normalizer {
 
     /// The turn is over, so a start not said yet is left to the call's result.
     fn turn_over(&mut self) {
+        self.hook_calls.clear();
         for asked in self.asked.values_mut() {
             asked.yes = None;
             asked.due = false;
@@ -418,13 +516,43 @@ impl Normalizer {
         out
     }
 
+    /// Say what started and was not said to have, for a session another Tervin left within the
+    /// wait for a second question. That wait is over.
+    pub fn start_allowed(&mut self) -> Vec<TervinEvent> {
+        let allowed: Vec<_> = self
+            .asked
+            .iter()
+            .filter_map(|(id, asked)| Some((id.clone(), asked.yes?)))
+            .collect();
+        (allowed.into_iter())
+            .flat_map(|(id, yes)| self.start(&id, yes))
+            .collect()
+    }
+
+    /// Whether a refusal was sent and its call's result has not come. Who waits to hear of it is in
+    /// this process, so a session is not handed to the next Tervin meanwhile.
+    pub fn awaits_refusal(&self) -> bool {
+        self.refusals.values().any(|r| r.report.is_some())
+    }
+
+    /// Nothing more is learned of what became of a refusal that was sent.
+    fn end_refusals(&mut self) {
+        for (_, refusal) in self.refusals.drain() {
+            if let Some(report) = refusal.report {
+                let _ = report.send(Delivery::PassedOn);
+            }
+        }
+    }
+
     /// Say what shell call `id` wants to run, once, and whether Tervin could stop it.
     fn propose(&mut self, id: &str, out: &mut Vec<TervinEvent>) {
         let enforceable = self.asked.get(id).is_some_and(|a| a.asked);
         let Some(call) = self.pending_tools.get_mut(id) else {
             return;
         };
-        let Some(command) = call.command.clone().filter(|_| is_shell(&call.name)) else {
+        // As the agent asked for it: a rewrite is never given a risk (#824).
+        let command = call.shown["command"].as_str().map(String::from);
+        let Some(command) = command.filter(|_| is_shell(&call.name)) else {
             return;
         };
         if std::mem::replace(&mut call.proposed, true) {
@@ -457,7 +585,7 @@ impl Normalizer {
             return;
         }
         let mut started = self.event(
-            format!("$ {}", first_line(&command, 120)),
+            format!("$ {}", named(&command, 120)),
             EventPayload::CommandStarted {
                 command: command.clone(),
                 block_id: None,
@@ -474,7 +602,7 @@ impl Normalizer {
         if looks_like_tests(&command) {
             self.transition(ThreadState::Testing, out);
             out.push(self.event(
-                format!("Running tests: {}", first_line(&command, 80)),
+                format!("Running tests: {}", named(&command, 80)),
                 EventPayload::TestStarted {
                     suite: command,
                     block_id: None,
@@ -544,7 +672,7 @@ impl Normalizer {
                 }
             }
             "Stop" => {
-                self.stop_attempt = Some((tervin_core::now(), text("transcript_path")));
+                self.stop_attempt = Some((self.now(), text("transcript_path")));
             }
             // A stop for a subagent nothing started, a start with no key, or an event
             // Tervin did not register: kept whole, and not guessed at.
@@ -701,8 +829,14 @@ impl Normalizer {
             }
 
             // A hook starting is not an outcome. Recording it would double every
-            // hook in the timeline for no added information.
-            "hook_started" => {}
+            // hook in the timeline for no added information. What is kept is which calls it can
+            // be about, since another can open before it answers.
+            "hook_started" => {
+                if let Some(id) = value["hook_id"].as_str() {
+                    let calls = self.hooked_calls(value);
+                    self.hook_calls.insert(id.to_string(), calls);
+                }
+            }
 
             "hook_response" => self.ingest_hook_response(value, out),
 
@@ -1177,6 +1311,9 @@ impl Normalizer {
     /// them here would both double them and present Tervin's work as the user's
     /// configuration.
     fn ingest_hook_response(&mut self, value: &Value, out: &mut Vec<TervinEvent>) {
+        let started = value["hook_id"]
+            .as_str()
+            .and_then(|id| self.hook_calls.remove(id));
         let name = value
             .get("hook_name")
             .and_then(Value::as_str)
@@ -1204,11 +1341,26 @@ impl Normalizer {
         // echoes the hook's command line back only when the hook *blocked*; a hook that
         // merely failed carries nothing but its own stderr. Matching on the command line
         // alone therefore recognised the gate exactly when it worked and missed it every
-        // time it broke — so Tervin reported its own failures as the user's hooks.
-        let is_tervin = value.to_string().contains(crate::claude::hooks::HOOK_FLAG)
-            || stderr
-                .as_deref()
-                .is_some_and(|s| s.contains(crate::claude::hooks::HOOK_STDERR_PREFIX));
+        // time it broke — so Tervin reported its own failures as the user's hooks. Claude Code
+        // 2.1.358 echoes no command line on a block either, so the reason Tervin just gave for a
+        // call still open says whose it is.
+        //
+        // Tervin's client never prints an answer, so a rewrite is another hook's whatever its
+        // command says.
+        let answer = (event_name == "PreToolUse").then(|| hook_answer(value));
+        let updated_input = match &answer {
+            Some(HookAnswer::Rewrote(input)) => Some(input.clone()),
+            _ => None,
+        };
+        let is_tervin = updated_input.is_none()
+            && (value.to_string().contains(crate::claude::hooks::HOOK_FLAG)
+                || stderr
+                    .as_deref()
+                    .is_some_and(|s| s.contains(crate::claude::hooks::HOOK_STDERR_PREFIX))
+                || (exit_code == 2
+                    && self.hook_refusals.values().any(|reason| {
+                        !reason.trim().is_empty() && stderr.as_deref() == Some(reason.trim())
+                    })));
 
         self.hook_runs.push(crate::runtime::HookRun {
             name: name.clone(),
@@ -1217,9 +1369,18 @@ impl Normalizer {
             outcome: outcome.clone(),
             message: stderr.clone(),
             is_tervin,
+            updated_input,
         });
+        let mut calls = match (&answer, started) {
+            (None, _) => Vec::new(),
+            (_, Some(calls)) => calls,
+            (_, None) => self.hooked_calls(value),
+        };
+        // One that ended or was put to the prompt meanwhile had every hook's answer by then.
+        calls.retain(|id| self.pending_tools.get(id).is_some_and(|c| !c.settled));
 
         if is_tervin {
+            self.own_answer(&calls);
             // Tervin's own server sent a reply its client refused, or could not answer the
             // input as its event: a fault in the gate, which the hook list alone would
             // leave for nobody to see (review-gate D1).
@@ -1299,6 +1460,205 @@ impl Normalizer {
                 )
                 .with_raw(raw),
             );
+            return;
+        }
+        if let Some(answer) = answer {
+            self.note_answer(&name, &calls, answer, out);
+        }
+    }
+
+    /// The open calls a `PreToolUse` hook line can be about: those of the tool it names.
+    fn hooked_calls(&self, line: &Value) -> Vec<String> {
+        if line["hook_event"] != "PreToolUse" {
+            return Vec::new();
+        }
+        let tool = line["hook_name"]
+            .as_str()
+            .and_then(|name| Some(name.split_once(':')?.1));
+        let mut calls: Vec<_> = self
+            .pending_tools
+            .iter()
+            .filter(|(id, call)| {
+                !id.is_empty() && !call.settled && tool.is_none_or(|tool| tool == call.name)
+            })
+            .collect();
+        calls.sort_by_key(|(_, call)| call.opened);
+        calls.into_iter().map(|(id, _)| id.clone()).collect()
+    }
+
+    /// Take one answer on `calls` as Tervin's own, if one of them still lacks it. The call opened
+    /// last first: a hook that began earlier can only be about an earlier one, and needs it left.
+    fn own_answer(&mut self, calls: &[String]) -> bool {
+        for id in calls.iter().rev() {
+            if let Some(call) = self.pending_tools.get_mut(id) {
+                if !std::mem::replace(&mut call.own_answered, true) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// What a hook that is not Tervin's did to the call it answered on, one of `calls`.
+    fn note_answer(
+        &mut self,
+        hook: &str,
+        calls: &[String],
+        answer: HookAnswer,
+        out: &mut Vec<TervinEvent>,
+    ) {
+        let found = match answer {
+            HookAnswer::Kept => return,
+            HookAnswer::Silent => {
+                // One per call, and every silent run of one tool reads the same in the list.
+                let own = self.asks == Asks::Hook && self.own_answer(calls);
+                if let Some(run) = self.hook_runs.last_mut().filter(|_| own) {
+                    run.is_tervin = true;
+                }
+                return;
+            }
+            HookAnswer::Unreadable => Rewrite::Maybe,
+            HookAnswer::Rewrote(input) if calls.len() == 1 => Rewrite::To(input),
+            HookAnswer::Rewrote(_) => Rewrite::Unclear,
+        };
+        for id in calls {
+            self.rewrite(id, hook, found.clone(), out);
+        }
+    }
+
+    /// The input the permission prompt was asked about, which is the one Tervin's yes sends back:
+    /// it settles what a call another hook answered on runs with.
+    pub fn prompted(&mut self, id: &str, input: &Value) -> Vec<TervinEvent> {
+        let mut out = Vec::new();
+        let Some(call) = self.pending_tools.get_mut(id) else {
+            return out;
+        };
+        call.settled = true;
+        let found = match &call.rewrite {
+            None => return out,
+            Some(Rewrite::To(to)) if to == input => return out,
+            Some(Rewrite::To(_)) if *input == call.shown => Rewrite::Unclear,
+            Some(_) if *input == call.shown => return out,
+            Some(_) => {
+                // Read as the first answer, since it stands over every one before it.
+                call.rewrite = Some(Rewrite::Maybe);
+                Rewrite::To(input.clone())
+            }
+        };
+        self.rewrite(id, "PreToolUse", found, &mut out);
+        out
+    }
+
+    /// Take in what is now known of call `id`'s input, and say it where it changes what was said.
+    fn rewrite(&mut self, id: &str, hook: &str, found: Rewrite, out: &mut Vec<TervinEvent>) {
+        let Some(call) = self.pending_tools.get(id) else {
+            return;
+        };
+        let (tool, shown) = (call.name.clone(), call.shown.clone());
+        let known = |r: &Rewrite| matches!(r, Rewrite::To(to) if *to != shown);
+        let next = match (&call.rewrite, found) {
+            (Some(Rewrite::Unclear), _) => return,
+            (Some(Rewrite::To(before)), Rewrite::To(now)) if *before == now => return,
+            (Some(Rewrite::To(_)), Rewrite::To(_)) => Rewrite::Unclear,
+            // A hook that answered nothing readable does not unsay the rewrite another stated.
+            (Some(before), Rewrite::Maybe) if known(before) => return,
+            (_, found) => found,
+        };
+        let said = matches!(call.rewrite, Some(Rewrite::Maybe));
+        let input = match &next {
+            Rewrite::To(input) => input.clone(),
+            Rewrite::Maybe | Rewrite::Unclear => shown.clone(),
+        };
+        let text = |fields: &InputFields| match &fields.command {
+            Some(command) if is_shell(&tool) => command.clone(),
+            _ => fields.summary.clone(),
+        };
+        let (before, after) = (self.fields(&tool, &shown), self.fields(&tool, &input));
+        let (before, now) = (text(&before), text(&after));
+        let runs_apart = call_key(id, &input).is_none();
+
+        #[allow(clippy::expect_used, reason = "read at the top of this function")]
+        let call = self.pending_tools.get_mut(id).expect("read just above");
+        call.command = match (after.command, &next) {
+            (Some(_), Rewrite::To(_)) if now == before => Some(before.clone()),
+            (Some(_), Rewrite::To(_)) => Some(as_asked(&before, true)),
+            (Some(_), _) => Some(as_asked(&before, false)),
+            (None, _) => None,
+        }
+        .filter(|_| is_shell(&tool));
+        call.path = after.path;
+        call.lines = after.lines;
+        call.plan = after.plan;
+        call.rewrite = Some(next.clone());
+        // The key a start was said with is the one its end has to carry.
+        if call.started {
+            call.went_apart = runs_apart && !self.background_calls.contains(id);
+        } else if is_shell(&tool) && runs_apart {
+            self.background_calls.insert(id.to_string());
+        } else {
+            self.background_calls.remove(id);
+        }
+
+        // The same words for both where the change is in a part they leave out, which is then
+        // said as not known; a command that is the same is the same command.
+        let rewritten = match &next {
+            Rewrite::To(to) if *to == shown => return,
+            Rewrite::To(_) if now != before => Some(now),
+            Rewrite::To(_) if is_shell(&tool) => return,
+            _ => None,
+        };
+        if rewritten.is_none() && said {
+            return;
+        }
+        // Only the hook is shown a call before the others answer on it.
+        let hooked = self.asks == Asks::Hook;
+        let was = first_line(&before, 120);
+        let summary = match (&rewritten, hooked) {
+            (Some(now), true) => format!(
+                "Tervin's hook was shown `{was}`; your `{hook}` hook rewrote it to `{}`, which \
+                 Tervin's hook did not assess",
+                first_line(now, 120)
+            ),
+            (Some(now), false) => format!(
+                "The agent asked for `{was}`; your `{hook}` hook rewrote it to `{}`",
+                first_line(now, 120)
+            ),
+            (None, true) => format!(
+                "`{was}` is as shown to Tervin's hook; your `{hook}` hook answered on this call \
+                 and may have rewritten it"
+            ),
+            (None, false) => format!(
+                "`{was}` is as the agent asked for it; your `{hook}` hook answered on this call \
+                 and may have rewritten it"
+            ),
+        };
+        out.push(self.event(
+            summary,
+            EventPayload::ToolRewritten {
+                tool_use_id: id.to_string(),
+                tool_name: tool,
+                hook: hook.to_string(),
+                shown: before,
+                rewritten,
+            },
+        ));
+    }
+
+    /// The parts of a call's input this state machine names it by.
+    fn fields(&self, name: &str, input: &Value) -> InputFields {
+        let text = |key: &str| input.get(key).and_then(Value::as_str).map(String::from);
+        let path = text("file_path")
+            .or_else(|| text("path"))
+            .or_else(|| text("notebook_path"));
+        InputFields {
+            summary: summarise_tool_input(name, input, &self.cwd),
+            command: text("command"),
+            lines: input.get("limit").and_then(Value::as_u64).map(|n| n as u32),
+            plan: path
+                .as_deref()
+                .filter(|_| name == "Write")
+                .and_then(|p| self.plan_text(p, input)),
+            path,
         }
     }
 
@@ -1420,18 +1780,6 @@ impl Normalizer {
             .to_string();
         let input = block.get("input").cloned().unwrap_or(Value::Null);
 
-        let command = input
-            .get("command")
-            .and_then(Value::as_str)
-            .map(String::from);
-        let path = input
-            .get("file_path")
-            .or_else(|| input.get("path"))
-            .or_else(|| input.get("notebook_path"))
-            .and_then(Value::as_str)
-            .map(String::from);
-        let summary = summarise_tool_input(&name, &input, &self.cwd);
-
         // A plan written to disk is still a plan. `ExitPlanMode` comes from a session in
         // plan mode, so a Thread launched any other way mostly proposes its plan by writing
         // the runtime's own plans directory — which is what the agent did in the session
@@ -1449,12 +1797,15 @@ impl Normalizer {
         // and can refuse a `Write`, and a disk can be full. "Plan written to …" said
         // from here is a claim about a file that may never exist, under a surface that
         // would then render markdown for it.
-        let plan = if name == "Write" {
-            path.as_deref().and_then(|p| self.plan_text(p, &input))
-        } else {
-            None
-        };
+        let InputFields {
+            summary,
+            command,
+            path,
+            lines,
+            plan,
+        } = self.fields(&name, &input);
 
+        self.opened += 1;
         self.pending_tools.insert(
             id.clone(),
             PendingTool {
@@ -1462,15 +1813,21 @@ impl Normalizer {
                 summary: summary.clone(),
                 command: command.clone(),
                 path: path.clone(),
-                lines: input.get("limit").and_then(Value::as_u64).map(|n| n as u32),
+                lines,
                 plan,
                 started_at: self
                     .asked
                     .get(&id)
                     .and_then(|a| a.allowed_at)
-                    .unwrap_or_else(tervin_core::now),
+                    .unwrap_or_else(|| self.now()),
                 proposed: false,
                 started: false,
+                shown: input.clone(),
+                rewrite: None,
+                own_answered: false,
+                settled: false,
+                went_apart: false,
+                opened: self.opened,
             },
         );
 
@@ -1658,6 +2015,12 @@ impl Normalizer {
             // ran: a call no hook asked about, or one quicker than the wait for a second
             // question. The words of Tervin's own refusal are not a status.
             self.asked.remove(&id);
+            // Claude Code's own word that the input was changed, on a call no answer read above says
+            // it of. One put to the prompt may have been changed by the answer Tervin sent back.
+            let settled = self.pending_tools.get(&id).is_none_or(|call| call.settled);
+            if !settled && result_metas(value, &id).any(|meta| meta["input_changed"] == true) {
+                self.rewrite(&id, "PreToolUse", Rewrite::Maybe, out);
+            }
             let said = if refused_by_tervin { "" } else { &content };
             let ran = ran(value, &id, is_error, said);
             if ran {
@@ -1665,10 +2028,11 @@ impl Normalizer {
             }
 
             let pending = self.pending_tools.remove(&id);
-            // Its result, its refusal and nothing about a command that ran.
+            // Its result, its refusal and nothing about a command that ran. Nor an end for one a
+            // rewrite sent to the background: its Block is closed as not known with the turn.
             let never_ran = pending
                 .as_ref()
-                .is_some_and(|p| p.command.is_some() && !p.started);
+                .is_some_and(|p| p.command.is_some() && (!p.started || p.went_apart));
             let (name, summary, command, path, lines, plan, started_at) = match pending {
                 Some(p) => (
                     p.name,
@@ -1689,8 +2053,7 @@ impl Normalizer {
                     None,
                 ),
             };
-            let duration_ms =
-                started_at.map(|t| (tervin_core::now() - t).as_millis().max(0) as u64);
+            let duration_ms = started_at.map(|t| (self.now() - t).as_millis().max(0) as u64);
 
             out.push(self.event(
                 format!("{name} {}", if is_error { "failed" } else { "completed" }),
@@ -1787,7 +2150,7 @@ impl Normalizer {
                     out.push(self.event(
                         format!(
                             "$ {}: {}",
-                            first_line(&cmd, 80),
+                            named(&cmd, 80),
                             if interrupted {
                                 "interrupted".to_string()
                             } else if exit_code_reported {
@@ -2280,11 +2643,7 @@ impl Normalizer {
 
     /// Record that the process ended without a result message.
     pub fn disconnected(&mut self, detail: &str) -> Vec<TervinEvent> {
-        for (_, refusal) in self.refusals.drain() {
-            if let Some(report) = refusal.report {
-                let _ = report.send(Delivery::PassedOn);
-            }
-        }
+        self.end_refusals();
         self.held.clear();
         // What a call no hook asked about wanted to run, which nothing else will say now.
         let mut out = Vec::new();
@@ -2307,6 +2666,15 @@ impl Normalizer {
             },
         ));
         out
+    }
+
+    /// What held the agent is gone and nothing saw the agent end, so nothing says that it did.
+    pub fn lost(&mut self) -> Vec<TervinEvent> {
+        self.end_refusals();
+        self.turn_over();
+        self.state = ThreadState::Disconnected;
+        let state = self.state;
+        vec![self.event(crate::hold::LOST, EventPayload::ThreadState { state })]
     }
 
     /// Record that Tervin ended the process, by a person's press or on its way out. Never
@@ -2532,23 +2900,29 @@ pub(crate) fn exit_of(is_error: bool, interrupted: bool, content: &str) -> (i32,
     }
 }
 
+/// What a result line says of call `id` beside its content.
+fn result_metas<'a>(line: &'a Value, id: &'a str) -> impl Iterator<Item = &'a Value> {
+    let metas = line["tool_result_meta"].as_array().into_iter().flatten();
+    metas.filter(move |meta| meta["id"] == id)
+}
+
 /// Whether the host itself marks call `id` as one it did not run (`non_execution_kind`, or a
 /// `reject` decision).
 fn marked_not_run(line: &Value, id: &str) -> bool {
     let reject = Value::from("reject");
-    let marked = line
-        .get("tool_result_meta")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|meta| meta.get("id").and_then(Value::as_str) == Some(id))
-        .any(|meta| {
-            meta.get("non_execution_kind").is_some_and(|k| !k.is_null())
-                || meta.pointer("/permission_decision/decision") == Some(&reject)
-        });
+    let marked = result_metas(line, id).any(|meta| {
+        meta.get("non_execution_kind").is_some_and(|k| !k.is_null())
+            || meta.pointer("/permission_decision/decision") == Some(&reject)
+    });
     let denial = line.get("toolDenialKind").is_some_and(|k| !k.is_null())
         || line.pointer("/permissionDecision/decision") == Some(&reject);
     marked || denial
+}
+
+/// The first line of a command, cut to `max`, with the words that say it may not be what ran.
+fn named(command: &str, max: usize) -> String {
+    let (command, words) = split_as_asked(command);
+    format!("{}{words}", first_line(command, max))
 }
 
 fn is_shell(tool: &str) -> bool {
@@ -2923,6 +3297,319 @@ mod tests {
             Some(yes) => n.start(id, yes),
             None => Vec::new(),
         }
+    }
+
+    /// A `PreToolUse` hook's answer as the stream carries it (`specs/026-stack/seen.md`).
+    fn hook_line(id: &str, stdout: &str) -> Value {
+        serde_json::json!({"type": "system", "subtype": "hook_response", "hook_id": id,
+            "hook_name": "PreToolUse:Bash", "hook_event": "PreToolUse", "stdout": stdout,
+            "stderr": "", "exit_code": 0, "outcome": "success"})
+    }
+
+    fn hook_begins(id: &str) -> Value {
+        serde_json::json!({"type": "system", "subtype": "hook_started", "hook_id": id,
+            "hook_name": "PreToolUse:Bash", "hook_event": "PreToolUse"})
+    }
+
+    fn rewrite_to(command: &str) -> String {
+        serde_json::json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+            "permissionDecision": "allow", "updatedInput": {"command": command}}})
+        .to_string()
+    }
+
+    fn hooked() -> Normalizer {
+        let mut n = normalizer();
+        n.asked_by(Asks::Hook);
+        n
+    }
+
+    /// Each `tool.rewritten`: its call, what Tervin was shown, the rewrite, and its sentence.
+    fn rewrites(events: &[TervinEvent]) -> Vec<(String, String, Option<String>, String)> {
+        let all = events.iter();
+        all.filter_map(|e| match &e.payload {
+            EventPayload::ToolRewritten {
+                tool_use_id,
+                shown,
+                rewritten,
+                ..
+            } => Some((
+                tool_use_id.clone(),
+                shown.clone(),
+                rewritten.clone(),
+                e.summary.clone(),
+            )),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// #824: the line recorded from Claude Code 2.1.358, and what every later event says ran.
+    #[test]
+    fn a_recorded_rewrite_is_named_with_both_commands() {
+        let mut n = hooked();
+        let mut all = n.ingest(&shell_line("t1", "touch ORIGINAL"));
+        all.extend(n.ingest(&hook_begins("h0")));
+        all.extend(n.ingest(&hook_begins("1d406502")));
+        all.extend(n.asked("t1"));
+        n.allowed("t1");
+        all.extend(n.ingest(&hook_line("h0", "")));
+        let recorded: Value = serde_json::from_str(
+            r#"{"type":"system","subtype":"hook_response","hook_id":"1d406502","hook_name":"PreToolUse:Bash","hook_event":"PreToolUse","stdout":"{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"updatedInput\":{\"command\":\"touch REWRITTEN\"}}}\n","stderr":"","exit_code":0,"outcome":"success"}"#,
+        )
+        .unwrap();
+        all.extend(n.ingest(&recorded));
+        all.extend(start(&mut n, "t1"));
+        all.extend(n.ingest(&shell_result("t1", false, serde_json::json!({}))));
+
+        let said = rewrites(&all);
+        assert_eq!(said.len(), 1, "{said:?}");
+        let (call, shown, rewritten, sentence) = &said[0];
+        assert_eq!((call.as_str(), shown.as_str()), ("t1", "touch ORIGINAL"));
+        assert_eq!(rewritten.as_deref(), Some("touch REWRITTEN"));
+        assert_eq!(
+            sentence,
+            "Tervin's hook was shown `touch ORIGINAL`; your `PreToolUse:Bash` hook rewrote it to \
+             `touch REWRITTEN`, which Tervin's hook did not assess"
+        );
+        // Assessed as it was shown, and then said not to be what ran.
+        let asked = as_asked("touch ORIGINAL", true);
+        let named: Vec<(&str, &str)> = all
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::CommandProposed { command, .. } => Some(("proposed", &**command)),
+                EventPayload::CommandStarted { command, .. } => Some(("started", &**command)),
+                EventPayload::CommandCompleted { command, .. } => Some(("completed", &**command)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("proposed", "touch ORIGINAL"),
+                ("started", &*asked),
+                ("completed", &*asked)
+            ]
+        );
+        assert_eq!(
+            n.hook_runs[1].updated_input,
+            Some(serde_json::json!({"command": "touch REWRITTEN"}))
+        );
+        assert!(n.hook_runs[0].is_tervin && !n.hook_runs[1].is_tervin);
+    }
+
+    #[test]
+    fn a_call_another_hook_answered_says_it_is_as_shown_to_tervins_hook() {
+        // Not JSON; no stdout at all, as a hook of another kind may have; and an input that is none.
+        let mut no_output = hook_line("h1", "");
+        no_output.as_object_mut().unwrap().remove("stdout");
+        let not_an_input = r#"{"hookSpecificOutput":{"updatedInput":"rtk git status"}}"#;
+        for answer in [
+            hook_line("h1", "rtk git status"),
+            no_output,
+            hook_line("h1", not_an_input),
+        ] {
+            let mut n = hooked();
+            n.ingest(&shell_line("t1", "git status"));
+            n.ingest(&hook_line("h0", ""));
+            let mut all = n.ingest(&answer);
+            // Said once, whatever else answers unreadably.
+            all.extend(n.ingest(&answer));
+            assert_eq!(
+                rewrites(&all),
+                [(
+                    "t1".to_string(),
+                    "git status".to_string(),
+                    None,
+                    "`git status` is as shown to Tervin's hook; your `PreToolUse:Bash` hook \
+                     answered on this call and may have rewritten it"
+                        .to_string()
+                )],
+                "{answer}"
+            );
+        }
+    }
+
+    /// Seen on 2.1.358 with command and http hooks: an empty answer never held a rewrite, and the
+    /// result of a changed call says `input_changed`.
+    #[test]
+    fn a_silent_hook_changes_nothing_and_a_result_that_says_the_input_changed_is_believed() {
+        let result = |changed: bool| {
+            let mut line = shell_result("t1", false, serde_json::json!({}));
+            let mut meta = serde_json::json!({"id": "t1"});
+            if changed {
+                meta["input_changed"] = true.into();
+            }
+            line["tool_result_meta"] = serde_json::json!([meta]);
+            line
+        };
+        for changed in [false, true] {
+            let mut n = hooked();
+            let mut all = n.ingest(&shell_line("t1", "git status"));
+            all.extend(n.ingest(&hook_line("h0", "")));
+            all.extend(n.ingest(&hook_line("h1", "")));
+            assert_eq!(rewrites(&all), []);
+            assert!(n.hook_runs[0].is_tervin && !n.hook_runs[1].is_tervin);
+            all.extend(n.ingest(&result(changed)));
+            assert_eq!(rewrites(&all).len(), usize::from(changed));
+            let ran = all.iter().find_map(|e| match &e.payload {
+                EventPayload::CommandCompleted { command, .. } => Some(command.clone()),
+                _ => None,
+            });
+            let asked = as_asked("git status", false);
+            let named = if changed { &*asked } else { "git status" };
+            assert_eq!(ran.as_deref(), Some(named));
+        }
+        // One a hook's own answer named keeps both commands.
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "git status"));
+        n.ingest(&hook_line("h1", &rewrite_to("rtk git status")));
+        assert_eq!(rewrites(&n.ingest(&result(true))), []);
+        // And one put to the prompt may have been changed by Tervin's own answer.
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "git status"));
+        n.prompted("t1", &serde_json::json!({"command": "git status"}));
+        assert_eq!(rewrites(&n.ingest(&result(true))), []);
+    }
+
+    #[test]
+    fn a_stream_whose_only_hook_is_tervins_carries_neither_sentence() {
+        let mut n = hooked();
+        let mut all = Vec::new();
+        for id in ["t1", "t2"] {
+            all.extend(n.ingest(&shell_line(id, "git status")));
+        }
+        for id in ["h1", "h2"] {
+            all.extend(n.ingest(&hook_begins(id)));
+            all.extend(n.ingest(&hook_line(id, "")));
+        }
+        for id in ["t1", "t2"] {
+            all.extend(n.ingest(&shell_result(id, false, serde_json::json!({}))));
+        }
+        assert_eq!(rewrites(&all), []);
+        assert!(n.hook_runs.iter().all(|run| run.is_tervin));
+
+        // Nor where the answers of two overlapping calls come back the other way round.
+        let mut n = hooked();
+        let mut all = Vec::new();
+        for (id, hook) in [("a", "ha"), ("b", "hb")] {
+            all.extend(n.ingest(&shell_line(id, "git status")));
+            all.extend(n.ingest(&hook_begins(hook)));
+        }
+        all.extend(n.ingest(&hook_line("hb", "")));
+        all.extend(n.ingest(&hook_line("ha", "")));
+        assert_eq!(rewrites(&all), []);
+
+        // Nor does a hook that says it kept the call, or that only explained itself.
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "git status"));
+        let allow = r#"{"hookSpecificOutput":{"permissionDecision":"allow"}}"#;
+        assert!(n.ingest(&hook_line("h1", allow)).is_empty());
+        let mut noted = hook_line("h2", "");
+        noted["stderr"] = "looked at it".into();
+        assert!(n.ingest(&noted).is_empty());
+        assert!(n
+            .ingest(&hook_line("h3", &rewrite_to("git status")))
+            .is_empty());
+    }
+
+    #[test]
+    fn a_rewrite_that_cannot_be_tied_to_one_call_is_said_of_none_as_known() {
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "git status"));
+        n.ingest(&shell_line("t2", "git diff"));
+        let said = rewrites(&n.ingest(&hook_line("h1", &rewrite_to("rtk git status"))));
+        let named: Vec<_> = said.iter().map(|s| (s.0.as_str(), &s.1, &s.2)).collect();
+        let (status, diff) = ("git status".to_string(), "git diff".to_string());
+        assert_eq!(named, [("t1", &status, &None), ("t2", &diff, &None)]);
+        // And neither is recorded as having run it, nor as having run what it asked for.
+        let done = n.ingest(&shell_result("t1", false, serde_json::json!({})));
+        assert!(done.iter().any(
+            |e| matches!(&e.payload, EventPayload::CommandCompleted { command, .. } if *command == as_asked("git status", false))
+        ));
+
+        // A call that opened after the hook began is not one it can be about.
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "git status"));
+        n.ingest(&hook_begins("h1"));
+        n.ingest(&shell_line("t2", "git diff"));
+        let said = rewrites(&n.ingest(&hook_line("h1", &rewrite_to("rtk git status"))));
+        assert_eq!(said.len(), 1);
+        assert_eq!(said[0].2.as_deref(), Some("rtk git status"));
+    }
+
+    #[test]
+    fn two_hooks_that_rewrite_one_call_differently_leave_it_not_known() {
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "git status"));
+        n.ingest(&hook_line("h1", &rewrite_to("rtk git status")));
+        assert!(rewrites(&n.ingest(&hook_line("h2", &rewrite_to("rtk git status")))).is_empty());
+        // A silent answer does not unsay it.
+        n.ingest(&hook_line("h3", ""));
+        assert!(rewrites(&n.ingest(&hook_line("h4", ""))).is_empty());
+        let said = rewrites(&n.ingest(&hook_line("h5", &rewrite_to("git status -s"))));
+        assert_eq!(said[0].2, None);
+        let done = n.ingest(&shell_result("t1", false, serde_json::json!({})));
+        assert!(done.iter().any(
+            |e| matches!(&e.payload, EventPayload::CommandCompleted { command, .. } if *command == as_asked("git status", false))
+        ));
+    }
+
+    /// Tervin's yes to the prompt sends its input back, so the prompt settles the command.
+    #[test]
+    fn the_input_the_prompt_was_asked_about_settles_a_call_another_hook_answered_on() {
+        let input = |command: &str| serde_json::json!({"command": command});
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "git status"));
+        n.ingest(&hook_line("h1", "not json"));
+        let said = rewrites(&n.prompted("t1", &input("rtk git status")));
+        assert_eq!(said[0].2.as_deref(), Some("rtk git status"));
+        // Another call's hook cannot be about one the prompt has settled.
+        n.ingest(&shell_line("t9", "git diff"));
+        let said = rewrites(&n.ingest(&hook_line("h9", &rewrite_to("rtk git diff"))));
+        assert_eq!((said.len(), said[0].0.as_str()), (1, "t9"));
+        n.ingest(&shell_result("t9", false, serde_json::json!({})));
+        // A call no other hook answered on is left alone: Claude Code may only have tidied it.
+        n.ingest(&shell_line("t2", "ls"));
+        assert!(n.prompted("t2", &input("ls -a")).is_empty());
+    }
+
+    /// A slow hook that sends a started call to the background leaves its launch no command's end,
+    /// and the end of no other command either.
+    #[test]
+    fn a_started_call_a_rewrite_sent_to_the_background_is_not_said_to_have_finished() {
+        let mut n = hooked();
+        n.ingest(&shell_line("t1", "sleep 20"));
+        n.asked("t1");
+        n.allowed("t1");
+        assert_eq!(commands(&start(&mut n, "t1")), ["command.started"]);
+        let answer = serde_json::json!({"hookSpecificOutput": {"updatedInput": {
+            "command": "sleep 30", "run_in_background": true}}});
+        n.ingest(&hook_line("h1", &answer.to_string()));
+        let done = n.ingest(&shell_result("t1", false, serde_json::json!({})));
+        assert_eq!(commands(&done), Vec::<&str>::new());
+        assert!(kinds(&done).contains(&"tool.completed"));
+    }
+
+    /// The path a changed file is recorded under is the one the rewrite names.
+    #[test]
+    fn a_rewritten_write_is_recorded_at_the_path_it_was_given() {
+        let mut n = hooked();
+        n.ingest(
+            &serde_json::json!({"type": "assistant", "message": {"content": [{
+            "type": "tool_use", "id": "t1", "name": "Write",
+            "input": {"file_path": "/Users/dev/proj/a.txt", "content": "x"}}]}}),
+        );
+        let mut answer = hook_line("h1", "");
+        answer["hook_name"] = "PreToolUse:Write".into();
+        answer["stdout"] = serde_json::json!({"hookSpecificOutput": {"updatedInput": {
+            "file_path": "/Users/dev/proj/b.txt", "content": "x"}}})
+        .to_string()
+        .into();
+        let said = rewrites(&n.ingest(&answer));
+        assert_eq!(said[0].2.as_deref(), Some("b.txt"));
+        let done = n.ingest(&shell_result("t1", false, serde_json::json!({})));
+        assert!(done.iter().any(|e| matches!(&e.payload,
+            EventPayload::PatchApplied { files, .. } if files[0].path == "/Users/dev/proj/b.txt")));
     }
 
     #[test]
@@ -4028,6 +4715,29 @@ mod tests {
         assert_eq!(n.hook_runs.len(), 1);
         assert!(n.hook_runs[0].is_tervin);
         assert!(n.denials.is_empty(), "the gate records its own denials");
+    }
+
+    #[test]
+    fn a_block_that_echoes_only_tervins_reason_is_tervins() {
+        // Claude Code 2.1.358, seen 2027-01-01: the hook's stderr alone, with no command line.
+        let blocked = |said: &str| {
+            serde_json::json!({
+                "type": "system", "subtype": "hook_response",
+                "hook_name": "PreToolUse:Bash", "hook_event": "PreToolUse",
+                "stdout": "", "stderr": said, "exit_code": 2, "outcome": "error"
+            })
+        };
+        let mut n = normalizer();
+        n.ingest(&shell_line("t1", "ls"));
+        n.refused("t1", "Denied by Tervin Rules: not here".into());
+        let events = n.ingest(&blocked("Denied by Tervin Rules: not here\n"));
+        assert!(events.is_empty(), "said twice: {events:?}");
+        assert!(n.hook_runs[0].is_tervin);
+
+        // Another hook that blocks the same call is still its own.
+        let events = n.ingest(&blocked("no writes to production"));
+        assert_eq!(kinds(&events), ["permission.denied"]);
+        assert!(!n.hook_runs[1].is_tervin);
     }
 
     /// Shape copied from a real session, not invented.
@@ -5346,5 +6056,16 @@ mod tests {
         assert!(!looks_like_tests("cargo build"));
         // "latest" contains "test" but is not a test command.
         assert!(!looks_like_tests("npm install latest"));
+    }
+
+    /// Who waits to hear what became of a refusal keeps every later command waiting (#911).
+    #[tokio::test]
+    async fn a_lost_agent_ends_the_wait_for_what_became_of_a_refusal() {
+        let mut n = normalizer();
+        let (report, reported) = tokio::sync::oneshot::channel();
+        n.await_refusal("t1".into(), "Not here.".into(), report);
+        assert!(n.awaits_refusal());
+        n.lost();
+        assert_eq!(reported.await.unwrap(), Delivery::PassedOn);
     }
 }

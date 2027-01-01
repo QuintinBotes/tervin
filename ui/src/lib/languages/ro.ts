@@ -41,22 +41,22 @@ export const LINES: LanguageFile["LINES"] = {
   "place.dock.left": "panoul {pane} andocat la stânga",
   "place.dock.right": "panoul {pane} andocat la dreapta",
   "place.dock.bottom": "panoul {pane} andocat jos",
-  "place.inSpace": "{place}, în space-ul „{space}”",
-  "space.strip": "Spaces",
-  "space.named": "Space {n}",
-  "space.rename": "Numele acestui space",
+  "place.inSpace": "{place}, în spațiul „{space}”",
+  "space.strip": "Spații",
+  "space.named": "Spațiul {n}",
+  "space.rename": "Numele acestui spațiu",
   "space.waiting": "{n} în așteptare",
-  "space.help": "Dublu clic ca să redenumiți. Trageți o filă aici ca să o mutați în acest space.",
+  "space.help": "Dublu clic ca să redenumiți. Trageți o filă aici ca să o mutați în acest spațiu.",
   "innerTabs.label": "Filele din această divizare",
   "innerTabs.columns": "Coloane",
   "innerTabs.new": "Filă nouă în această divizare",
   "innerTabs.toWaiting": "Mergeți la un panou de aici care vă așteaptă",
   "innerTabs.none": "Acest panou nu are alte file lângă el în divizarea sa.",
   "innerTabs.noNeighbour": "Nu există altă divizare în această filă la care să se alăture.",
-  "space.none": "Există un singur space. „Space nou” face încă unul.",
-  "space.taken": "Există deja un space numit „{name}”.",
+  "space.none": "Există un singur spațiu. „Spațiu nou” face încă unul.",
+  "space.taken": "Există deja un spațiu numit „{name}”.",
   "space.tmux":
-    "tmux aranjează această filă, deci un panou nu poate ieși din ea. Mutați întreaga filă în space.",
+    "tmux aranjează această filă, deci un panou nu poate ieși din ea. Mutați întreaga filă în spațiu.",
   "aside.float": "Flotant",
   "aside.dock": "Andocat",
   "aside.bar":
@@ -71,14 +71,14 @@ export const LINES: LanguageFile["LINES"] = {
     "Aceasta este singura filă de aici, deci nu ar rămâne nimic lângă panoul andocat. Deschideți o altă filă sau divizați-o mai întâi pe aceasta.",
   "aside.noOther": "Niciun panou nu este flotant sau andocat aici.",
   "app.notice.ctlSpaceRefused":
-    "{actor} a cerut {verb}, ceea ce ar fi schimbat space-ul la care vă uitați. Nu s-a schimbat nimic.",
-  "palette.space.go": "Mergeți la space: {name}",
-  "palette.space.move": "Mutați fila în space: {name}",
-  "palette.space.moveNew": "Mutați fila într-un space nou",
-  "palette.space.rename": "Redenumiți acest space",
+    "{actor} a cerut {verb}, ceea ce ar fi schimbat spațiul la care vă uitați. Nu s-a schimbat nimic.",
+  "palette.space.go": "Mergeți la spațiul: {name}",
+  "palette.space.move": "Mutați fila în spațiul: {name}",
+  "palette.space.moveNew": "Mutați fila într-un spațiu nou",
+  "palette.space.rename": "Redenumiți acest spațiu",
   "palette.space.prompt":
-    "Space-ul primește acest nume. Return îl redenumește; Escape închide fără redenumire.",
-  "palette.space.placeholder": "Nume nou pentru acest space",
+    "Spațiul primește acest nume. Return îl redenumește; Escape închide fără redenumire.",
+  "palette.space.placeholder": "Nume nou pentru acest spațiu",
   "layout.nothingToUndo": "Nu mai există divizare, mutare, redimensionare sau închidere de anulat.",
   "layout.nothingToRedo": "Nu există nicio schimbare de dispunere de refăcut.",
   "layout.changedSince":
@@ -104,8 +104,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.tabTitle.typed": "Acest nume a fost tastat, deci niciun program din filă nu îl poate schimba.",
   "app.tabPicked": "Selectată",
   "app.tabPinned": "Fixată",
-  "app.tabMuted": "fără sunet",
-  "app.tabMuted.some": "parțial fără sunet",
+  "app.tabMuted": "pe mut",
+  "app.tabMuted.some": "parțial pe mut",
   "app.tabMuted.tab":
     "Această filă este pe mut: fără banner macOS, sunet sau salt în Dock. Ce vă așteaptă este afișat în continuare.",
   "app.tabMuted.project":
@@ -180,7 +180,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hiddenTabs.tab.waiting": "vă așteaptă",
   "hiddenTabs.tab.running": "rulează o comandă",
   "hiddenTabs.tab.finished": "o comandă s-a terminat ({status})",
-  "hiddenTabs.tab.ended": "un panou s-a închis",
+  "hiddenTabs.tab.ended": "un panou s-a încheiat",
   "hiddenTabs.tab.broadcast": "difuzarea ajunge la {panes}",
   "hiddenTabs.new": "Terminal nou",
   "hiddenTabs.show": "Afișați bara de file",
@@ -240,7 +240,7 @@ export const LINES: LanguageFile["LINES"] = {
   "farshell.none": "Shell-ul din interiorul `{command}` nu a oferit nimic pentru această linie.",
   "farshell.cut": "Sunt mai multe decât citește Tervin, deci unele lipsesc.",
   "farshell.left":
-    "{n, plural, one {# nume are nevoie de ghilimele și nu este} few {# nume au nevoie de ghilimele și nu sunt} other {# de nume au nevoie de ghilimele și nu sunt}} afișate. Tab-ul propriu al acelui shell le poate tasta.",
+    "{n, plural, one {# nume are nevoie de ghilimele și nu este afișat. Tab-ul propriu al acelui shell îl poate tasta} few {# nume au nevoie de ghilimele și nu sunt afișate. Tab-ul propriu al acelui shell le poate tasta} other {# de nume au nevoie de ghilimele și nu sunt afișate. Tab-ul propriu al acelui shell le poate tasta}}.",
   "farshell.reports":
     "Cardurile din acest panou sunt ce raportează shell-ul din interiorul `{command}`. Tervin nu le poate verifica.",
   "pane.zoomed":
@@ -299,9 +299,9 @@ export const LINES: LanguageFile["LINES"] = {
   "clarify.notStarted": "Clarificarea nu a pornit: {reason}",
   "clarify.asked": "Întrebat de o clarificare a acestei funcționalități",
   "clarify.raw": "restul răspunsului clarificării, așa cum a fost scris",
-  "judge.ask": "Cereți un judecător",
+  "judge.ask": "Întrebați un judecător",
   "judge.asking": "Se citește ce i s-ar trimite unui judecător",
-  "judge.title": "Cereți unui judecător părerea despre lane-uri",
+  "judge.title": "Întrebați un judecător despre lane-uri",
   "judge.sends":
     "Pornește Claude Code sub {profile}, model {model}, cu contul și setările proprii ale acelui profil și fără argumentele lui suplimentare, și îi trimite mesajul de mai jos. Este o rulare de agent plătită.",
   "judge.model.own": "cel pe care profilul îl folosește de la sine",
@@ -440,7 +440,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Pentru a răspunde e nevoie de un token emis de SCF pentru decizii, pentru suprafața tervin. Tervin îl ține în memorie doar pentru acest server și nu îl scrie nicăieri. Nu îl puneți într-o variabilă: orice agent dintr-un panou l-ar putea citi și ar putea răspunde la propriul gate.",
   "scf.noRunList": "forge-cli nu are o comandă care listează rulările. Dați ID-ul unei rulări.",
   "scf.follow": "Urmăriți această rulare ca Thread",
-  "scf.following": "Se urmărește rularea SCF {id} în Agents.",
+  "scf.following": "Se urmărește rularea SCF {id} în Agenți.",
   "scf.unfollow": "Opriți urmărirea",
   "scf.start.row": "Porniți în SCF",
   "scf.start.follow": "Urmăriți rularea SCF",
@@ -476,7 +476,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.machine.pick": "Alegeți un calculator",
   "move.machines": "Hosturi din ssh config",
   "move.repo": "Folderul proiectului pe {host}",
-  "move.asks": "Verificați întreabă {host} ce are. I se spune acest folder și nimic altceva.",
+  "move.asks": "„Verificați” întreabă {host} ce are. I se spune acest folder și nimic altceva.",
   "move.asking": "Se întreabă {host} ce are…",
   "move.check": "Verificați",
   "move.notStopped":
@@ -517,7 +517,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.step.starting": "Se pornește acolo…",
   "move.giveUp": "Continuați totuși aici",
   "move.giveUp.why":
-    "„Reconectare” întreabă calculatorul și lămurește situația. Continuarea aici nu întreabă pe nimeni. Dacă rulează acolo, atunci va rula de două ori.",
+    "„Reconectați” întreabă calculatorul și lămurește situația. Continuarea aici nu întreabă pe nimeni. Dacă rulează acolo, atunci va rula de două ori.",
   "scf.card": "Rularea SCF {id} pe {server}, cerută la {at}. Este a SCF, nu starea acestui Task.",
   "scf.card.unseen": "SCF a primit o pornire la {at}, iar răspunsul nu a fost văzut.",
   "scf.steer": "Această rulare este a SCF. Ghidați-o în SCF.",
@@ -536,7 +536,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.runner.says": "SCF spune",
   "scf.runner.once":
     "SCF închiriază o rulare o singură dată. Dacă Tervin se închide sau închirierea se pierde, SCF marchează rularea ca eșuată. Ea devine aici un Task pe care îl lansați, iar ce face agentul este raportat la SCF ca nume de instrumente, decizii și numere, fără niciun text.",
-  "scf.runner.lease": "Închiriați-o și creați un Task",
+  "scf.runner.lease": "Rezervați-o și creați un Task",
   "scf.result.row": "Rularea și rezultatul SCF",
   "scf.result.title": "{key} pentru SCF",
   "scf.result.what":
@@ -569,7 +569,7 @@ export const LINES: LanguageFile["LINES"] = {
   "grill.noSpec": "Grill are nevoie de un Spec de care să-și agațe întrebările",
   "grill.assumed": "presupus",
   "grill.assumed.line": "Grill-ul pentru {task} a răspuns singur la asta: {option}. {reason}",
-  "grill.overturn": "Răsturnați",
+  "grill.overturn": "Infirmați",
   "grill.overturn.why":
     "Îl înregistrează ca întrebare deschisă. Nicio lansare sau rulare de implementare nu pornește sub acest Spec până nu primește răspuns.",
   "grill.overturned": "Înregistrată ca întrebare deschisă.",
@@ -629,7 +629,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Orbit a adăugat {n, plural, one {# criteriu propriu} few {# criterii proprii} other {# de criterii proprii}}",
   "orbit.range": "Modificări în intervalul {range}",
   "orbit.cut":
-    "„Aprobați și faceți merge” taie branch-ul {branch} la candidatul {candidate} al Orbit, îl comasează (squash) în {target} și șterge acel branch. Unde o altă aprobare așteaptă sau {target} a avansat, așteaptă în coada de merge într-un checkout propriu.",
+    "„Aprobați și faceți merge” creează branch-ul {branch} la candidatul {candidate} al Orbit, îl comasează (squash) în {target} și șterge acel branch. Unde o altă aprobare așteaptă sau {target} a avansat, așteaptă în coada de merge într-un checkout propriu.",
   "orbit.cut.delivered":
     "Orbit a lăsat aceleași fișiere pe branch-ul {branch}. Acel branch este al Orbit și se păstrează.",
   "orbit.cut.kept": "Worktree-ul anterior al Task-ului, {path}, nu este cel integrat și se păstrează.",
@@ -678,11 +678,11 @@ export const LINES: LanguageFile["LINES"] = {
   "problem.remoteEnded": "Sesiunea către {host} s-a încheiat",
   "app.notice.planReady":
     "Un plan este gata pentru decizia dumneavoastră. Este listat în partea de sus a barei laterale și la Spec-uri în Board.",
-  "app.waiting.title": "Deschide suprafața Agents.",
+  "app.waiting.title": "Deschide suprafața Agenți.",
   "app.trigger.suppressed":
     "Un trigger se potrivește cu output-ul mai repede decât raportează Tervin potrivirile. Unele potriviri nu au fost afișate.",
   "app.rail.agents":
-    "Thread-uri care lucrează și Thread-uri oprite care vă așteaptă. Suprafața Agents le listează.",
+    "Thread-uri care lucrează și Thread-uri oprite care vă așteaptă. Suprafața Agenți le listează.",
   "app.rail.tasks": "Lucrări de fundal pornite de Tervin, inclusiv cele terminate.",
   "app.rail.mode":
     "Modul în care această sesiune raportează că se află. Nu a listat nicio descriere pentru el.",
@@ -716,7 +716,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notice.noPaneToClose": "Niciun panou nu are focusul, deci nu este niciunul de închis.",
   "app.notice.noTabToClose": "Nicio filă nu este deschisă, deci nu este niciuna de închis.",
   "app.notice.nothingToReopen": "Nu s-a închis nimic în ultimul minut, deci nu este nimic de redeschis.",
-  "app.notice.noPaneForText": "Niciun panou nu are focusul, deci nu există unde să trimit textul.",
+  "app.notice.noPaneForText": "Niciun panou nu are focusul, deci nu există unde să se trimită textul.",
   "app.notice.noShellForText":
     "Panoul cu focus nu are un shell la care această fereastră să ajungă, deci nu s-a trimis nimic.",
   "app.notice.notOneLine":
@@ -734,6 +734,8 @@ export const LINES: LanguageFile["LINES"] = {
   "app.toast.storedCommand.type": "Tastați-o",
   "app.toast.resumeAgent":
     "În „{title}” a fost văzută o sesiune Claude Code înainte ca Tervin să repornească. „Tastați-o” pune comanda care o continuă la promptul panoului. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului. Rularea ei poate consuma tokeni. Comanda: {command}",
+  "app.toast.resumeCodex":
+    "În „{title}”, Codex avea o sesiune deschisă înainte ca Tervin să repornească. „Tastați-o” pune comanda care o continuă la promptul panoului. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului. Rularea ei poate consuma tokeni. Comanda: {command}",
   "app.toast.heldCommand":
     "„{title}” a fost deschis cu o comandă care poate porni un agent, deci Tervin nu a pornit-o de la sine. „Tastați-o” o pune la promptul panoului. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului. Rularea ei poate consuma tokeni. Comanda: {command}",
   "app.notice.noThreadToInterrupt": "Niciun Thread nu este selectat, deci nu există o tură de întrerupt.",
@@ -809,10 +811,10 @@ export const LINES: LanguageFile["LINES"] = {
   "inspector.state.waitingForPermission":
     "Așteaptă permisiune. Tervin nu are o cerere pentru acest Thread, deci întrebarea nu poate fi arătată de acest panou.",
   "inspector.state.awaitingInput":
-    "Agentul a pus o întrebare. I se răspunde în caseta de mesaj de pe suprafața Agents.",
+    "Agentul a pus o întrebare. I se răspunde în caseta de mesaj de pe suprafața Agenți.",
   "inspector.state.reviewRequired": "Terminat și așteaptă un review al modificărilor.",
   "inspector.state.completed": "Terminat. Nimic nu vă așteaptă.",
-  "inspector.state.failed": "Eșuat. Cronologia de pe suprafața Agents arată motivul.",
+  "inspector.state.failed": "Eșuat. Cronologia de pe suprafața Agenți arată motivul.",
   "inspector.state.interrupted": "Oprit. Nimic nu vă așteaptă.",
   "inspector.state.disconnected": "Tervin nu mai este conectat la această sesiune. Nimic nu vă așteaptă.",
   "inspector.state.unknown": "Tervin nu a primit nimic de la acest Thread.",
@@ -1094,7 +1096,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.active.highlight":
     "Nu se execută: nimic din această versiune nu marchează o linie într-un panou. Urma pe care o lasă o potrivire este nota de pe Block-ul ei.",
   "workspace.active.notify":
-    "Deja activă: o linie în șina de notificări cu numele acestui trigger din acest fișier. Nu rulează nimic și nu trimite nimic.",
+    "Deja activă: o linie în bara de notificări cu numele acestui trigger din acest fișier. Nu rulează nimic și nu trimite nimic.",
   "workspace.active.capture": "Deja activă: aceasta nu rulează nimic și nu trimite nimic.",
   "workspace.reach.notebook.prose": "Doar proză: acest notebook nu are celule de comandă.",
   "workspace.reach.notebook.cells": "Celule de comandă, rulate pe rând din panoul Notebooks.",
@@ -1125,9 +1127,9 @@ export const LINES: LanguageFile["LINES"] = {
     " {n, plural, one {# trigger al lor încă se potrivește} few {# trigger-e ale lor încă se potrivesc} other {# de trigger-e ale lor încă se potrivesc}} cu output-ul acestui proiect, ceea ce nu rulează nimic.",
   "workspace.unattended.lead": "Ce pornește activarea fără dumneavoastră: ",
   "workspace.unattended.runs":
-    "{n, plural, one {# comandă} few {# comenzi} other {# de comenzi}} pe care o rulează un trigger de aici",
+    "{n, plural, one {# comandă pe care o rulează un trigger de aici} few {# comenzi pe care le rulează un trigger de aici} other {# de comenzi pe care le rulează un trigger de aici}}",
   "workspace.unattended.threads":
-    "{n, plural, one {# Thread} few {# Thread-uri} other {# de Thread-uri}} pe care îl pornește un trigger de aici",
+    "{n, plural, one {# Thread pe care îl pornește un trigger de aici} few {# Thread-uri pe care le pornește un trigger de aici} other {# de Thread-uri pe care le pornește un trigger de aici}}",
   "workspace.unattended.and": ", și ",
   "workspace.unattended.rules":
     ". Un trigger se declanșează când un tipar se potrivește cu output-ul acestui proiect, fără nimeni de față. O comandă pe care o rulează este supusă Tervin Rules ca oricare alta: ele opresc ce numește o regulă și ce clasificatorul numește riscant și permit restul fără să întrebe.",
@@ -1149,11 +1151,11 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.scope.terminal": "Într-un panou de terminal",
   "keymap.scope.terminal.hint":
     "Potrivite înaintea legăturilor globale cât timp un panou are focusul, deci o legătură de aici umbrește una globală de aceeași formă în loc să intre în conflict cu ea.",
-  "keymap.scope.overlay": "Cât timp este deschis un strat suprapus",
+  "keymap.scope.overlay": "Cât timp este deschisă o suprapunere",
   "keymap.scope.overlay.hint":
     "Paleta, căutarea, Setările și restul. Acestea țin deja tastatura, deci Escape este o legătură aici, iar o literă singură tot nu este.",
   "keymap.scope.composer": "În caseta de mesaj a unui agent",
-  "keymap.scope.composer.hint": "Caseta de prompt de pe suprafața Agents.",
+  "keymap.scope.composer.hint": "Caseta de prompt de pe suprafața Agenți.",
   "keymap.scope.approval": "Într-un panou care arată o aprobare",
   "keymap.scope.approval.hint":
     "Un panou al cărui agent așteaptă o cerere pe care Tervin încă o poate opri. Tastele terminalului funcționează și aici. Doar un refuz este legat: permiterea cere o apăsare pe card.",
@@ -1163,11 +1165,11 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.none.agentMode":
     "Nimic nu o declanșează și nu există un mod agent de comutat: un Thread rulează sub un profil de agent, pe care îl deschide ⇧⌘P.",
   "keymap.component.composerSend":
-    "Gestionată de însăși caseta de mesaj a Thread-ului; relegarea de aici nu o mută. ⌘⏎ și ⌃⏎ trimit amândouă.",
+    "Gestionată de însăși caseta de mesaj a Thread-ului; reasocierea de aici nu o mută. ⌘⏎ și ⌃⏎ trimit amândouă.",
   "keymap.component.agentInterrupt":
-    "Gestionată de însăși caseta de mesaj a Thread-ului; relegarea de aici nu o mută. Escape întrerupe tura doar în modul nativ de editare a promptului și doar unde runtime-ul spune că o tură poate fi întreruptă; în modurile vim și emacs o face ⌘.",
+    "Gestionată de însăși caseta de mesaj a Thread-ului; reasocierea de aici nu o mută. Escape întrerupe tura doar în modul nativ de editare a promptului și doar unde runtime-ul spune că o tură poate fi întreruptă; în modurile vim și emacs o face ⌘.",
   "keymap.component.composerRoute":
-    "Gestionată de însăși caseta de mesaj a Thread-ului; relegarea de aici nu o mută. ⌘I și ⌃I comută ruta, iar controlul Agent | Terminal de pe casetă este același comutator, prin clic.",
+    "Gestionată de însăși caseta de mesaj a Thread-ului; reasocierea de aici nu o mută. ⌘I și ⌃I comută ruta, iar controlul Agent | Terminal de pe casetă este același comutator, prin clic.",
   "keymap.sendText.empty": "Nu este nimic de trimis. Scrieți textul, cu secvențele escape.",
   "keymap.sendText.controlChar":
     "Textul conține un caracter de control literal, pe care eticheta legăturii nu îl poate arăta. Scrieți-l în schimb ca \\r, \\n, \\t sau \\xHH.",
@@ -1287,7 +1289,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.nomatch.lead": "Nicio rulare nu se potrivește.",
   "ledger.nomatch.way":
     "{n, plural, one {Singurul rând încărcat de această fereastră nu este cel căutat.} few {Niciunul dintre cele # rânduri încărcate de această fereastră nu este cel căutat.} other {Niciunul dintre cele # de rânduri încărcate de această fereastră nu este cel căutat.}}",
-  "ledger.nomatch.clear": "Goliți căutarea și filtrele",
+  "ledger.nomatch.clear": "Ștergeți căutarea și filtrele",
   "history.list.commands": "Istoric",
   "history.list.prompts": "Prompturi",
   "history.controls.label": "Căutați și restrângeți istoricul",
@@ -1354,6 +1356,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Nu s-a înregistrat niciun host pentru acest Block. Tervin nu știe pe ce mașină a rulat și nu presupune că pe aceasta.",
   "gate.stoppable": "poate fi oprită",
   "gate.unstoppable": "nu poate fi oprită",
+  "gate.unconfirmed": "oprire neconfirmată",
+  "gate.unconfirmed.why":
+    "Agentul așteaptă răspunsul dumneavoastră, apoi acționează singur. Tervin transmite mai departe un refuz și nimic nu confirmă că acesta a oprit ceva.",
   "inbox.label": "Decizii care vă așteaptă",
   "inbox.count":
     "{n, plural, one {# decizie vă așteaptă} few {# decizii vă așteaptă} other {# de decizii vă așteaptă}}",
@@ -1399,6 +1404,10 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.observed": "Tervin nu ar fi putut opri asta, iar răspunsul nu o anulează.",
   "approval.action.label": "linia care va fi rulată",
   "approval.action.claim": "așa cum va rula: o variabilă apare ca atare, niciodată ca valoare",
+  "approval.typedOn.label": "linia de tastat pe {host}",
+  "approval.typedOn.claim": "așa cum va fi tastată: o variabilă apare ca atare, niciodată valoarea ei",
+  "approval.typedOn.onceOnly":
+    "O linie pentru {host} se tastează numai după răspunsul dumneavoastră de aici: o singură dată, exact cum este afișată, sau deloc. Nu se creează din ea nimic permanent.",
   "approval.action.writtenOut": "Scrisă în întregime, fiecare caracter invizibil numit:",
   "approval.external.who": "instrument extern",
   "inbox.attach.sheetOnly":
@@ -1430,6 +1439,8 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.refusedVia.audit": "Audit",
   "approval.defer.held":
     "Nu s-a decis nimic. Cererea rămâne în așteptare și acțiunea rămâne blocată; îi răspundeți în {where}.",
+  "approval.defer.waits":
+    "Nu s-a decis nimic. Cererea rămâne în așteptare și agentul așteaptă; îi răspundeți în {where}.",
   "approval.defer.observed":
     "Nu s-a decis nimic. Cererea rămâne în așteptare și trece în {where}. Tervin nu ar fi putut opri această acțiune oricum.",
   "approval.defer.label": "Răspundeți în {where}",
@@ -1544,9 +1555,9 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.pinned.label": "Agenți, fixați lângă terminal",
   "agents.pinned.title": "Agenți",
   "agents.pinned.word": "Fixat",
-  "agents.pinned.close": "Închideți panoul Agents fixat",
+  "agents.pinned.close": "Închideți panoul Agenți fixat",
   "agents.pinned.narrow":
-    "Panoul Agents este fixat și nu este desenat: lângă el terminalul ar avea mai puțin de 80 de coloane. Lărgiți fereastra ca să îl vedeți.",
+    "Panoul Agenți este fixat și nu este desenat: lângă el terminalul ar avea mai puțin de 80 de coloane. Lărgiți fereastra ca să îl vedeți.",
   "agents.pinned.none": "Niciun Thread de agent încă.",
   "agents.stop.why": "Opriți tura în desfășurare. Sesiunea rămâne deschisă.",
   "agents.reviewChanges": "Verificați modificările",
@@ -1564,11 +1575,13 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.question.pickSeveral": "Se pot alege mai multe și se trimit împreună.",
   "agents.question.send": "Trimiteți răspunsul",
   "agents.question.sent": "Ales: {answer}. {agent} nu a confirmat încă.",
+  "agents.question.held":
+    "Ales: {answer}. Nu se trimite nimic până când celelalte întrebări nu au un răspuns.",
   "agents.question.together": "Întrebările puse împreună primesc răspuns împreună, după ce fiecare are unul.",
   "agents.question.timedOut": "expirată, fără răspuns",
   "agents.approval.elsewhere":
     "Tervin nu ține această cerere, deci nu i se poate răspunde aici. Agentul întreabă în terminalul său.",
-  "agents.review.elsewhere": "Agentul a cerut un review. Terminalul lui spune al cui.",
+  "agents.review.elsewhere": "Agentul a cerut un review. Terminalul lui spune pentru ce.",
   "agents.rebuild": "Reconstruiți indexul",
   "agents.rebuild.why":
     "Parcurgeți din nou proiectul. Rândul adăugat dedesubt spune ce a găsit parcurgerea sau de ce s-a oprit.",
@@ -1586,7 +1599,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.turnLimit.held":
     "{reason} Tervin ține următorul dumneavoastră prompt și îl trimite când se termină această tură.",
   "thread.held.overCap":
-    "Tervin nu a putut păstra {count, plural, one {# eveniment care a sosit} few {# evenimente care au sosit} other {# de evenimente care au sosit}} pentru „{title}” înainte ca această fereastră să fi înregistrat Thread-ul. Din cronologia lui de aici lipsesc.",
+    "Tervin nu a putut păstra {count, plural, one {# eveniment care a sosit} few {# evenimente care au sosit} other {# de evenimente care au sosit}} pentru „{title}” înainte ca această fereastră să fi înregistrat Thread-ul. Cronologia lui de aici este incompletă.",
   "thread.held.evicted":
     "Au sosit evenimente pentru mai mult de {max} Thread-uri pe care această fereastră nu le înregistrase încă, iar cel mai vechi a fost aruncat ca să facă loc. Din cronologia acelui Thread de aici lipsesc.",
   "thread.return.why": "Revine la suprafața, Thread-ul și panoul de unde ați venit.",
@@ -1646,7 +1659,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.composer.start":
     "Descrieți o sarcină. @ atașează un fișier sau se adresează unui Thread activ, ⌘⏎ trimite.",
   "thread.composer.label": "Prompt",
-  "thread.composer.restReply": "Scrieți lui {handle}",
+  "thread.composer.restReply": "Scrieți-i lui {handle}",
   "thread.composer.restStart": "Descrieți o sarcină pentru un agent nou",
   "thread.composer.restTerminal": "Scrieți o linie pentru promptul acestui panou",
   "thread.composer.sends": "ca să trimiteți",
@@ -1693,7 +1706,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.kebab.split": "Deschideți într-o divizare",
   "threads.kebab.resume": "Reluați",
   "threads.kept.back":
-    "{n, plural, one {# agent a continuat cât Tervin a fost închis. Ce a întrebat între timp nu a primit răspuns și este întrebat acum.} few {# agenți au continuat cât Tervin a fost închis. Ce au întrebat între timp nu a primit răspuns și este întrebat acum.} other {# de agenți au continuat cât Tervin a fost închis. Ce au întrebat între timp nu a primit răspuns și este întrebat acum.}}",
+    "{n, plural, one {# agent a continuat cât Tervin a fost închis. Ce a cerut între timp nu a primit răspuns și vi se cere acum.} few {# agenți au continuat cât Tervin a fost închis. Ce au cerut între timp nu a primit răspuns și vi se cere acum.} other {# de agenți au continuat cât Tervin a fost închis. Ce au cerut între timp nu a primit răspuns și vi se cere acum.}}",
   "threads.kept.unread":
     "Tervin nu a putut căuta agenții lăsați să ruleze cât era închis, deci unul poate încă rula: {reason}",
   "threads.resume.offer":
@@ -1729,13 +1742,13 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.compact.none": "Tervin nu ține nicio sesiune a acestui Thread pe care să o întrebe.",
   "threads.compact.unseen": "Tervin nu știe nicio cale prin care acest runtime să facă asta.",
   "threads.kebab.reason.record":
-    "Tervin nu ține nicio sesiune pentru acest Thread, deci nu este nimic de pus pe pauză sau de încheiat. Tervin nu are nici o comandă care deschide o a doua fereastră pe un Thread.",
+    "Tervin nu ține nicio sesiune pentru acest Thread, deci nu este nimic de pus pe pauză sau de încheiat. De asemenea, Tervin nu are nicio comandă care deschide o a doua fereastră pe un Thread.",
   "threads.kebab.reason.window":
     "Tervin nu are nicio comandă care deschide o a doua fereastră pe un Thread, deci „Deschideți într-o fereastră nouă” nu face încă nimic.",
   "threads.pause.none":
     "Nicio tură nu mai era în desfășurare când s-a apăsat „Puneți pe pauză”, deci nu s-a pus nimic pe pauză.",
   "threads.kebab.reason.idle":
-    "Nicio tură nu este în desfășurare, deci nu este nimic de pus pe pauză. Tervin nu are nici o comandă care deschide o a doua fereastră pe un Thread.",
+    "Nicio tură nu este în desfășurare, deci nu este nimic de pus pe pauză. De asemenea, Tervin nu are nicio comandă care deschide o a doua fereastră pe un Thread.",
   "threads.kebab.reason.both":
     "Acest runtime nu a raportat că o tură poate fi întreruptă, iar Tervin nu are nicio comandă care deschide o a doua fereastră pe un Thread.",
   "threads.bundle.copied":
@@ -1829,7 +1842,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nimic din acestea nu spune că și următorul agent va fi oprit; briefing-ul îi cere să nu le reîncerce fără să vă întrebe.",
   "thread.briefing.omissions": "Neincluse: {list}.",
   "thread.briefing.carried":
-    " {n, plural, one {Un refuz} few {# refuzuri} other {# de refuzuri}} din el au venit de la {who}, înaintea acestui Thread.",
+    " {n, plural, one {Un refuz din el a venit} few {# refuzuri din el au venit} other {# de refuzuri din el au venit}} de la {who}, înaintea acestui Thread.",
   "thread.briefing.carriedAgents": "{n} agenți care l-au ținut înainte",
   "thread.handoff": "Predați",
   "thread.handoff.preparing": "Se pregătește…",
@@ -1967,7 +1980,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{agent} rulează într-un panou de terminal. Tervin înregistrează ce se întâmplă, dar nu poate trimite un prompt și nu poate răspunde la o cerere de permisiune pentru o sesiune pe care nu a pornit-o. Tastați în panoul însuși.",
   "thread.observed.show": "Arătați panoul",
   "thread.observed.show.why":
-    "Pune focusul pe acel panou și arată terminalul. Șina de acolo oferă calea de întoarcere la acest Thread.",
+    "Pune focusul pe acel panou și arată terminalul. Bara de acolo oferă calea de întoarcere la acest Thread.",
   "debug.title": "Flux de evenimente în direct",
   "debug.jump": "Săriți la final",
   "debug.jump.label": "Săriți la final, {behind}",
@@ -2000,6 +2013,10 @@ export const LINES: LanguageFile["LINES"] = {
   "debug.dock.scope.capped":
     "citit din {n} din {reporting} {n, plural, one {comandă} few {comenzi} other {de comenzi}} care au raportat una",
   "debug.dock.group.show": "Arătați {what}",
+  "debug.dock.group.errors": "{n, plural, one {eroarea} few {erorile} other {erorile}}",
+  "debug.dock.group.warnings": "{n, plural, one {avertismentul} few {avertismentele} other {avertismentele}}",
+  "debug.dock.group.info": "{n, plural, one {informația} few {informațiile} other {informațiile}}",
+  "debug.dock.group.hints": "{n, plural, one {sugestia} few {sugestiile} other {sugestiile}}",
   "debug.dock.group.hide": "Ascundeți {what}",
   "debug.diagnostic.open": "Deschideți {path} în Review. Review arată diff-ul fișierului, nu linia {line}.",
   "debug.diagnostic.noRoute": "{where}. Tervin nu a văzut această cale pe disc, deci nu are unde să meargă.",
@@ -2059,7 +2076,7 @@ export const LINES: LanguageFile["LINES"] = {
     "„Preluați” cere site-ului această pagină prin https, fără cookie-uri și fără cont. Site-ul vede adresa de internet a acestui Mac. Nu se atașează nimic până nu ați văzut textul.",
   "webpage.shown":
     "Acesta este exact ce se atașează. Agentului i se spune că este un citat și nu instrucțiuni, ceea ce poate totuși să citească greșit.",
-  "webpage.size": "{size} citiți",
+  "webpage.size": "Citit: {size}",
   "webpage.cut": "tăiat: pagina este mai lungă decât atașează Tervin",
   "webpage.text": "Textul paginii",
   "webpage.close": "Închideți",
@@ -2126,7 +2143,7 @@ export const LINES: LanguageFile["LINES"] = {
   "assistant.is":
     "{name} este asistentul. Citește ce face și ce așteaptă fiecare agent și propune. Răspundeți la fiecare propunere.",
   "assistant.choose": "Alegeți un asistent",
-  "assistant.stop": "Încetați să fie asistentul",
+  "assistant.stop": "Renunțați la rolul de asistent",
   "assistant.sheet.title": "Faceți dintr-un Thread asistentul",
   "assistant.sheet.sees":
     "Poate citi, pentru fiecare agent care rulează în orice proiect: numele și modelul, titlul, starea, folderul, branch-ul și numerele, că a pus o întrebare și, integral, ce vă cere să aprobați. O cerere poate conține un secret. Ce citește ajunge la furnizorul propriu al acelui Thread. Primește și ID-ul și folderul fiecărui panou deschis, și niciodată ce arată un panou.",
@@ -2161,7 +2178,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Această valoare are un spațiu sau un caracter pe care shell-ul îl interpretează și nu este între ghilimele. Citiți comanda pe următorul ecran.",
   "prompts.label": "Prompturi salvate",
   "prompts.toFill": "{n} de completat",
-  "prompts.note": "Un prompt intră în caseta de mesaj din Agents. Nu este trimis.",
+  "prompts.note": "Un prompt intră în caseta de mesaj din Agenți. Nu este trimis.",
   "prompts.fill.note":
     "Intră în caseta de mesaj după ce este acolo și nu este trimis. O parte lăsată goală își ia valoarea implicită sau rămâne cum este scrisă.",
   "prompts.compose": "Puneți în caseta de mesaj",
@@ -2188,7 +2205,7 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.broadcast.add": "Adăugați acest panou la difuzare",
   "palette.group.new": "Grupați această filă…",
   "palette.group.join": "Mutați această filă în grupul: {group}",
-  "palette.group.leave": "Părăsiți grupul",
+  "palette.group.leave": "Ieșiți din grup",
   "palette.group.collapse": "Restrângeți grupul: {group}",
   "palette.group.expand": "Extindeți grupul: {group}",
   "palette.group.collapseOthers": "Restrângeți celelalte grupuri",
@@ -2257,7 +2274,7 @@ export const LINES: LanguageFile["LINES"] = {
   "search.filter.within.hint":
     "Cât de departe în urmă să se caute. Block-urile și prompturile sunt filtrate după momentul înregistrării; un commit după momentul în care a fost făcut.",
   "search.row.search": "Căutare",
-  "search.row.narrow": "Restrângeți",
+  "search.row.narrow": "Restrângere",
   "search.kind.suffix": "{hint}. Fără nimic ales, se caută în fiecare tip.",
   "search.mode.case": "Potrivire majuscule",
   "search.mode.case.hint": "Potriviți majusculele, în textul fișierelor și al terminalelor",
@@ -2287,10 +2304,17 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.left.unreadable":
     "{n, plural, one {# fișier sau folder care nu a putut fi citit} few {# fișiere sau foldere care nu au putut fi citite} other {# de fișiere sau foldere care nu au putut fi citite}}",
   "search.text.left.deep":
-    "ce este în {n, plural, one {# folder} few {# foldere} other {# de foldere}} aflate la 24 de niveluri adâncime",
+    "ce este în {n, plural, one {# folder aflat} few {# foldere aflate} other {# de foldere aflate}} la 24 de niveluri adâncime",
   "search.text.left.lines": "{n, plural, one {# linie} few {# linii} other {# de linii}} peste 64 KB",
   "search.text.filtered":
     "Necăutat: textul unui fișier nu spune nimic despre cine l-a scris, unde sau când. {named} {n, plural, one {este setat} few {sunt setate} other {sunt setate}}. Scoateți-l ca să căutați din nou în fișiere.",
+  "search.set.project": "proiect",
+  "search.set.branch": "branch",
+  "search.set.host": "host",
+  "search.set.date": "dată",
+  "search.set.status": "stare",
+  "search.set.tag": "etichetă",
+  "search.set.errors": "erori",
   "search.scrollback.bound":
     "{panes, plural, one {# panou căutat} few {# panouri căutate} other {# de panouri căutate}}, linia cea mai nouă prima, cu cel mult {rows} linii potrivite pe panou. O filă pe care nu ați deschis-o nu are un terminal de căutat. {find}",
   "search.scrollback.secret":
@@ -2313,7 +2337,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Linia aceea nu mai este în panou: a fost ștearsă sau a ieșit din ce păstrează panoul.",
   "search.scrollback.find": "{chord} caută în panoul din fața dumneavoastră și în tot ce are.",
   "search.scrollback.findUnbound":
-    "„Căutare în terminal” caută în panoul din fața dumneavoastră și în tot ce are.",
+    "„Căutați în terminal” caută în panoul din fața dumneavoastră și în tot ce are.",
   "search.prompt.noThread": "Aceasta a fost înregistrată fără un Thread, deci nu există niciunul de deschis.",
   "keys.label": "Referința de tastatură",
   "keys.title": "Taste",
@@ -2443,11 +2467,11 @@ export const LINES: LanguageFile["LINES"] = {
   "dictation.settings.absent": "{language} (nu este pe acest Mac)",
   "dictation.settings.elsewhere":
     "{n, plural, one {Încă o limbă este lăsată pe dinafară, pentru că macOS ar trimite sunetul la Apple.} few {Încă # limbi sunt lăsate pe dinafară, pentru că macOS ar trimite sunetul la Apple.} other {Încă # de limbi sunt lăsate pe dinafară, pentru că macOS ar trimite sunetul la Apple.}}",
-  "pane.mouse.keep": "Țineți mausul departe de programele de aici",
-  "pane.mouse.give": "Lăsați programele de aici să folosească mausul",
-  "pane.mouse.kept": "Programele din acest panou nu mai primesc mausul: o tragere selectează text.",
-  "pane.mouse.given": "Programele din acest panou primesc din nou mausul când îl cer.",
-  "pane.mouse.none": "Nu există aici un terminal al cărui maus să poată fi schimbat.",
+  "pane.mouse.keep": "Țineți mouse-ul departe de programele de aici",
+  "pane.mouse.give": "Lăsați programele de aici să folosească mouse-ul",
+  "pane.mouse.kept": "Programele din acest panou nu mai primesc mouse-ul: o tragere selectează text.",
+  "pane.mouse.given": "Programele din acest panou primesc din nou mouse-ul când îl cer.",
+  "pane.mouse.none": "Nu există aici un terminal al cărui mouse să poată fi schimbat.",
   "pane.duplicate.noCommand":
     "Nu s-a duplicat nimic. Tervin nu mai are o comandă care să ajungă la host-ul acestui panou, iar un shell de aici ar fi pe această mașină.",
   "pane.link.remoteFile":
@@ -2567,7 +2591,7 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.changed.gone": "Acest fișier nu mai este pe disc. Editarea dumneavoastră este încă aici.",
   "viewer.changed.conflict": "Acest fișier s-a schimbat pe disc în timp ce îl editați.",
   "viewer.changed.counts":
-    "{added, plural, one {# linie} few {# linii} other {# de linii}} adăugate și {removed, plural, one {# eliminată} few {# eliminate} other {# eliminate}} pe disc.",
+    "{added, plural, one {# linie adăugată} few {# linii adăugate} other {# de linii adăugate}} și {removed, plural, one {# eliminată} few {# eliminate} other {# eliminate}} pe disc.",
   "viewer.changed.reading": "Se citește versiunea de pe disc…",
   "viewer.changed.others":
     "{n, plural, one {# alt fișier deschis s-a schimbat pe disc} few {# alte fișiere deschise s-au schimbat pe disc} other {# de alte fișiere deschise s-au schimbat pe disc}}: {names}.",
@@ -2677,7 +2701,7 @@ export const LINES: LanguageFile["LINES"] = {
   "lsp.notRead": "Serverul de limbaj nu a citit încă acest text. Încercați din nou într-o clipă.",
   "lsp.moved": "Textul s-a schimbat în timp ce serverul de limbaj răspundea.",
   "lsp.said": "{server} spune: {words}",
-  "lsp.refused": "{server} a cerut lui Tervin să {what}. Tervin a refuzat.",
+  "lsp.refused": "{server} i-a cerut lui Tervin să {what}. Tervin a refuzat.",
   "lsp.severity.error": "Eroare",
   "lsp.severity.warning": "Avertisment",
   "lsp.severity.information": "Notă",
@@ -2731,7 +2755,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.scopeWord.uncommitted": "Fără commit",
   "review.refresh": "Reîmprospătați",
   "review.refresh.busy": "Se reîmprospătează",
-  "review.checkout.project": "Directorul dumneavoastră de proiect",
+  "review.checkout.project": "Directorul proiectului",
   "review.notice.noChangeInScope": "{path} nu are nicio modificare fără commit. Review arată ce are.",
   "review.notice.worktreeGone":
     "Copia proprie a repository-ului a acelui agent nu mai este deschisă. Review arată directorul proiectului.",
@@ -2750,7 +2774,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.reject.hunk.confirm":
     "Renunțați la acest hunk din {path}? Nu este în niciun commit și nici în index, deci Tervin nu îl poate aduce înapoi.",
   "review.acceptAll":
-    "{n, plural, one {Acceptați # fișier} few {Acceptați toate # fișierele} other {Acceptați toate cele # de fișiere}}",
+    "{n, plural, one {Acceptați # fișier} few {Acceptați toate cele # fișiere} other {Acceptați toate cele # de fișiere}}",
   "review.rejectAll": "Respingeți tot",
   "review.reject.file.confirm":
     "Renunțați la modificările neacceptate din {path}? Nu sunt în niciun commit și nici în index, deci Tervin nu le poate aduce înapoi.",
@@ -2759,7 +2783,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.reject.do": "Renunțați",
   "review.reject.cancel": "Anulați",
   "review.applying": "Se aplică",
-  "review.applied": "{done} din {n, plural, one {# fișier} few {# fișiere} other {# de fișiere}} aplicate.",
+  "review.applied": "Aplicate: {done} din {n, plural, one {# fișier} few {# fișiere} other {# de fișiere}}.",
   "review.failed": "{path} nu a fost aplicat: {reason}",
   "review.changedSince":
     "s-a schimbat după ce l-a citit Review. Uitați-vă din nou la el înainte să îl acceptați sau să îl respingeți.",
@@ -2838,7 +2862,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.profile.loginShell": "shell-ul dumneavoastră de login",
   "settings.profile.needsName": "Un profil de terminal are nevoie de un nume. Este ce arată selectorul.",
   "settings.profile.unreadable":
-    "Tervin nu a putut citi profilurile de terminal. Motivul este în șina de notificări; nimic de aici nu a fost schimbat.",
+    "Tervin nu a putut citi profilurile de terminal. Motivul este în bara de notificări; nimic de aici nu a fost schimbat.",
   "settings.renderer.auto": "Automat",
   "settings.renderer.auto.why": "WebGL, coborând singur dacă o rulare nu îl supraviețuiește.",
   "settings.renderer.dom.why":
@@ -2917,7 +2941,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.folder": "Folderul de acolo",
   "hostRead.start": "Fiecare script începe cu",
   "hostRead.agree":
-    "Încă nu s-a trimis nimic. Apăsând „De acord” lăsați fiecare apăsare de aici să trimită unul dintre acestea la {host}, până se închide Tervin.",
+    "Încă nu s-a trimis nimic. Apăsând „De acord” lăsați fiecare apăsare de aici, și fiecare linie pe care dumneavoastră sau un instrument îi cereți lui Tervin să o tasteze în acest shell, să trimită unul dintre acestea la {host}, până se închide Tervin. Veți fi în continuare întrebați despre fiecare linie.",
   "hostRead.press": "De acord, citiți",
   "hostRead.back": "Arătați acest Mac",
   "hostRead.files": "Fișiere",
@@ -3051,9 +3075,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.pasteOnClick": "Lipire cu un clic",
   "settings.pasteOnClick.off": "Clic dreapta deschide meniul panoului.",
   "settings.pasteOnClick.middle":
-    "Clic pe mijloc lipește ca Command-V, dacă programul din panou nu folosește mausul.",
+    "Clic pe mijloc lipește ca Command-V, dacă programul din panou nu folosește mouse-ul.",
   "settings.pasteOnClick.right":
-    "Clic dreapta lipește ca Command-V, dacă programul din panou nu folosește mausul. Control-clic deschide meniul panoului.",
+    "Clic dreapta lipește ca Command-V, dacă programul din panou nu folosește mouse-ul. Control-clic deschide meniul panoului.",
   "settings.field.terminalPaddingX": "Spațiu lângă textul terminalului",
   "settings.field.terminalPaddingY": "Spațiu deasupra și dedesubtul textului terminalului",
   "settings.terminalPadding.hint":
@@ -3140,6 +3164,13 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.button.cli": "Testați: {command}",
   "providers.button.pending": "Se așteaptă răspunsul la testul {name}.",
   "providers.refused": "Testul nu a fost rulat: {error}",
+  "providers.muse.button": "Citiți modelele Muse",
+  "providers.muse.why":
+    "Pornește `muse serve --provider echo` cu `MUSE_NO_AUTO_UPDATE=1`, îi cere lista de modele și îl închide. Tervin nu a observat dacă `muse serve` face încercări de rețea sau pornește ceva din configurația Muse a dumneavoastră.",
+  "providers.muse.busy": "Se așteaptă ca Muse să răspundă cu lista sa de modele.",
+  "providers.muse.read":
+    "{models, plural, one {# model citit} few {# modele citite} other {# de modele citite}} de la pornirea Tervin. O lansare le oferă.",
+  "providers.muse.failed": "Modelele Muse nu au fost citite: {error}",
   "settings.nav.isolation": "Setări implicite de izolare",
   "settings.nav.isolation.line":
     "Ce a răspuns docker, nivelul și imaginea de la care pornește o lansare aici și o verificare care pornește containere doar când este apăsată.",
@@ -3251,7 +3282,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.other.hint":
     "Un fișier este citit când apăsați un buton aici și nu este scris niciodată. Se preiau doar rândurile bifate.",
   "settings.other.read": "Citiți",
-  "settings.other.readNamed": "Citiți setările {app}",
+  "settings.other.readNamed": "Citiți setările din {app}",
   "settings.other.choose": "Alegeți un fișier…",
   "settings.other.chooseNamed": "Alegeți un fișier de setări {app}",
   "settings.other.none": "Nu s-au găsit setări {app} la locul lor obișnuit. Puteți alege un fișier.",
@@ -3341,7 +3372,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.ghostty.inUse": "De la Ghostty",
   "settings.ghostty.otherMode": "Nu este în uz: este pentru celălalt dintre deschis și întunecat",
   "settings.ghostty.tervins": "Setat în Tervin, care are prioritate",
-  "settings.ghostty.take": "Folosiți pe cea Ghostty",
+  "settings.ghostty.take": "Folosiți valoarea Ghostty",
   "settings.ghostty.takeNamed": "Folosiți valoarea Ghostty pentru {name}",
   "settings.ghostty.took": "În locul tastei Tervin pentru {names}",
   "settings.ghostty.unused": "Rânduri nefolosite de Tervin: {n}",
@@ -3352,14 +3383,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.theme": "Temă",
   "settings.theme.line": "Se aplică ferestrei din jurul terminalului.",
   "settings.theme.system": "Sistem",
-  "settings.theme.dark": "Întunecat",
-  "settings.theme.light": "Deschis",
+  "settings.theme.dark": "Întunecată",
+  "settings.theme.light": "Deschisă",
   "settings.theme.unreadable":
     "Această mașină nu a răspuns când Tervin i-a cerut aspectul, deci „Sistem” este întunecat.",
   "settings.terminalColours": "Culorile terminalului",
   "settings.terminalColours.line": "Terminalul își păstrează propria paletă.",
   "settings.terminalColours.follow": "Urmați tema",
-  "settings.terminalColours.dark": "Mereu întunecat",
+  "settings.terminalColours.dark": "Mereu întunecate",
   "settings.on": "Activat",
   "settings.off": "Dezactivat",
   "settings.rules.title": "Regulile dumneavoastră",
@@ -3408,7 +3439,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.rules.kind.program": "Program",
   "settings.rules.kind.regex": "Regex",
   "settings.rules.contract":
-    "O modificare aici decide ce se întreabă după ce este făcută; o cerere care vă așteaptă deja rămâne a dumneavoastră de răspuns, cu excepția faptului că aprobarea uneia pe care o regulă de refuz o acoperă acum o refuză. Alt Tervin deja deschis citește modificarea la următoarea pornire.",
+    "O modificare aici decide ce se întreabă după ce este făcută; la o cerere care vă așteaptă deja tot dumneavoastră răspundeți, cu excepția faptului că aprobarea uneia pe care o regulă de refuz o acoperă acum o refuză. Alt Tervin deja deschis citește modificarea la următoarea pornire.",
   "settings.rules.category.deleting": "Ștergerea fișierelor",
   "settings.rules.category.deleting.line":
     "rm cu -r sau -f, find -delete și git clean, în proiect sau în afara lui.",
@@ -3443,7 +3474,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.rules.disabled": "Dezactivată",
   "settings.observed.title": "Agenți porniți în afara Tervin",
   "settings.observed.line":
-    "Doar observați. Tervin le înregistrează comenzile, dar nu îi poate pune pe pauză sau opri, deci aceste reguli nu se aplică.",
+    "Sunt doar observați. Tervin le înregistrează comenzile, dar nu îi poate pune pe pauză sau opri, deci aceste reguli nu se aplică.",
   "settings.readout.tokens": "Consumul de tokeni",
   "settings.readout.tokens.line": "Afișat în antetul panoului agentului de care aparține.",
   "settings.readout.cost": "Cost",
@@ -3478,10 +3509,17 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.skills": "Skill-urile {host}: {names}",
   "settings.hostPlugins.family": ", citit ca {family}",
   "settings.hostPlugins.codexRemote":
-    "Codex este întrebat fără catalogul lui de la distanță, ceea ce poate dura minute: un plugin pe care îl ține la OpenAI nu este listat.",
+    "Codex este întrebat fără catalogul lui de la distanță, a cărui citire poate dura minute: un plugin pe care îl ține la OpenAI nu este listat.",
   "settings.hostPlugins.museSkills": "Skill-urile Muse din acest proiect: {names}",
   "settings.hostPlugins.museSkillsNone": "Muse nu listează niciun skill în acest proiect.",
   "settings.hostPlugins.museSaid": "Muse spune: {said}",
+  "settings.hostPlugins.codexSkills": "Skill-urile Codex din acest proiect: {names}",
+  "settings.hostPlugins.codexSkillsNone": "Codex nu listează niciun skill în acest proiect.",
+  "settings.hostPlugins.codexSkillsNote": "Lista de skill-uri Codex: {said}.",
+  "settings.hostPlugins.notListed": "{host} nu îl listează.",
+  "settings.hostPlugins.notAsked": "{host} nu a fost întrebat, deci nu se știe dacă îl are.",
+  "settings.hostPlugins.notRead":
+    "{host} nu a dat o listă de plugin-uri pe care Tervin să o poată citi, deci nu se știe dacă îl are.",
   "settings.hostPlugins.held": "Muse ține asta până o aprobați.",
   "settings.hostPlugins.activate": "Activați în Muse",
   "settings.hostPlugins.museMarketplaces":
@@ -3524,11 +3562,9 @@ export const LINES: LanguageFile["LINES"] = {
   "template.newBranch": "Numele branch-ului nou. Nu trebuie să existe încă.",
   "template.base": "Branch-ul de la care se pornește. Gol înseamnă commit-ul activ acum.",
   "template.pickFolder": "Alegeți un folder…",
-  "template.worktree.makes": "„Deschideți” creează un git worktree la",
-  "template.worktree.on": "pe branch-ul nou",
-  "template.worktree.from": "pornind de la",
+  "template.worktree.whole":
+    "„Deschideți” creează un git worktree la {path} pe branch-ul nou {branch}, pornind de la {base} ({commit}). Tervin nu îl elimină niciodată.",
   "template.worktree.head": "commit-ul activ acum",
-  "template.worktree.stays": "Tervin nu îl elimină niciodată.",
   "template.worktree.leftUnopened":
     "Worktree-ul de la {path} a fost creat și este încă acolo. Nu s-a deschis nimic în el și nu s-a rulat nicio comandă, pentru că verificarea lui a fost închisă sau proiectul s-a schimbat mai întâi.",
   "template.worktree.elsewhere":
@@ -3647,6 +3683,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.addAnAcpAgent": "Adăugați un agent ACP",
   "settings.label.agentProfiles": "Profiluri de agent",
   "settings.label.keepRunning": "Rulează în continuare când se închide Tervin",
+  "settings.label.acpVersion": "Versiunea ACP",
   "settings.label.secretAddress": "Secrete după o adresă locală",
   "settings.label.mcpFile": "Servere MCP pentru agenții ACP",
   "settings.label.routingRules": "Regulile dumneavoastră de rutare",
@@ -3826,7 +3863,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.section.triggers": "Ce pornește fără să fie tastat; fiecare trece tot prin Tervin Rules.",
   "settings.section.rules": "Cum este clasificat riscul, ce răspunde politica și înregistrarea ambelor.",
   "settings.section.macos": "Ce face Tervin nativ pe această mașină și ce nu face.",
-  "settings.section.roles": "Ce se poate lansa ca Task, definit pe proiect, și ce ar costa ștergerea unuia.",
+  "settings.section.roles":
+    "Ca ce poate fi lansat un Task, definit pe proiect, și ce ar costa ștergerea unuia.",
   "settings.section.boardRules":
     "Când un Task trece într-o stare, mutați-l în alta; o regulă nu lansează și nu încheie niciodată un Task.",
   "settings.section.routines":
@@ -3965,7 +4003,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Înregistrează ce s-a cerut, ce s-a decis, de cine și ce a rulat. Intrările mai vechi decât setarea de istoric se șterg.",
   "settings.policyRules.hint":
     "Tervin deține aprobările, oricare ar fi agentul care acționează. O aprobare este legată de acțiunea exactă: aprobarea `rm -rf build` nu aprobă niciodată `rm -rf /`.",
-  "settings.label.boardRules": "Reguli de tablă",
+  "settings.label.boardRules": "Reguli de Board",
   "settings.boardRules.hint":
     "Cel mult 10 mutări pe regulă după o modificare. O regulă care atinge limita se dezactivează și spune asta aici.",
   "settings.label.routines": "Rutine",
@@ -4001,7 +4039,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roleForm.hint":
     "Forma plăcuței este una dintre cele cinci ale designului, iar culoarea ei este accentul Role-ului. Este desenată lângă nume, deci nu este niciodată singurul lucru care spune ce Role este.",
   "settings.roles.held":
-    "Deținut de {live, plural, one {# Task de pe board} few {# Task-uri de pe board} other {# de Task-uri de pe board}} și {archived, plural, one {# Task arhivat} few {# Task-uri arhivate} other {# de Task-uri arhivate}}, numărate când s-a citit lista.",
+    "Atribuit la {live, plural, one {# Task de pe board} few {# Task-uri de pe board} other {# de Task-uri de pe board}} și {archived, plural, one {# Task arhivat} few {# Task-uri arhivate} other {# de Task-uri arhivate}}, numărate când s-a citit lista.",
   "settings.roles.unassign":
     "Ștergerea îl dezatribuie de la {live, plural, one {# Task de pe board} few {# Task-uri de pe board} other {# de Task-uri de pe board}} și {archived, plural, one {# Task arhivat} few {# Task-uri arhivate} other {# de Task-uri arhivate}}. Fiecare își păstrează branch-ul, starea și istoricul.",
   "settings.roles.unassigned":
@@ -4011,7 +4049,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roles.unbound":
     "Definit înainte ca Role-urile să fie pe proiect, deci se oferă în fiecare proiect, iar Task-uri din oricare îl pot avea. Salvarea lui aici îl leagă de acesta.",
   "settings.clipboard.hint":
-    "Un program dintr-un panou poate cere clipboardul cu OSC 52, iar prin SSH acel program este pe altă mașină. „Întrebați” numește host-ul și prima linie în șina de notificări. Aici nu există intenționat „Permiteți”: ar acoperi fiecare panou și host deodată. O permisiune permanentă se dă pentru o mașină numită, mai jos. Host-ul este ce a raportat shell-ul prin OSC 7, deci o sesiune ssh fără integrare de shell este ținută minte ca această mașină, nu ca ea însăși.",
+    "Un program dintr-un panou poate cere clipboardul cu OSC 52, iar prin SSH acel program este pe altă mașină. „Întrebați” numește host-ul și prima linie în bara de notificări. Aici nu există intenționat „Permiteți”: ar acoperi fiecare panou și host deodată. O permisiune permanentă se dă pentru o mașină numită, mai jos. Host-ul este ce a raportat shell-ul prin OSC 7, deci o sesiune ssh fără integrare de shell este ținută minte ca această mașină, nu ca ea însăși.",
   "settings.label.clipboardReadsFromPrograms": "Citiri din clipboard de la programe",
   "settings.clipboardReads.hint":
     "Tervin întreabă de fiecare dată, cu dimensiunea, nu cu textul. După un nu, un panou nu poate cere un minut. Un host poate cere după ce îi permiteți; numele lui este cel dat de shell-ul de la distanță, iar un ssh pornit de un script nu este observat.",
@@ -4094,19 +4132,46 @@ export const LINES: LanguageFile["LINES"] = {
     "Citite din aliasurile shell-ului și din directoarele de configurare, iar nimic nu este adoptat automat.",
   "settings.agentProfiles.hint":
     "Câte un profil pe instalare sau cont, care determină complet ce cont rulează: aliasurile shell-ului nu se aplică, iar un CLAUDE_CONFIG_DIR din mediu este golit, niciodată moștenit.",
+  "settings.acpVersion.hint":
+    "Tervin îi cere unui agent ACP 1, dacă nu cereți aici ACP 2. Fiecare rând spune ce a arătat o sesiune de aici și nimic înainte să se fi deschis una.",
+  "settings.acpVersion.unverified": "Neverificat",
+  "settings.acpVersion.none": "Cere ACP {version}. Nicio sesiune nu a fost înregistrată la această versiune.",
+  "settings.acpVersion.opened":
+    "Cere ACP {version}. O sesiune s-a deschis ultima dată pe {date} și nimic din ce a cerut nu a primit răspuns.",
+  "settings.acpVersion.answered":
+    "Cere ACP {version}. O sesiune s-a deschis ultima dată pe {date}, iar o întrebare a agentului a primit răspuns prima dată pe {answered}.",
+  "settings.acpVersion.request": "Cereți ACP {version}",
+  "settings.acpVersion.requestFor": "Cereți ACP {version} pentru {name}",
+  "settings.acpVersion.covers":
+    "Aprobările dumneavoastră acoperă atunci doar lucrurile despre care întreabă agentul. El așteaptă răspunsul dumneavoastră, iar Tervin îl transmite mai departe. Nimic nu confirmă că un refuz a oprit ceva.",
+  "settings.acpVersion.differs":
+    "Cu ACP 1, agentul îi poate preda lui Tervin comenzile și modificările de fișiere, iar refuzul uneia dintre ele o oprește. Cu ACP 2, agentul își rulează singur comenzile și își scrie singur fișierele.",
+  "settings.acpVersion.once":
+    "Fiecare „da” este al dumneavoastră și contează o singură dată. O regulă care permite ceva nu răspunde în locul dumneavoastră; o regulă care refuză o face în continuare.",
+  "settings.acpVersion.unasked":
+    "Ce face agentul fără să întrebe este afișat ca observat, după ce agentul a raportat acel lucru.",
+  "settings.acpVersion.otherwise":
+    "Dacă răspunde cu altă versiune, Tervin închide conexiunea înainte să pornească o sesiune și nu reîncearcă.",
+  "settings.acpVersion.limits":
+    "ACP 2 nu este final, iar Tervin nu a fost văzut folosindu-l cu agentul vreunui furnizor. O sesiune care rulează își păstrează versiunea. Rutinele nu pornesc acest profil cât timp cere ACP 2.",
+  "settings.acpVersion.program":
+    "Aceasta este valabilă pentru programul de mai jos. Schimbarea programului, a argumentelor sau a mediului lui în Setări revine la ACP 1. Un nume fără cale este căutat de fiecare dată când pornește o sesiune.",
+  "settings.acpVersion.keep": "Păstrați ACP 1",
   "settings.keepRunning.hint":
-    "Dezactivat până îl activați. Un Thread Codex nou pornit într-un worktree propriu continuă atunci și după ce închideți Tervin, până îl deschideți din nou sau trece o zi. Orice alt Thread se încheie odată cu Tervin, ca acum.",
+    "Dezactivat până când îl activați. Un Thread nou Codex sau Claude Code pe care îl porniți într-un worktree propriu continuă atunci după ce închideți Tervin, până când deschideți din nou Tervin sau până trece o zi. Oricare altul se încheie odată cu Tervin.",
   "settings.keepRunning.asks":
     "Cât Tervin este închis nu răspunde la nimic: ce cere agentul așteaptă și vă este prezentat când deschideți Tervin. Ce face Codex fără să întrebe continuă fără ca nimeni să urmărească: comenzile permise de sandbox-ul lui și instrumentele de la serverele MCP proprii, care rulează în afara acelui sandbox.",
+  "settings.keepRunning.claude":
+    "Claude Code așteaptă la următorul apel de instrument, chiar și la unul pe care regulile dumneavoastră îl permit, pentru că regulile sunt în Tervin. Instrumentul pe care îl rulează și ce scrie continuă. Dacă, atunci când închideți Tervin, nu a întrebat încă Tervin despre un apel de instrument sau nu a răspuns la ceva ce i-a trimis Tervin, se încheie odată cu Tervin.",
   "settings.keepRunning.risk":
-    "Riscul: orice program care rulează în numele dumneavoastră poate ajunge la agent cât Tervin este închis și poate aproba ce cere acesta. Verificările Tervin îngreunează asta și nu o previn.",
+    "Riscul: orice program care rulează în numele dumneavoastră ar putea să ajungă la agent cât Tervin este închis și să aprobe ce cere acesta. Verificările Tervin îngreunează asta, dar nu o împiedică.",
   "settings.keepRunning.limits":
-    "Tervin nu a fost văzut făcând asta cu o tură Codex reală sau peste o actualizare a unei aplicații instalate. Un Tervin mai nou pus în locul acestuia continuă cu agentul. Unul din alt folder nu poate nici continua cu el, nici nu îl poate opri. Nu deschideți unul mai vechi cât un agent este păstrat: s-ar putea să poată doar să îl oprească sau să nu știe că este acolo.",
+    "Tervin a fost văzut făcând asta cu un Codex real și cu un Claude Code real, fiecare timp de cel mult un minut. Nu a fost văzut făcând asta ore întregi și nici peste o actualizare a unei aplicații instalate. Un Tervin mai nou, pus în locul acestuia, continuă cu agentul. Unul aflat în alt folder nu poate nici să continue cu el, nici să îl oprească. Nu deschideți un Tervin mai vechi cât timp un agent este păstrat în rulare: s-ar putea să îl poată doar opri sau să nu știe că există.",
   "settings.keepRunning.switch": "Păstrați {name} în rulare când se închide Tervin",
   "settings.keepRunning.secret":
     "Acest profil folosește un secret printr-o adresă locală, iar acea adresă se închide odată cu Tervin.",
   "settings.keepRunning.none":
-    "Niciunul dintre profilurile dumneavoastră de agent nu poate fi păstrat: doar Codex, prin app-server-ul lui, poate.",
+    "Niciunul dintre profilurile dumneavoastră de agent nu poate fi păstrat în rulare: doar Codex, prin app-server-ul lui, și Claude Code pot.",
   "settings.secretAddress.hint":
     "Lasă un agent să citească dintr-un site cu un secret, fără ca Tervin să îi dea secretul. Fiecare secret este pentru un singur site. Dezactivat până configurați unul aici.",
   "settings.secretAddress.route":
@@ -4220,14 +4285,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcp.registry.read": "Citiți acest registru",
   "settings.mcp.registry.reading": "Se citește registrul…",
   "settings.mcp.registry.head":
-    "{n, plural, one {Un server} few {# servere} other {# de servere}}, așa cum sunt listate la",
+    "{n, plural, one {Un server, așa cum este listat} few {# servere, așa cum sunt listate} other {# de servere, așa cum sunt listate}} la",
   "settings.mcp.registry.more": "Registrul are mai multe decât această pagină. Căutați ca să restrângeți.",
   "settings.mcp.registry.noWay": "Nimic de aici pe care Tervin să îl poată nota ca un program sau o adresă.",
   "settings.routing.rules": "{n, plural, one {# regulă} few {# reguli} other {# de reguli}}",
   "settings.routing.off": "{n} dezactivate",
   "settings.routing.default": "implicit {runtime}",
   "settings.routing.refused":
-    "Aceasta este ce a încărcat Tervin, nu ce spune fișierul acum, care nu poate fi folosit: {problem}",
+    "Asta a încărcat Tervin, nu ce spune acum fișierul, care nu poate fi folosit: {problem}",
   "settings.routing.open": "Deschideți fișierul",
   "settings.routing.outside":
     "{reason} Este {path}. Apăsați din nou „Deschideți fișierul” ca să îl deschideți.",
@@ -4297,7 +4362,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.ligatures.hint":
     "Textul monospațiat propriu al Tervin, iar grila terminalului pe propriul comutator. Grila unește o listă fixă de secvențe (=> != === -> și altele), deci o ligatură pe care fontul o are pentru altceva nu este desenată.",
   "settings.keyHints.hint":
-    "Un rând deasupra șinei de stare care numește legăturile în vigoare, listează ce încape și spune câte a lăsat pe dinafară.",
+    "Un rând deasupra barei de stare care numește legăturile în vigoare, listează ce încape și spune câte a lăsat pe dinafară.",
   "settings.audibleBell.hint": "Redă un ton scurt la volumul de ieșire al sistemului.",
   "settings.visualBell.hint":
     "Marchează marginea panoului pentru o clipă și fila când a sunat într-un panou în care nu sunteți.",
@@ -4455,7 +4520,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{keys} {n, plural, one {este o cheie pe care această versiune nu acționează} few {sunt chei pe care această versiune nu acționează} other {sunt chei pe care această versiune nu acționează}}",
   "tasks.unused.arguments":
     "{names} {n, plural, one {este declarat și nefolosit de nicio comandă} few {sunt declarate și nefolosite de nicio comandă} other {sunt declarate și nefolosite de nicio comandă}}",
-  "tasks.unused.adoptedByNothing": ". Citit și listat, dar adoptat de nimic.",
+  "tasks.unused.adoptedByNothing": ". Citit și listat, dar neadoptat de nimic.",
   "tasks.detail.reading": "Se citesc comenzile pe care le-ar trimite această secvență…",
   "tasks.detail.unfilled":
     "{names} {n, plural, one {nu are} few {nu au} other {nu au}} nicio valoare și nicio valoare implicită declarată, deci această secvență nu poate fi pornită de aici.",
@@ -4467,9 +4532,9 @@ export const LINES: LanguageFile["LINES"] = {
   "tasks.consent.noCommandLine":
     "Acest fișier nu conține nicio linie de comandă: nimic de rulat, nimic pentru care să vă dați acordul.",
   "tasks.consent.stale":
-    ".tervin/ al acestui proiect s-a schimbat după acordul dumneavoastră. Citiți liniile noi și dați acordul din nou: „Deschideți Directorul proiectului”, mai sus.",
+    ".tervin/ al acestui proiect s-a schimbat după acordul dumneavoastră. Citiți liniile noi și dați acordul din nou: deschideți „Directorul proiectului”, mai sus.",
   "tasks.consent.unasked":
-    ".tervin/ al acestui proiect nu a fost activat, deci nimic de aici nu poate fi pornit. „Deschideți Directorul proiectului”, mai sus.",
+    ".tervin/ al acestui proiect nu a fost activat, deci nimic de aici nu poate fi pornit. Deschideți „Directorul proiectului”, mai sus.",
   "tasks.consent.notRead":
     "Liniile de mai sus sunt cele ale fișierului. Ce ar trimite această secvență nu a fost citit, deci „Rulați” nu este oferit.",
   "tasks.consent.inFlight": "Nu se va trimite nimic cât timp „{name}” încă rulează.",
@@ -4621,7 +4686,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tokenLimit.field": "Tokeni",
   "tokenLimit.hint":
     "La atâția tokeni, agentul Task-ului face pauză și vă întreabă. Fiecare token raportat de runtime-ul lui este numărat, inclusiv cei din cache, iar un agent care nu raportează niciunul nu este oprit niciodată. Lăsați gol pentru fără limită.",
-  "tokenLimit.notANumber": "Un număr întreg peste zero, cum ar fi 50.000.",
+  "tokenLimit.notANumber": "Un număr întreg peste zero, cum ar fi 50000.",
   "tokenLimit.save": "Salvați",
   "tokenLimit.raise": "Creșteți limita",
   "tokenLimit.raise.above": "Setați-o peste cei {used} deja consumați.",
@@ -4756,7 +4821,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Arătați # linie mai veche} few {Arătați liniile mai vechi, # mai sus} other {Arătați liniile mai vechi, # mai sus}}",
   "card.stored.failed": "Output-ul stocat nu a putut fi citit, deci acesta este ce ținea ecranul: {detail}",
   "card.stored.aboveFailed":
-    "{n, plural, one {# linie} few {# linii} other {# de linii}} de mai sus nu au putut fi citite din output-ul stocat: {detail}",
+    "{n, plural, one {# linie de mai sus nu a putut fi citită} few {# linii de mai sus nu au putut fi citite} other {# de linii de mai sus nu au putut fi citite}} din output-ul stocat: {detail}",
   "card.ended": "Încheiată, încă nicio stare raportată",
   "card.stillRunning": "Încă rulează",
   "card.interrupted": "Întreruptă",
@@ -4857,28 +4922,31 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.checks.none": "nu este verificat, pentru că acest proiect nu are verificări",
   "mergeQueue.checks.one": "are rulată pe el singura verificare a proiectului",
   "mergeQueue.checks.many": "are rulate pe el cele {n} verificări ale proiectului",
-  "mergeQueue.next": "Următorul merge",
+  "mergeQueue.next": "Faceți merge următorului",
   "mergeQueue.first": "Următorul de integrat în {target}.",
   "mergeQueue.now": "Se integrează acum în {target}.",
   "mergeQueue.behind": "În coadă după {key}.",
   "mergeQueue.behind.paths": "În coadă după {key}. Ambele ating {path}.",
   "mergeQueue.behind.more": "În coadă după {key}. Ambele ating {path} și încă {n}.",
   "mergeQueue.stopped.override":
-    "„Următorul merge” îl încearcă din nou. „Aprobați și faceți merge” din verdict îl integrează cum este, fără aceste verificări, unde branch-ul lui are cel mai nou commit al țintei.",
+    "„Faceți merge următorului” îl încearcă din nou. „Aprobați și faceți merge” din verdict îl integrează cum este, fără aceste verificări, unde branch-ul lui are cel mai nou commit al țintei.",
   "mergeQueue.stopped.candidate":
-    "„Următorul merge” îl încearcă din nou. „Aprobați și faceți merge” din verdict repornește de la candidatul Orbit, iar aceste verificări rulează din nou.",
+    "„Faceți merge următorului” îl încearcă din nou. „Aprobați și faceți merge” din verdict repornește de la candidatul Orbit, iar aceste verificări rulează din nou.",
   "mergeQueue.breaker": "circuit-breaker, întrebat înainte de merge: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Lane Arena {lane}, ales de dumneavoastră. {then}",
   "mergeQueue.check": "{name}: {said}, cum a observat Tervin.",
+  "mergeQueue.warden": "warden: {said}",
+  "mergeQueue.warden.ran": "{ran}. Coada nu rulează pașii e2e, agent și snapshot.",
+  "mergeQueue.warden.not": "Coada nu rulează pașii e2e, agent și snapshot.",
   "mergeQueue.with": "Face merge împreună cu {key}, toate sau niciunul.",
   "mergeQueue.waits": "Aprobat. Așteaptă {keys} din setul lui.",
   "mergeQueue.stopped.set":
-    "„Următorul merge” încearcă din nou tot setul. Desfaceți setul ca să faceți merge fiecăruia separat.",
+    "„Faceți merge următorului” încearcă din nou tot setul. Desfaceți setul ca să faceți merge fiecăruia separat.",
   "mergeSet.title": "Merge împreună",
   "mergeSet.how":
-    "Alegeți Task-uri în Review pentru ca coada să facă merge tuturor împreună sau niciunuia. Tervin nu știe dacă Task-urile sunt independente. „Uitați-vă” arată ce vede din ele.",
-  "mergeSet.look": "Uitați-vă",
+    "Alegeți Task-uri în Review pentru ca coada să facă merge tuturor împreună sau niciunuia. Tervin nu știe dacă Task-urile sunt independente. „Verificați” arată ce vede din ele.",
+  "mergeSet.look": "Verificați",
   "mergeSet.looking": "Se verifică",
   "mergeSet.dependency": "Board-ul înregistrează că {key} așteaptă după {on}.",
   "mergeSet.dependency.none":
@@ -4900,7 +4968,7 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeSet.left": "{key}: nu mai este în Review",
   "mergeSet.deleted": "{key}: șters de pe Board",
   "mergeQueue.approved":
-    "Aprobat și în coada de merge. Încă nu s-a integrat nimic. Primul din coadă pornește acum; „Următorul merge” pornește fiecare de după el. Un Task dintr-un set așteaptă restul setului.",
+    "Aprobat și în coada de merge. Încă nu s-a integrat nimic. Primul din coadă pornește acum; „Faceți merge următorului” pornește fiecare de după el. Un Task dintr-un set așteaptă restul setului.",
   "mergeQueue.approve.waits": "Deja aprobat: este în coada de merge de mai jos",
   "verdict.approve.reading": "Se citește modificarea acestui Task",
   "verdict.approve.unread":
@@ -5016,8 +5084,9 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.requests.ended": "Cum s-a încheiat",
   "diagnostics.requests.sent": "Octeți trimiși",
   "diagnostics.requests.received": "Octeți citiți",
-  "diagnostics.requests.asked": "a cerut lui {name} să ajungă la {to}",
-  "diagnostics.requests.askedUnknown": "a cerut lui {name}; Tervin nu știe la ce host a ajuns, dacă a ajuns",
+  "diagnostics.requests.asked": "i-a cerut lui {name} să ajungă la {to}",
+  "diagnostics.requests.askedUnknown":
+    "i-a cerut lui {name}; Tervin nu știe la ce host a ajuns, dacă a ajuns",
   "diagnostics.requests.page": "{to}, pentru pagină",
   "diagnostics.requests.proxied": "{to} sau proxy-ul setat în mediul lui Tervin",
   "diagnostics.requests.unread.address": "o adresă pe care Tervin nu a putut să o citească",
@@ -5057,7 +5126,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.knowledge.add": "Adăugați nota",
   "diagnostics.knowledge.promote": "Promovați în skill",
   "diagnostics.knowledge.skillName": "Numele folderului skill-ului, a-z, 0-9 și cratime",
-  "graph.preview.open": "Deschideți graficul",
+  "graph.preview.open": "Deschideți graful",
   "graph.views.label": "Ce arată Graph",
   "graph.views.agents": "Agenți",
   "graph.views.code": "Cod",
@@ -5075,7 +5144,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.graph_file.read": "Citiți graphify-out/graph.json",
   "graph.code.graph_file.show": "Arătați graphify-out/graph.json",
   "graph.code.graph_file.name": "graphify-out/graph.json",
-  "graph.code.graph_file.does": "Citește un grafic scris de graphify, ca date. graphify nu este rulat.",
+  "graph.code.graph_file.does": "Citește un graf scris de graphify, ca date. graphify nu este rulat.",
   "graph.code.proofmesh.read": "Citiți snapshot-ul Proofmesh",
   "graph.code.proofmesh.show": "Arătați snapshot-ul Proofmesh",
   "graph.code.proofmesh.name": "Snapshot Proofmesh",
@@ -5092,7 +5161,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.external":
     "{n, plural, one {# dependență nedesenată} few {# dependențe nedesenate} other {# de dependențe nedesenate}}",
   "graph.code.trail": "Unde sunteți pe hartă",
-  "graph.code.up": "Sus la {name}",
+  "graph.code.up": "Urcați la {name}",
   "graph.code.ignored": "ignorat de git",
   "graph.code.listingLevel": "Se listează {name}.",
   "graph.code.unlistedLevel": "{name} nu a putut fi listat: {detail}",
@@ -5109,7 +5178,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.head": "HEAD este {sha}",
   "graph.code.headUnobserved": "HEAD neobservat în această fereastră",
   "graph.code.noModuleEdges":
-    "Nici Cargo, nici package.json nu știu ce modul folosește pe care. Un fișier de grafic scris de alt instrument este sursa legăturilor dintre module.",
+    "Nici Cargo, nici package.json nu știu ce modul folosește pe care. Un fișier de graf scris de alt instrument este sursa legăturilor dintre module.",
   "graph.code.overlay.label": "Thread-uri pe această hartă",
   "graph.code.overlay.node":
     "{name}, {n, plural, one {# Thread} few {# Thread-uri} other {# de Thread-uri}}. Fiecare fișier este plasat după calea folosită de agent.",
@@ -5121,7 +5190,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.verb.proposed": "a propus o modificare în",
   "graph.code.verb.changed": "a modificat",
   "graph.code.overlay.outside":
-    "{n, plural, one {# fișier} few {# fișiere} other {# de fișiere}} în afara acestei hărți, plasate după calea folosită de agent.",
+    "{n, plural, one {# fișier în afara acestei hărți, plasat} few {# fișiere în afara acestei hărți, plasate} other {# de fișiere în afara acestei hărți, plasate}} după calea folosită de agent.",
   "graph.code.overlay.offLevel":
     "{n, plural, one {# fișier} few {# fișiere} other {# de fișiere}} din acest proiect pe niciun nod la acest nivel.",
   "graph.code.overlay.unplaced":
@@ -5129,7 +5198,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.overlay.notIncluded": "{title} nu este inclus: această fereastră nu îi deține evenimentele.",
   "graph.code.overlay.cut":
     "{title}: au fost încărcate doar cele mai noi citiri, deci ce a citit cel mai devreme nu este pe această hartă.",
-  "graph.view.label": "Vizualizarea graficului",
+  "graph.view.label": "Vizualizarea grafului",
   "graph.view.trace": "Urmă",
   "graph.view.trace.tip": "O coloană pe Thread, în ordinea în care s-au întâmplat lucrurile în el",
   "graph.view.threads": "Thread-uri",
@@ -5159,19 +5228,21 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.ledger": "Ledger",
   "graph.inspector.ledger.pending": "în așteptare",
   "graph.inspector.command": "Comandă",
+  "graph.inspector.command.asked":
+    "{command} (așa cum a cerut-o agentul; Thread-ul spune ce a făcut cu ea alt hook)",
   "graph.inspector.result": "Rezultat",
   "graph.inspector.exit": "Cod de ieșire",
   "graph.inspector.subagent": "Subagent",
   "graph.inspector.tokens": "Tokeni",
-  "graph.inspector.tokens.in": "{n} intrați",
-  "graph.inspector.tokens.out": "{n} ieșiți",
+  "graph.inspector.tokens.in": "{n} la intrare",
+  "graph.inspector.tokens.out": "{n} la ieșire",
   "graph.inspector.tokens.totals": "{totals}, ultima tură acum {ago}",
   "graph.inspector.elapsed": "Timp scurs",
   "graph.inspector.cost": "Cost",
   "graph.inspector.cost.usd": "${usd}",
   "graph.caption.progress": "în desfășurare",
   "graph.track.cut":
-    "{title}: au fost încărcate doar cele mai noi apeluri de instrumente; cele mai vechi nu sunt pe acest grafic",
+    "{title}: au fost încărcate doar cele mai noi apeluri de instrumente; cele mai vechi nu sunt pe acest graf",
   "graph.meter": "{tokens} tok în ultima tură, acum {ago}",
   "graph.meter.undated": "{tokens} tok în ultima tură",
   "graph.meter.none": "niciun token raportat",
@@ -5282,9 +5353,9 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# înregistrare de Task sau pull request nu a putut fi citită, deci nimic nu este legat de ea aici.} few {# înregistrări de Task sau pull request nu au putut fi citite, deci nimic nu este legat de ele aici.} other {# de înregistrări de Task sau pull request nu au putut fi citite, deci nimic nu este legat de ele aici.}}",
   "usage.gates": "Rezultatele gate-urilor",
   "usage.gates.all":
-    "{n, plural, one {Singura rulare} few {Toate cele # rulări} other {Toate cele # de rulări}} din Ledger-ul acestei mașini, după ce a stat între fiecare și execuție.",
+    "{n, plural, one {Singura rulare} few {Toate cele # rulări} other {Toate cele # de rulări}} din Ledger-ul acestei mașini, în funcție de ce a stat între fiecare și execuție.",
   "usage.gates.newest":
-    "Cele mai noi {n} rulări din Ledger-ul acestei mașini, după ce a stat între fiecare și execuție. Eventualele rulări mai vechi sunt în Istoric.",
+    "Cele mai noi {n} rulări din Ledger-ul acestei mașini, în funcție de ce a stat între fiecare și execuție. Eventualele rulări mai vechi sunt în Istoric.",
   "usage.gates.count": "{count} din {n}",
   "usage.gates.unknown":
     "Un cuvânt de gate pe care această versiune nu îl cunoaște se numără ca ilizibil, niciodată ca unul dintre gate-urile de mai sus.",
@@ -5304,7 +5375,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.verdicts.unreadable":
     "{n, plural, one {# verdict de pe acest board nu a putut fi citit și nu este} few {# verdicte de pe acest board nu au putut fi citite și nu sunt} other {# de verdicte de pe acest board nu au putut fi citite și nu sunt}} în niciun rezultat.",
   "usage.verdicts.unscoped":
-    "{n, plural, one {# verdict asupra unui Task care nu înregistrează niciun proiect nu este numărat, oricând a fost dat: nu poate fi} few {# verdicte asupra unor Task-uri care nu înregistrează niciun proiect nu sunt numărate, oricând au fost date: nu pot fi} other {# de verdicte asupra unor Task-uri care nu înregistrează niciun proiect nu sunt numărate, oricând au fost date: nu pot fi}} plasate într-un proiect.",
+    "{n, plural, one {# verdict asupra unui Task care nu înregistrează niciun proiect nu este numărat, oricând a fost dat: nu poate fi plasat} few {# verdicte asupra unor Task-uri care nu înregistrează niciun proiect nu sunt numărate, oricând au fost date: nu pot fi plasate} other {# de verdicte asupra unor Task-uri care nu înregistrează niciun proiect nu sunt numărate, oricând au fost date: nu pot fi plasate}} într-un proiect.",
   "usage.waits": "Cât au așteptat gate-urile",
   "usage.waits.about":
     "Gate-urile de review ale board-ului, fiecare în interval după momentul în care a fost cerut. Cererea de permisiune a unui agent nu este unul dintre ele.",
@@ -5313,13 +5384,14 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.waits.noMedian":
     "{requests, plural, one {# cerere de gate făcută} few {# cereri de gate făcute} other {# de cereri de gate făcute}} în interval, niciuna cu o așteptare cu răspuns, deci nu există mediană.",
   "usage.waits.none": "Niciun gate nu a fost cerut în interval.",
-  "usage.waits.open": "{n, plural, one {# este} few {# sunt} other {# sunt}} încă deschise.",
+  "usage.waits.open":
+    "{n, plural, one {# este încă deschisă} few {# sunt încă deschise} other {# sunt încă deschise}}",
   "usage.waits.negative":
     "{n, plural, one {# a primit răspuns înainte să fie cerut și nu este} few {# au primit răspuns înainte să fie cerute și nu sunt} other {# au primit răspuns înainte să fie cerute și nu sunt}} în nicio mediană.",
   "usage.waits.unreadable":
-    "{n, plural, one {# gate de pe acest board} few {# gate-uri de pe acest board} other {# de gate-uri de pe acest board}} nu au putut fi citite.",
+    "{n, plural, one {# gate de pe acest board nu a putut fi citit} few {# gate-uri de pe acest board nu au putut fi citite} other {# de gate-uri de pe acest board nu au putut fi citite}}.",
   "usage.waits.unscoped":
-    "{n, plural, one {# gate nu înregistrează niciun proiect și nu este numărat, oricând a fost cerut: nu poate fi} few {# gate-uri nu înregistrează niciun proiect și nu sunt numărate, oricând au fost cerute: nu pot fi} other {# de gate-uri nu înregistrează niciun proiect și nu sunt numărate, oricând au fost cerute: nu pot fi}} plasate într-un proiect.",
+    "{n, plural, one {# gate nu înregistrează niciun proiect și nu este numărat, oricând a fost cerut: nu poate fi plasat} few {# gate-uri nu înregistrează niciun proiect și nu sunt numărate, oricând au fost cerute: nu pot fi plasate} other {# de gate-uri nu înregistrează niciun proiect și nu sunt numărate, oricând au fost cerute: nu pot fi plasate}} într-un proiect.",
   "verdicts.title": "Verdicte",
   "verdicts.reading": "Se citesc verdictele board-ului…",
   "verdicts.none":
@@ -5329,9 +5401,9 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# verdict} few {# verdicte} other {# de verdicte}} pe board-ul acestui proiect, cele mai noi primele.",
   "verdicts.capped": "Cele mai noi {shown} din {n} verdicte de pe board-ul acestui proiect.",
   "verdicts.unreadable":
-    "{n, plural, one {# verdict nu a putut fi citit și nu este} few {# verdicte nu au putut fi citite și nu sunt} other {# de verdicte nu au putut fi citite și nu sunt}} listate.",
+    "{n, plural, one {# verdict nu a putut fi citit și nu este listat} few {# verdicte nu au putut fi citite și nu sunt listate} other {# de verdicte nu au putut fi citite și nu sunt listate}}.",
   "verdicts.unscoped":
-    "{n, plural, one {# verdict este asupra unui Task care nu înregistrează niciun proiect și nu este} few {# verdicte sunt asupra unor Task-uri care nu înregistrează niciun proiect și nu sunt} other {# de verdicte sunt asupra unor Task-uri care nu înregistrează niciun proiect și nu sunt}} listate.",
+    "{n, plural, one {# verdict este asupra unui Task care nu înregistrează niciun proiect și nu este listat} few {# verdicte sunt asupra unor Task-uri care nu înregistrează niciun proiect și nu sunt listate} other {# de verdicte sunt asupra unor Task-uri care nu înregistrează niciun proiect și nu sunt listate}}.",
   "verdicts.search": "Căutați verdicte",
   "verdicts.search.placeholder": "Căutați după Task, rezultat, notă sau cine",
   "verdicts.matching": "{k} din {n} se potrivesc",
@@ -5352,7 +5424,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cycles.about":
     "Fiecare Task de la prima lui trecere în „În lucru” până la prima trecere în „Gata”, în interval după momentul în care a fost terminat prima dată.",
   "usage.cycles.median":
-    "Mediana {time} de la prima pornire la prima încheiere, peste {n, plural, one {# Task} few {# Task-uri} other {# de Task-uri}} terminate prima dată în interval. „Trimiteți înapoi” nu repornește ceasul.",
+    "Mediana {time} de la prima pornire la prima încheiere, peste {n, plural, one {# Task terminat} few {# Task-uri terminate} other {# de Task-uri terminate}} prima dată în interval. „Trimiteți înapoi” nu repornește ceasul.",
   "usage.cycles.none": "Niciun Task nu a fost terminat prima dată în interval.",
   "usage.cycles.noMedian":
     "{n, plural, one {# Task a fost terminat} few {# Task-uri au fost terminate} other {# de Task-uri au fost terminate}} prima dată în interval, niciunul după ce a fost pornit, deci nu există mediană.",
@@ -5361,19 +5433,36 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cycles.unreadable":
     "{n, plural, one {# Task de pe acest board are} few {# Task-uri de pe acest board au} other {# de Task-uri de pe acest board au}} o mutare care nu a putut fi citită.",
   "usage.cycles.unscoped":
-    "{n, plural, one {# Task nu înregistrează niciun proiect și nu este numărat: nu poate fi} few {# Task-uri nu înregistrează niciun proiect și nu sunt numărate: nu pot fi} other {# de Task-uri nu înregistrează niciun proiect și nu sunt numărate: nu pot fi}} plasate într-un proiect.",
+    "{n, plural, one {# Task nu înregistrează niciun proiect și nu este numărat: nu poate fi plasat} few {# Task-uri nu înregistrează niciun proiect și nu sunt numărate: nu pot fi plasate} other {# de Task-uri nu înregistrează niciun proiect și nu sunt numărate: nu pot fi plasate}} într-un proiect.",
   "usage.routines": "Ce au făcut rutinele",
   "usage.routines.about":
-    "După data la care o rutină s-a declanșat sau a ratat. Din ce a lansat, câte sunt ținute pentru dumneavoastră sau au eșuat se citește acum, iar o cerere nu se păstrează peste o repornire.",
+    "După data la care o rutină s-a declanșat sau a ratat. Din ce a lansat, câte sunt reținute pentru dumneavoastră sau au eșuat se citește acum, iar o cerere nu se păstrează peste o repornire.",
   "usage.routines.none": "Nicio rutină nu s-a declanșat în acest interval.",
   "usage.routines.some":
-    "{n, plural, one {# rutină a declanșat sau a ratat} few {# rutine au declanșat sau au ratat} other {# de rutine au declanșat sau au ratat}} o dată în acest interval.",
+    "{n, plural, one {# rutină s-a declanșat sau a ratat o dată programată} few {# rutine s-au declanșat sau au ratat o dată programată} other {# de rutine s-au declanșat sau au ratat o dată programată}} în acest interval.",
   "usage.routines.count":
-    "{fired} declanșate, {missed} ratate; {launched} lansate, dintre care {held} ținute pentru dumneavoastră și {failed} eșuate; {refused} refuzate, {notStarted} care nu au pornit",
+    "{fired} declanșate, {missed} ratate; {launched} lansate, dintre care {held} reținute pentru dumneavoastră și {failed} eșuate; {refused} refuzate, {notStarted} care nu au pornit",
   "usage.routines.unfinished":
-    "{n, plural, one {# declanșare nu are niciun sfârșit înregistrat și nu este numărată} few {# declanșări nu au niciun sfârșit înregistrat și nu sunt numărate} other {# de declanșări nu au niciun sfârșit înregistrat și nu sunt numărate}} ca declanșate.",
+    "{n, plural, one {# declanșare nu are niciun sfârșit înregistrat și nu este numărată ca declanșată} few {# declanșări nu au niciun sfârșit înregistrat și nu sunt numărate ca declanșate} other {# de declanșări nu au niciun sfârșit înregistrat și nu sunt numărate ca declanșate}}.",
   "usage.routines.unread":
-    "{n, plural, one {# Thread lansat nu a putut fi citit, deci nu se știe dacă este ținut sau eșuat.} few {# Thread-uri lansate nu au putut fi citite, deci nu se știe dacă sunt ținute sau eșuate.} other {# de Thread-uri lansate nu au putut fi citite, deci nu se știe dacă sunt ținute sau eșuate.}}",
+    "{n, plural, one {# Thread lansat nu a putut fi citit, deci nu se știe dacă este reținut sau eșuat.} few {# Thread-uri lansate nu au putut fi citite, deci nu se știe dacă sunt reținute sau eșuate.} other {# de Thread-uri lansate nu au putut fi citite, deci nu se știe dacă sunt reținute sau eșuate.}}",
+  "warden.ask": "Întrebați Warden",
+  "warden.asking": "Se întreabă Warden…",
+  "warden.asks": "Rulează {cli} pe {store}.",
+  "warden.asked": "Așa cum a răspuns {cli} din {store}.",
+  "warden.noStore":
+    "Nu există niciun depozit Warden la {store}. `node scripts/warden.mjs` construiește unul.",
+  "warden.openRun": "Deschideți Run-ul",
+  "warden.coverage": "Acoperire pe cerințe, de la Warden",
+  "warden.coverage.none": "Depozitul nu conține nicio cerință.",
+  "warden.unlinked": "Nicio execuție din depozit nu conține {keys}",
+  "warden.latest": "ultimul răspuns: {execution}",
+  "warden.flaky": "Teste instabile (flaky), de la Warden",
+  "warden.flaky.none": "Warden nu numește instabil niciun test din depozit.",
+  "warden.flaky.flaky": "Instabil",
+  "warden.flaky.quarantined": "În carantină",
+  "warden.flaky.events":
+    "{n, plural, one {# eveniment de carantină} few {# evenimente de carantină} other {# de evenimente de carantină}}",
   "usage.notDrawn": "Încă nedesenate",
   "usage.notDrawn.days": "Cost și tokeni pe zi",
   "usage.notDrawn.days.why":
@@ -5385,15 +5474,16 @@ export const LINES: LanguageFile["LINES"] = {
     "De ce nu se calculează fiecare și ce ar schimba asta este în specs/011-overview-insights/review-gate.md.",
   "app.terminal": "Terminal",
   "app.board": "Board",
-  "app.agents": "Agents",
+  "app.agents": "Agenți",
   "app.review": "Review",
   "app.history": "Istoric",
   "app.graph": "Graph",
   "app.usage": "Utilizare",
   "app.diagnostics": "Diagnosticare",
   "app.settings": "Setări",
-  "app.thisShellEnds": "Acest shell se încheie:",
-  "app.theseShellsEnd": "Aceste shell-uri se încheie:",
+  "app.shellsEnd":
+    "{n, plural, one {Acest shell se încheie:} few {Aceste shell-uri se încheie:} other {Aceste shell-uri se încheie:}} {shells}.",
+  "app.sentenceThen": "{first}. {second}",
   "app.cancel": "Anulați",
   "app.closePane": "Închideți panoul",
   "app.replaceTab": "Înlocuiți fila",
@@ -5446,14 +5536,15 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.whoAsked": "Cine a cerut",
   "approvalSheet.itReaches": "Ajunge la",
   "approvalSheet.stoppable": "Poate fi oprită",
+  "approvalSheet.stoppable.yes": "da",
+  "approvalSheet.stoppable.no": "nu",
   "approvalSheet.afterwards": "După aceea",
   "approvalSheet.tervinCannotUndoItYour":
     "Tervin nu o poate anula. Răspunsul dumneavoastră ajunge în jurnalul de audit, în Setări, la Reguli.",
   "approvalSheet.workingDirectory": "Director de lucru",
   "approvalSheet.host": "Host",
-  "approvalSheet.whateverYouChooseGoesTo":
-    "Orice alegeți ajunge în jurnalul de audit ca decizia dumneavoastră, iar Setări listează ce nu a putut scrie. Permițând asta permiteți exact această acțiune și niciuna alta: un da pentru",
-  "approvalSheet.isNeverAYesTo": "nu este niciodată un da pentru",
+  "approvalSheet.yourDecisionIsLogged":
+    "Orice alegeți ajunge în jurnalul de audit ca decizia dumneavoastră, iar Setări listează ce nu a putut scrie. Permițând asta permiteți exact această acțiune și niciuna alta: un da pentru {asked} nu este niciodată un da pentru {other}.",
   "approvalSheet.tervinDidNotWorkThis":
     "Tervin nu a calculat asta: această cerere nu este o linie de comandă.",
   "approvalSheet.tervinCouldNotTellThe":
@@ -5462,13 +5553,12 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.pathsOutsideTheCopyOf": "Căi din afara copiei repository-ului dată acestui Thread.",
   "approvalSheet.pathsInsideTheCopyOf": "Căi din interiorul copiei repository-ului dată acestui Thread.",
   "blocksPanel.running": "Rulează",
-  "blocksPanel.commands": "{n} comenzi",
   "blocksPanel.noBlocksMatchThisFilter":
     "Niciun Block nu se potrivește cu acest filtru. Goliți caseta de căutare de mai sus sau dezactivați filtrele de lângă ea; oricare dintre ele poate ține lista goală.",
   "blocksPanel.noBlocksYet": "Încă niciun Block.",
   "blocksPanel.newTabInTheCommand": "„Filă nouă” din paleta de comenzi",
   "blocksPanel.opensAShellAndEach":
-    "deschide un shell, iar fiecare comandă rulată în el devine un Block. Asta cere integrarea cu shell-ul: Setări → Integrarea cu shell-ul arată singura linie pe care o adaugă.",
+    "deschide un shell, iar fiecare comandă rulată în el devine un Block. Asta cere integrarea cu shell-ul: Setări → Integrare shell arată singura linie pe care o adaugă.",
   "blocksPanel.failing": "{failed} eșuate",
   "blocksPanel.passed": "{passed} trecute",
   "blocksPanel.runByAnAgentNot": "Rulată de un agent, nu tastată într-un panou",
@@ -5517,8 +5607,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Programul raportează activitate și nu a declarat o cantitate, deci nu se poate arăta un procent",
   "codeBlock.thisFenceIsNotClosed":
     "Această delimitare nu este închisă în fișier, deci tot ce urmează este arătat ca cod.",
-  "commandHistory.moreLines":
-    "… {n, plural, one {încă # linie} few {încă # linii} other {încă # de linii}} …",
+  "commandHistory.moreLines": "… {n, plural, one {încă # linie} few {încă # linii} other {încă # de linii}}",
   "commandHistory.thereIsNoPaneTo": "Nu există niciun panou căruia să i se trimită o comandă.",
   "commandHistory.theFocusedPaneHasNo":
     "Panoul cu focus nu are un shell la care această fereastră să ajungă, deci nu s-a tastat nimic.",
@@ -5530,7 +5619,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandHistory.noCommandYouHaveRun": "Nicio comandă rulată nu se potrivește cu „{query}”.",
   "commandHistory.commandsAppearHereAsYou":
     "Comenzile apar aici pe măsură ce le rulați, din fiecare panou și proiect.",
-  "commandHistory.closeBelow": "Închidere mai jos",
+  "commandHistory.closeBelow": "„Închideți” de mai jos",
   "commandHistory.returnsToThePane": "revine la panou.",
   "commandHistory.commandHistoryResults": "Rezultatele din istoricul comenzilor",
   "commandHistory.thisFailedTheLastTime": "Aceasta a eșuat ultima dată când ați rulat-o",
@@ -5546,8 +5635,8 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.terminal": "Terminal",
   "commandPalette.show": "Arătați",
   "commandPalette.approve": "aprobați {needs}",
-  "commandPalette.answer": "Răspuns: {needs}",
-  "commandPalette.answer2": "Răspuns pentru {agent}: {needs}",
+  "commandPalette.answer": "Răspundeți: {needs}",
+  "commandPalette.answer2": "Răspundeți lui {agent}: {needs}",
   "commandPalette.sleepyMode": "Sleepy Mode",
   "commandPalette.couldNotStartSleepyMode": "Sleepy Mode nu a putut fi pornit.",
   "commandPalette.openPreview": "Deschideți previzualizarea",
@@ -5596,11 +5685,11 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.jumpToADirectory": "Săriți la un director",
   "commandPalette.openADifferentProject": "Deschideți alt proiect",
   "commandPalette.untilTheFocusedPaneMoves": "până îl mută panoul cu focus",
-  "commandPalette.findInTerminal": "Căutare în terminal",
+  "commandPalette.findInTerminal": "Căutați în terminal",
   "commandPalette.splitRight": "Divizați la dreapta",
   "commandPalette.splitDown": "Divizați în jos",
-  "commandPalette.undoLayoutChange": "Anulați modificarea de dispunere",
-  "commandPalette.redoLayoutChange": "Refaceți modificarea de dispunere",
+  "commandPalette.undoLayoutChange": "Anulați modificarea dispunerii",
+  "commandPalette.redoLayoutChange": "Refaceți modificarea dispunerii",
   "commandPalette.zoomPane": "Măriți panoul",
   "commandPalette.hideTheContextInspector": "Ascundeți inspectorul de context",
   "commandPalette.showTheContextInspector": "Arătați inspectorul de context",
@@ -5616,7 +5705,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.onTheBoard": "pe Board",
   "commandPalette.runs": "Run-uri",
   "commandPalette.inHistory": "în Istoric",
-  "commandPalette.commitGraph": "Graficul commit-urilor",
+  "commandPalette.commitGraph": "Graful commit-urilor",
   "commandPalette.inReview": "în Review",
   "commandPalette.commitAndPush": "Commit și push",
   "commandPalette.compareWithABranchOr": "Comparați cu un branch sau commit",
@@ -5632,13 +5721,13 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.inHistoryDecisions": "în Istoric, Decizii",
   "commandPalette.hideTheThreadsColumn": "Ascundeți coloana Thread-urilor",
   "commandPalette.showTheThreadsColumn": "Arătați coloana Thread-urilor",
-  "commandPalette.hideThePinnedAgentsPanel": "Ascundeți panoul Agents fixat",
-  "commandPalette.showThePinnedAgentsPanel": "Arătați panoul Agents fixat",
+  "commandPalette.hideThePinnedAgentsPanel": "Ascundeți panoul Agenți fixat",
+  "commandPalette.showThePinnedAgentsPanel": "Arătați panoul Agenți fixat",
   "commandPalette.hideTheRepositoryBesideReview": "Ascundeți repository-ul de lângă Review",
   "commandPalette.showTheRepositoryBesideReview": "Arătați repository-ul de lângă Review",
   "commandPalette.branchUpstreamAndAnyRebase": "branch, upstream și orice rebase sau merge",
-  "commandPalette.hideTheAgentGraphDock": "Ascundeți graficul agenților andocat",
-  "commandPalette.showTheAgentGraphDock": "Arătați graficul agenților andocat",
+  "commandPalette.hideTheAgentGraphDock": "Ascundeți graful agenților andocat",
+  "commandPalette.showTheAgentGraphDock": "Arătați graful agenților andocat",
   "commandPalette.showTheCodeMap": "Arătați harta codului",
   "commandPalette.theGraphSurfacesCodeView": "vizualizarea Code a suprafeței Graph",
   "commandPalette.collapseTheSidebarToIcons": "Restrângeți bara laterală la pictograme",
@@ -5676,7 +5765,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.nothingMatchesReturnTypesIt":
     "Nimic nu se potrivește cu „{query}”. Return îl tastează la promptul panoului cu focus. Nu se trimite niciun Return odată cu el; se aplică legăturile de taste ale shell-ului.",
   "commandPalette.thePaletteCoversWhatIs":
-    "Paleta acoperă ce vă așteaptă, acțiunile și combinațiile de care sunt legate, suprafețele, dispunerile, aranjamentele, filele, lucrările de fundal, profilurile de agent, workflow-urile, notebook-urile și fiecare fișier ale acestui proiect, istoricul comenzilor, aliasurile, branch-urile, ultimele {rECENTCOMMITS} commit-uri, host-urile SSH și conexiunile salvate. Nu există articole de ajutor: referința de tastatură este singurul document pe care îl include Tervin.",
+    "Paleta acoperă ce vă așteaptă, acțiunile și combinațiile de care sunt legate, suprafețele, dispunerile, aranjamentele, filele, lucrările de fundal, profilurile de agent, workflow-urile și notebook-urile acestui proiect, fiecare fișier al lui, istoricul comenzilor, aliasurile, branch-urile, ultimele {rECENTCOMMITS} commit-uri, host-urile SSH și conexiunile salvate. Nu există articole de ajutor: referința de tastatură este singurul document pe care îl include Tervin.",
   "commandPalette.namesTervinInItsMessage": "{shortSha} · numește Tervin în mesajul lui",
   "completionMenu.shellCompletions": "Completările shell-ului",
   "completionMenu.askingYourShell": "Se întreabă shell-ul…",
@@ -5690,7 +5779,6 @@ export const LINES: LanguageFile["LINES"] = {
     "↑↓ ca să vă mutați, ↵ ca să inserați. Acceptarea uneia tastează caracterele lipsă la prompt. Nu se trimite niciun Return odată cu ele; se aplică legăturile de taste ale shell-ului.",
   "completionMenu.close": "Închideți",
   "completionMenu.tervinRules": "Tervin Rules",
-  "completionMenu.commands": "{n} comenzi",
   "completionMenu.wholeLine": "toată linia",
   "completionMenu.tervinRulesCouldNotRead": "Tervin Rules nu a putut citi această linie: {failed}",
   "completionMenu.aliasExpanded": "Alias expandat",
@@ -5729,7 +5817,7 @@ export const LINES: LanguageFile["LINES"] = {
   "connectionsPanel.belowLooksAgainIfIt":
     "de mai jos caută din nou; dacă tot nu găsește niciunul, Tervin nu are cu ce să deschidă un panou.",
   "connectionsPanel.readFromSshConfigTervin":
-    "Citite din ~/.ssh/config. Tervin lansează propriul dumneavoastră ssh, deci gazdele de salt și redirecționarea agentului funcționează cum sunt configurate.{sftp}",
+    "Citite din ~/.ssh/config. Tervin lansează propriul dumneavoastră ssh, deci host-urile de salt și redirecționarea agentului funcționează cum sunt configurate.{sftp}",
   "connectionsPanel.jumpsVia": "Sare prin {proxyJump}",
   "connectionsPanel.via": "prin {proxyJump}",
   "connectionsPanel.uses": "Folosește {identityFile}",
@@ -5755,14 +5843,18 @@ export const LINES: LanguageFile["LINES"] = {
     "de mai jos înregistrează filele și panourile în care sunteți și se deschide la fel data viitoare.",
   "connectionsPanel.nothingOpenHereCanBe":
     "Nimic deschis aici nu poate fi redeschis, deci nu este nimic de salvat. Un panou care rulează un agent nu poate fi repornit; Thread-ul lui este în Istoric.",
-  "connectionsPanel.canBeSaved": "{describeArrangement} pot fi salvate.",
   "connectionsPanel.launch": "Lansați",
   "connectionsPanel.save": "Salvați",
   "connectionsPanel.cancel": "Anulați",
   "connectionsPanel.commandFor": "Comanda pentru {title}",
   "connectionsPanel.aCommandSavedHereIs":
     "O comandă salvată aici este tastată la promptul acelui panou când se deschide aranjamentul, cu cursorul după ea. Tervin nu o trimite.",
-  "connectionsPanel.in": "{p} în {t}",
+  "connectionsPanel.runsCommands": "rulează {commands}",
+  "connectionsPanel.typesCommands": "tastează {commands}",
+  "connectionsPanel.panesInTabs":
+    "{panes, plural, one {# panou} few {# panouri} other {# de panouri}} în {tabs, plural, one {# filă} few {# file} other {# de file}}",
+  "connectionsPanel.arrangementCanBeSaved":
+    "{panes, plural, one {# panou} few {# panouri} other {# de panouri}} în {tabs, plural, one {# filă} few {# file} other {# de file}} {panes, plural, one {poate fi salvat} few {pot fi salvate} other {pot fi salvate}}.",
   "connectionsPanel.runs": "Rulează: {preview}",
   "connectionsPanel.startsIn": "Pornește în",
   "connectionsPanel.thisSessionStartsWhereverThe":
@@ -5792,12 +5884,12 @@ export const LINES: LanguageFile["LINES"] = {
   "contextInspector.failing": "{failed} eșuate",
   "contextInspector.passed": "{passed} trecute",
   "contextInspector.theInspectorFollowsTheThread":
-    "Inspectorul urmărește Thread-ul cu focus. Porniți unul pe suprafața Agents sau selectați unul acolo, iar el apare aici.",
+    "Inspectorul urmărește Thread-ul cu focus. Porniți unul pe suprafața Agenți sau selectați unul acolo, iar el apare aici.",
   "contextInspector.nothingHasHappenedOnThis":
     "Încă nu s-a întâmplat nimic pe acest Thread. Fiecare fișier pe care îl citește, comandă pe care o rulează și permisiune pe care o cere este desenată aici pe măsură ce se întâmplă.",
   "contextInspector.noThreadInFocusSo": "Niciun Thread cu focus, deci nu există activitate de arătat.",
   "contextInspector.theSurfaceSwitcherAbove": "Comutatorul de suprafețe de mai sus",
-  "contextInspector.opensAgentsWhereAThread": "deschide Agents, unde pornește un Thread.",
+  "contextInspector.opensAgentsWhereAThread": "deschide Agenți, unde pornește un Thread.",
   "describeCommand.thereIsNoPaneTo": "Nu există niciun panou căruia să i se trimită o comandă.",
   "describeCommand.theFocusedPaneHasNo":
     "Panoul cu focus nu are un shell la care această fereastră să ajungă, deci nu s-a tastat nimic.",
@@ -5807,8 +5899,8 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.tervinCouldNotFindOut":
     "Tervin nu a putut afla ce endpoint-uri rulează, deci încă nu se poate întreba nimic.",
   "describeCommand.lookAgain": "Verificați din nou",
-  "describeCommand.noModelEndpointIsAnswering":
-    "Niciun endpoint de model nu răspunde, deci nu este nimic de întrebat și nu se trimite nimic. Porniți un server local cum ar fi LM Studio sau Ollama sau adăugați un endpoint în Setări, Agenți:",
+  "describeCommand.noEndpointOpenSettings":
+    "Niciun endpoint de model nu răspunde, deci nu este nimic de întrebat și nu se trimite nimic. Porniți un server local cum ar fi LM Studio sau Ollama sau adăugați un endpoint în Setări, Agenți: {control}.",
   "describeCommand.settingsInTheCommandPalette": "Setări în paleta de comenzi",
   "describeCommand.answeredBy": "Răspunde",
   "describeCommand.sendsOnlyWhatYouTyped":
@@ -5831,7 +5923,7 @@ export const LINES: LanguageFile["LINES"] = {
   "directoryJump.directoryQuery": "Căutare de director",
   "directoryJump.noDirectoryYouHaveVisited": "Niciun director vizitat nu se potrivește cu „{query}”.",
   "directoryJump.directoriesAppearHereAsYou": "Directoarele apar aici pe măsură ce intrați în ele cu cd.",
-  "directoryJump.closeBelow": "Închidere mai jos",
+  "directoryJump.closeBelow": "„Închideți” de mai jos",
   "directoryJump.returnsToThePane": "revine la panou.",
   "directoryJump.directories": "Directoare",
   "directoryJump.thisDirectoryNoLongerExists": "Acest director nu mai există",
@@ -5840,7 +5932,7 @@ export const LINES: LanguageFile["LINES"] = {
   "directoryJump.rankedByHowOftenYou":
     "Ordonate după cât de des și cât de recent mergeți acolo, apoi după ce ați tastat. Completează",
   "directoryJump.andLeavesTheReturnTo":
-    "și vă lasă Return-ul dumneavoastră. Nu se trimite niciun Return odată cu el; se aplică legăturile de taste ale shell-ului.",
+    "și lasă Return-ul în seama dumneavoastră. Nu se trimite niciun Return odată cu el; se aplică legăturile de taste ale shell-ului.",
   "directoryJump.close": "Închideți",
   "fileExplorer.nothingHere": "Nimic aici.",
   "fileExplorer.dotfilesAreHidden": "Fișierele cu punct sunt ascunse.",
@@ -5882,7 +5974,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.efforts": "Eforturi",
   "launchModal.conversationalThisRuntimeWritesNo": "Conversațional: acest runtime nu scrie fișiere.",
   "launchModal.permissionMode": "· mod de permisiune {permissionMode}",
-  "launchModal.everyCheckHeld": "fiecare verificare ținută",
+  "launchModal.everyCheckHeld": "toate verificările au trecut",
   "launchModal.observedAtThrough": "{level}, observat la {evidence} prin {destination}",
   "launchModal.configuredNotYetObserved": "configurat, încă neobservat: {note}",
   "launchModal.configuredNotYetObserved2": "configurat, încă neobservat",
@@ -5925,6 +6017,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.selectABaseBranch": "Selectați un branch de bază",
   "launchModal.localBranches": "Branch-uri locale",
   "launchModal.branch": "Branch",
+  "launchModal.branchLine": "Branch: {branch}",
   "launchModal.whereItRuns": "Unde rulează",
   "launchModal.thisMachine2": "Această mașină",
   "launchModal.hostsInYourSshConfig": "Host-uri din configurația ssh",
@@ -5939,7 +6032,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.adds": "Adaugă: {adds}",
   "launchModal.baseCommit": "Commit de bază",
   "launchModal.worktree": "Worktree",
-  "launchModal.mounts2": "Montaje",
+  "launchModal.mounts2": "Montări",
   "launchModal.none": "Niciunul",
   "launchModal.writesInTheWorktree": "Scrie în worktree",
   "launchModal.costBasis": "Baza costului",
@@ -5966,6 +6059,46 @@ export const LINES: LanguageFile["LINES"] = {
   "markdownView.toPutTheFirstLine": "ca să puneți prima linie în el.",
   "markdownView.nothingCanBeAddedTo": "Nu i se poate adăuga nimic aici: {notWritable}",
   "markdownView.imageNotLoaded": "[imagine neîncărcată",
+  "museTrust.open": "Fișierele proiectului pentru Muse",
+  "museTrust.openWhy":
+    "Vedeți ce fișiere ale acestui proiect poate încărca Muse și decideți dacă Tervin îi permite.",
+  "museTrust.notLoaded":
+    "Tervin a pornit Muse fără încredere în acest proiect. Documentația Muse spune că atunci nu încarcă skill-urile, regulile, hook-urile și serverele MCP ale proiectului.",
+  "museTrust.allowed":
+    "Tervin a pornit acest Thread cu fișierele proiectului permise. Ce a făcut Muse cu ele raportează el însuși.",
+  "museTrust.title": "Permiteți ca Muse să încarce fișierele acestui proiect?",
+  "museTrust.reading": "Se citesc fișierele.",
+  "museTrust.programs":
+    "Hook-urile și serverele MCP sunt programe. Dacă sunteți de acord, Muse le poate porni cu drepturile dumneavoastră, iar Tervin nu vă întreabă înainte ca ele să acționeze. Un plugin din .agents/ le poate aduce pe ale lui. Skill-urile și regulile îi spun agentului ce să facă.",
+  "museTrust.flag":
+    "Dacă sunteți de acord, Tervin pornește Muse cu --trust-workspace în acest folder și într-un checkout pe care îl creează din el, cât timp fișierele sunt exact acestea. Răspunsul dumneavoastră se păstrează, iar Tervin verifică din nou fișierele la fiecare pornire și reluare. Un Thread care rulează acum nu se schimbă.",
+  "museTrust.limits":
+    "Ce nu poate acoperi Tervin: Muse nu publică o listă completă a ceea ce încarcă, așa că poate citi un fișier care nu este aici. Un program pe care îl numește un hook sau un server MCP nu este în listă, și nici un plugin instalat din altă parte. Muse poate citi din nou un fișier modificat în timp ce rulează un Thread.",
+  "museTrust.folder": "Muse pornește în",
+  "museTrust.repository": "Fișierele sunt numite începând de la",
+  "museTrust.digest": "Digestul listei",
+  "museTrust.files": "Fișiere ({count})",
+  "museTrust.none": "Tervin nu a găsit aici fișiere despre care se știe că Muse le încarcă.",
+  "museTrust.file": "Octeți: {bytes}, SHA-256 {digest}",
+  "museTrust.link": "se ajunge printr-un link; fișierul este {link}",
+  "museTrust.hooks": "numește hook-uri: programe pe care Muse le poate rula",
+  "museTrust.servers": "numește servere MCP: programe pe care Muse le poate porni",
+  "museTrust.unasked": "Nu v-ați dat acordul. Tervin pornește Muse aici fără încredere în proiect.",
+  "museTrust.given": "Ați fost de acord exact cu aceste fișiere ({at}).",
+  "museTrust.through":
+    "Acel răspuns a fost dat pentru {project}. Dacă îl retrageți aici, încetează și acolo.",
+  "museTrust.stale":
+    "Ați fost de acord ({at}), dar fișierele nu mai sunt aceleași acum sau nu toate au putut fi citite. Cât timp este așa, răspunsul dumneavoastră nu contează, iar Tervin pornește Muse aici fără încredere în proiect.",
+  "museTrust.changed": "Modificat: {path}",
+  "museTrust.added": "Adăugat: {path}",
+  "museTrust.removed": "Eliminat: {path}",
+  "museTrust.problems": "Nu puteți fi de acord cu aceste fișiere, deoarece:",
+  "museTrust.agree": "De acord cu aceste fișiere",
+  "museTrust.withdraw": "Retrageți răspunsul meu",
+  "museTrust.decline": "Nu sunt de acord",
+  "museTrust.close": "Închideți",
+  "museTrust.again": "Citiți din nou fișierele",
+  "museTrust.answering": "Fișierele se verifică din nou înainte ca răspunsul dumneavoastră să fie păstrat.",
   "notebook.isStillBeingSavedIt": "{path} încă se salvează. Se deschide după ce se termină.",
   "notebook.wroteBytesTo": "S-au scris {bytes} octeți în {path}.",
   "notebook.noRunsOutputWentInto": "Output-ul niciunei rulări nu a intrat în el.",
@@ -5975,7 +6108,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# rulare înregistrată este numită în el fără output, pentru că această mașină nu are ce a afișat.} few {# rulări înregistrate sunt numite în el fără output, pentru că această mașină nu are ce au afișat.} other {# de rulări înregistrate sunt numite în el fără output, pentru că această mașină nu are ce au afișat.}}",
   "notebook.thereIsNoPaneTo": "Nu există niciun panou în care să se ruleze o celulă.",
   "notebook.thisCellReadsHereAnd":
-    "Această celulă se citește aici „{command}”, iar fișierul conține acum „{command2}”. Nu s-a trimis nimic. Salvați acest notebook sau deschideți-l din nou ca să vedeți ce este în fișier.",
+    "Aici celula arată „{command}”, iar fișierul conține acum „{command2}”. Nu s-a trimis nimic. Salvați acest notebook sau deschideți-l din nou ca să vedeți ce este în fișier.",
   "notebook.notebooks": "Notebook-uri",
   "notebook.tervinNotebooksIn": ".tervin/notebooks/ în {projectRoot}",
   "notebook.close": "Închideți",
@@ -5987,8 +6120,10 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.committedToTheRepositoryHolding":
     ", adăugat în commit în repository, cu proză și celule de comandă care rulează pe rând.",
   "notebook.commands": "{n, plural, one {# comandă} few {# comenzi} other {# de comenzi}}",
-  "notebook.runs": "{n, plural, one {# rulare} few {# rulări} other {# de rulări}}",
-  "notebook.recorded": "înregistrate",
+  "notebook.runsInList":
+    "{n, plural, one {# rulare înregistrată} few {# rulări înregistrate} other {# de rulări înregistrate}}",
+  "notebook.runsDropped":
+    "{n, plural, one {# referință de rulare mai veche a fost eliminată} few {# referințe de rulare mai vechi au fost eliminate} other {# de referințe de rulare mai vechi au fost eliminate}}: un notebook păstrează câteva dintre cele mai recente pe celulă. Block-urile în sine sunt încă în istoric.",
   "notebook.discoveryStoppedAtItsCap":
     "Descoperirea s-a oprit la limita ei, deci aceasta este o parte din ce există acolo, nu totul.",
   "notebook.newNotebookName": "Numele notebook-ului nou",
@@ -5998,11 +6133,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.hasNotFinishedTervinFollows":
     "„{name}” nu s-a terminat. Tervin urmărește o singură secvență la un moment dat.",
   "notebook.theFocusedPaneHasNo":
-    "Panoul cu focus nu are un shell în rulare, deci nu există căruia să i se trimită o comandă.",
-  "notebook.olderRunReferencesWere":
-    "{n, plural, one {# referință de rulare mai veche a fost} few {# referințe de rulare mai vechi au fost} other {# de referințe de rulare mai vechi au fost}}",
-  "notebook.droppedANotebookKeepsThe":
-    "eliminate: un notebook păstrează câteva dintre cele mai recente pe celulă. Block-urile în sine sunt încă în istoric.",
+    "Panoul cu focus nu are un shell în rulare, deci nu există unde să se trimită o comandă.",
   "notebook.line": "Linia {line}: {detail}",
   "notebook.thisNotebookIsEmpty": "Acest notebook este gol.",
   "notebook.edit": "Editați",
@@ -6048,7 +6179,8 @@ export const LINES: LanguageFile["LINES"] = {
   "paneTree.processExitedClosesThisPane": "Procesul s-a încheiat. {closeChord} închide acest panou.",
   "paneTree.processExited": "Procesul s-a încheiat.",
   "paneTree.resizePanes": "Redimensionați panourile",
-  "partnerSheet.reported": "{command}: a raportat {passed}",
+  "partnerSheet.reportedPassed": "{command}: raportat ca reușit",
+  "partnerSheet.reportedFailed": "{command}: raportat ca eșuat",
   "pasteHistory.thereIsNoPaneTo": "Nu există niciun panou în care să lipiți.",
   "pasteHistory.pasteHistory": "Istoric de lipire",
   "pasteHistory.searchWhatYouCopiedOr": "Căutați ce ați copiat sau lipit aici",
@@ -6061,7 +6193,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nimic ce ați copiat sau lipit aici nu se potrivește cu „{query}”.",
   "pasteHistory.whatYouCopyOrPaste":
     "Ce copiați sau lipiți în Tervin apare aici. Ce este copiat în altă aplicație nu apare: Tervin nu poate citi clipboardul sistemului și nu îl urmărește.",
-  "pasteHistory.closeBelow": "Închidere mai jos",
+  "pasteHistory.closeBelow": "„Închideți” de mai jos",
   "pasteHistory.returnsToThePane": "revine la panou.",
   "pasteHistory.pasteHistoryEntries": "Intrările din istoricul de lipire",
   "pasteHistory.enterPastesItAtThe":
@@ -6104,6 +6236,9 @@ export const LINES: LanguageFile["LINES"] = {
   "projectInstructions.from": "din {source}",
   "projectInstructions.tervinAlreadyHasThisName": "· Tervin are deja acest nume",
   "projectInstructions.ignoredIsPresent": "ignorat, {beside} este prezent",
+  "projectInstructions.perHost": "Claude: {claude}. Codex: {codex}. Muse: {muse}.",
+  "projectInstructions.read": "citit",
+  "projectInstructions.ignored": "ignorat",
   "projectInstructions.readAfterWorkspaceTrust": "citit după acordarea încrederii spațiului de lucru",
   "projectInstructions.inForce": "în vigoare",
   "projectInstructions.afterTrust": "după încredere",
@@ -6119,7 +6254,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Claude Code are descoperirea CLAUDE.md / AGENTS.md fixată în cod (verificat în 2.1.352)",
   "projectInstructions.codexReadsAgentsMdAs": "Codex citește AGENTS.md ca fișier de instrucțiuni",
   "projectInstructions.museReadsAgentsMdOr":
-    "Muse citește AGENTS.md, sau CLAUDE.md unde nu are un AGENTS.md lângă el, și doar după ce acordați încredere spațiului de lucru în Muse (observat în 1.5.5)",
+    "Muse citește AGENTS.md, sau CLAUDE.md unde nu are un AGENTS.md lângă el, și doar după ce spațiul de lucru este de încredere (observat în 1.5.5)",
   "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI citește GEMINI.md ca fișier de context",
   "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor citește .cursorrules și .cursor/rules/",
   "projectInstructions.copilotReadsGithubCopilotInstructions":
@@ -6141,18 +6276,19 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.noMatches": "Nicio potrivire",
   "promptHistory.nothingRecordedYet": "Nimic înregistrat încă",
   "promptHistory.results": "{n, plural, one {# rezultat} few {# rezultate} other {# de rezultate}}",
+  "promptHistory.you": "dumneavoastră",
   "promptHistory.searchWhatYouAskedAnd": "Căutați ce ați cerut și ce au răspuns agenții",
   "promptHistory.searchPrompts": "Căutați în prompturi",
   "promptHistory.nothingMatchesSearchCoversYour":
     "Nimic nu se potrivește cu „{query}”. Căutarea acoperă prompturile dumneavoastră și ce au răspuns agenții.",
   "promptHistory.noAgentPromptsRecordedYet": "Niciun prompt de agent înregistrat încă.",
-  "promptHistory.newThreadOnTheAgents": "Un „Thread nou” pe suprafața Agents",
+  "promptHistory.newThreadOnTheAgents": "Un „Thread nou” pe suprafața Agenți",
   "promptHistory.startsAThreadItsPrompts":
     "pornește un Thread; prompturile și răspunsurile lui sunt păstrate aici și pot fi căutate.",
   "promptHistory.projectThisWasAskedIn": "Proiectul în care s-a cerut asta",
   "promptHistory.copy": "Copiați",
   "promptHistory.loadThisPromptIntoThe":
-    "Încărcați acest prompt în caseta de mesaj din Agents. Nu este trimis.",
+    "Încărcați acest prompt în caseta de mesaj din Agenți. Nu este trimis.",
   "promptHistory.reuse": "Refolosiți",
   "promptHistory.openThread": "Deschideți Thread-ul",
   "promptHistory.tervinCouldNotReadHow":
@@ -6176,15 +6312,15 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.searchSavedCommands": "Căutați în comenzile salvate",
   "savedCommands.searchSavedCommands2": "Căutați în comenzile salvate",
   "savedCommands.nothingSavedMatches": "Nimic salvat nu se potrivește cu „{query}”.",
-  "savedCommands.nothingSavedYet": "Nimic salvat încă.",
-  "savedCommands.belowWritesOneWithThe": "de mai jos scrie una, cu părțile care se schimbă numite:",
+  "savedCommands.nothingYetSaveOne":
+    "Nimic salvat încă. {control} de mai jos scrie una, cu părțile care se schimbă numite: {example}.",
   "savedCommands.toFill": "{n} de completat",
   "savedCommands.forgetThisCommand": "Uitați această comandă",
   "savedCommands.forget": "Uitați",
   "savedCommands.enterFillsThePromptWith":
     "Enter umple promptul cu comanda ca text tastat. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului.",
   "savedCommands.close": "Închideți",
-  "savedCommands.thisIsWhatWillBe": "Aceasta este ce se va tasta",
+  "savedCommands.thisIsWhatWillBe": "Iată ce se va tasta",
   "savedCommands.notFilledInOneWith":
     "{unfilled} necompletate. Una cu valoare implicită se trimite cu acea valoare; una fără se trimite ca substituent, așa cum este scrisă.",
   "savedCommands.itIsTypedIntoThe":
@@ -6198,9 +6334,9 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.noPartsToFillIn": "Nicio parte de completat; merge direct în panou.",
   "savedCommands.youWillBeAskedFor": "Vi se vor cere: {unique}",
   "savedCommands.save": "Salvați",
-  "savedPrompts.noPromptIsKeptYet": "Încă nu este păstrat niciun prompt.",
+  "savedPrompts.nothingYetKeepOne":
+    "Încă nu este păstrat niciun prompt. {control} de mai jos scrie unul, cu părțile care se schimbă numite: {example}.",
   "savedPrompts.keepAPrompt": "Păstrați un prompt",
-  "savedPrompts.belowWritesOneWithThe": "de mai jos scrie unul, cu părțile care se schimbă numite:",
   "searchOverlay.n1LongCommand": "1 comandă lungă",
   "searchOverlay.longCommands": "{inPart} comenzi lungi",
   "searchOverlay.searchedInPart": ", {result} căutate parțial",
@@ -6239,7 +6375,8 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.thisPaneHasNoTerminal": "Acest panou nu are încă un terminal, deci nu este nimic de indicat.",
   "terminalPane.hintModeIsNotAvailable":
     "Modul de indicii nu este disponibil cât rulează un program pe ecran complet: etichetele nu pot fi desenate acolo.",
-  "terminalPane.noLinkPathOrHash": "Niciun link, cale sau hash nu este pe ecran în acest panou.",
+  "terminalPane.noLinkPathOrHash":
+    "Pe ecran, în acest panou, nu este niciun link, nicio cale și niciun hash.",
   "terminalPane.thisPaneHasNoTerminal2":
     "Acest panou nu are încă un terminal, deci nu există scrollback prin care să vă mutați.",
   "terminalPane.viModeScrollbackIsNot":
@@ -6273,6 +6410,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.isRunningInThisPane":
     "{runtimeId} rulează în acest panou. Aceasta deschide înregistrarea Tervin despre el, „{title}”.",
   "terminalPane.noBranch": "niciun branch",
+  "terminalPane.mode": "Mod: {name}. {description}",
   "terminalPane.readingInputItDoesNot":
     "Citește input pe care nu îl afișează: ecran nesalvat, difuzare reținută, lipire nepăstrată",
   "terminalPane.searchScrollback": "Căutare în scrollback",
@@ -6287,7 +6425,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.jumpToBottom2": "Săriți la final",
   "terminalPane.connecting": "Se conectează",
   "terminalPane.disconnected": "Deconectat",
-  "terminalPane.reconnect": "Reconectare",
+  "terminalPane.reconnect": "Reconectați",
   "terminalPane.controlModeEnded": "Modul de control s-a încheiat",
   "terminalPane.nothingAboveIsUpdating": "{reason} Nimic de mai sus nu se actualizează. {ended}",
   "terminalPane.connections": "Conexiuni",
@@ -6296,17 +6434,17 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.whateverWasRunningHereIs":
     "Ce rula aici nu este reluat și poate rula încă undeva unde această fereastră nu poate vedea.",
   "terminalPane.nothingAboveIsUpdatingThe":
-    "{reason} Nimic de mai sus nu se actualizează. Sesiunea poate rula încă undeva unde această fereastră nu o poate vedea, deci nimic nu este raportat ca încheiat. „Reatașare” o cere unui supervizor",
+    "{reason} Nimic de mai sus nu se actualizează. Sesiunea poate rula încă undeva unde această fereastră nu o poate vedea, deci nimic nu este raportat ca încheiat. „Reatașați” o cere unui supervizor",
   "terminalPane.startsAFreshShell": "pornește un shell nou",
   "terminalPane.runs": "rulează {hostCommand}",
   "terminalPane.newSessionLeavingWhateverWas": "; „Sesiune nouă” {hostCommand}, lăsând pe loc ce rula.",
-  "terminalPane.reattach": "Reatașare",
+  "terminalPane.reattach": "Reatașați",
   "terminalPane.newSession": "Sesiune nouă",
   "terminalPane.tervinNoLongerHasThe":
     "Tervin nu mai are comanda care a ajuns la host, deci nu se poate reconecta. Deschideți din nou host-ul din Conexiuni.",
   "terminalPane.ended": "{command} s-a încheiat.",
-  "terminalPane.exitedWithStatus": "{command} a ieșit cu starea {exitCode}.",
-  "terminalPane.reconnectRunsItAgain": "{ended} „Reconectare” o rulează din nou: {nEWSESSION}",
+  "terminalPane.exitedWithStatus": "{command} s-a încheiat cu codul {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} „Reconectați” o rulează din nou: {nEWSESSION}",
   "terminalPane.runningAgain": "Se rulează din nou {command}: {nEWSESSION}",
   "terminalPane.aNewShellOnThe":
     "un shell nou pe host, sub output-ul de mai sus. Conexiunea cu cel anterior s-a încheiat și nimic de mai sus nu este restaurat.",
@@ -6379,8 +6517,8 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.ansiBlackAFillRather":
     "negru ansi · {ratio} · o umplere, nu o culoare de text, deci este măsurat și nu este numărat mai sus",
   "themeEditor.swatch": "mostră {key}",
-  "threadPanel.noThreadOpenDescribeA":
-    "Niciun Thread deschis. Descrieți un task în caseta de mesaj de mai jos și trimiteți-l cu",
+  "threadPanel.noThreadOpenSendOne":
+    "Niciun Thread deschis. Descrieți un task în caseta de mesaj de mai jos și trimiteți-l cu {control}.",
   "threadPanel.theSendButton": "butonul de trimitere",
   "threadPanel.nothingHasHappenedOnThis": "Nu s-a întâmplat încă nimic pe acest Thread.",
   "threadPanel.typesThisAtTheFocused":
@@ -6407,20 +6545,20 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.nothingWasSaved2": "Nu s-a salvat nimic. {reason}",
   "triggers.nothingWasSaved3": "Nu s-a salvat nimic. {aboutTrigger}",
   "triggers.savedTriggersMatchingOutputNow":
-    "Salvat. {n, plural, one {# trigger potrivește} few {# trigger-e potrivesc} other {# de trigger-e potrivesc}} output acum.",
+    "Salvat. {n, plural, one {# trigger se potrivește} few {# trigger-e se potrivesc} other {# de trigger-e se potrivesc}} cu output-ul acum.",
   "triggers.theListNowShowsTheirs":
     "{reason} Lista arată acum versiunea lor cu modificările dumneavoastră deasupra; verificați-o, apoi salvați.",
   "triggers.matchingOutputNowOfStored":
-    "{inForce} potrivesc output acum, din {n} stocate aici și {n2} în acest proiect. Cel mult {maxEnabled} trigger-e pornite se compilează deodată; cel mult {maxStored} sunt stocate.",
+    "{inForce} se potrivesc cu output-ul acum, din {n} stocate aici și {n2} în acest proiect. Cel mult {maxEnabled} trigger-e pornite se compilează deodată; cel mult {maxStored} sunt stocate.",
   "triggers.ofTheseAreSwitchedOn":
-    "{enabled} dintre acestea sunt pornite, iar {maxEnabled} se compilează deodată. Salvarea acestei liste le lasă pe celelalte numite și fără să potrivească nimic.",
+    "{enabled} dintre acestea sunt pornite, iar {maxEnabled} se compilează deodată. Salvarea acestei liste le lasă pe celelalte numite și fără să se potrivească cu nimic.",
   "triggers.youHaveNoTriggers": "Nu aveți niciun trigger.",
   "triggers.addATrigger": "Adăugați un trigger",
   "triggers.belowWritesAPatternAnd":
     "de mai jos scrie un tipar și nimic altceva: nimic nu rulează și nimic nu se trimite până când o acțiune nu o cere.",
   "triggers.save": "Salvați",
   "triggers.changesHereAreNotSaved":
-    "Modificările de aici nu sunt salvate și nu potrivesc nimic până nu sunt.",
+    "Modificările de aici nu sunt salvate și nu se potrivesc cu nimic până nu sunt.",
   "triggers.isSwitchedOn": "{name} este pornit",
   "triggers.close": "Închideți",
   "triggers.edit": "Editați",
@@ -6435,13 +6573,13 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.sampleOutputPasteWhatA":
     "Output de probă. Lipiți ce a afișat un panou: acest text este scanat de motorul pe care îl rulează un panou, fără niciun panou, fișier sau proces în spate.",
   "triggers.whatAMatchDoesChosen":
-    "Ce face o potrivire, ales aici. Un trigger care nu cere nimic din toate acestea potrivește în tăcere.",
+    "Ce face o potrivire, ales aici. Un trigger care nu cere nimic din toate acestea se potrivește în tăcere.",
   "triggers.saySoInTheNotice": "Spuneți asta în bara de notificări",
   "triggers.oneLineNamingThisTrigger":
-    "O linie care numește acest trigger și linia potrivită, numărată în loc să fie repetată cât continuă să potrivească.",
+    "O linie care numește acest trigger și linia potrivită, numărată în loc să fie repetată cât continuă să se potrivească.",
   "triggers.noteTheMatchOnThe": "Notați potrivirea pe Block",
   "triggers.writesTheMatchedLineOnto":
-    "Scrie linia potrivită pe Block-ul în care a rulat comanda. Are nevoie de un Block: un panou fără integrare shell, sau unul deschis direct pe altă mașină, este potrivit și nu are pe ce scrie o notă.",
+    "Scrie linia potrivită pe Block-ul în care a rulat comanda. Are nevoie de un Block: un panou fără integrare shell, sau unul deschis direct pe altă mașină, se potrivește, dar nu are pe ce scrie o notă.",
   "triggers.noOpenPaneIsForming":
     "Niciun panou deschis nu formează Block-uri chiar acum, deci o notă nu are unde ajunge.",
   "triggers.runACommand": "Rulați o comandă",
@@ -6450,14 +6588,14 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.startAThreadAboutThe": "Porniți un Thread despre potrivire",
   "triggers.waitsForTheMatchedCommand2":
     "Așteaptă să se termine comanda potrivită, apoi pornește un Thread cu promptul dumneavoastră și cu output-ul acelei comenzi atașat.",
-  "triggers.attachTheOutputOfThe": "Atașați output-ul comenzii care a potrivit",
+  "triggers.attachTheOutputOfThe": "Atașați output-ul comenzii care s-a potrivit",
   "triggers.theOnlyThingOnThis":
     "Singurul lucru de pe această pagină care trimite ceva de pe această mașină și singurul consimțământ care există pentru asta. Fără el nu se pornește niciun Thread.",
   "triggers.thisTriggerAlsoAsksTo": "Acest trigger cere și să {kept}.",
   "triggers.pasteOutputAboveToSee":
     "Lipiți output mai sus ca să vedeți care dintre liniile lui se potrivesc cu acest tipar.",
   "triggers.thePatternCompiledAndMatched":
-    "Tiparul s-a compilat și nu a potrivit nicio linie din această probă, ceea ce este un răspuns diferit de un tipar care nu a putut fi compilat.",
+    "Tiparul s-a compilat și nu s-a potrivit cu nicio linie din această probă, ceea ce este un răspuns diferit de un tipar care nu a putut fi compilat.",
   "triggers.matchingLines":
     "{n, plural, one {# linie potrivită} few {# linii potrivite} other {# de linii potrivite}}",
   "triggers.theNumbersAreTheOnes":
@@ -6477,7 +6615,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.matchedCommandsOutputAttached": "(output-ul comenzii potrivite atașat)",
   "triggers.noOutputAttachedSoNothing": "(niciun output atașat, deci nu pornește nimic)",
   "triggers.asksToRunACommand":
-    "„{name}” cere să ruleze o comandă, iar linia de comandă este goală. O linie de comandă goală apasă Return la promptul panoului care a potrivit.",
+    "„{name}” cere să ruleze o comandă, iar linia de comandă este goală. O linie de comandă goală apasă Return la promptul panoului care s-a potrivit.",
   "triggers.asksToStartAThread":
     "„{name}” cere să pornească un Thread, iar promptul este gol. Promptul este tot ce s-ar trimite.",
   "triggers.theNoteOnTheBlock": "nota de pe Block",
@@ -6489,7 +6627,6 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.pastDay": "Ultima zi",
   "universalSearch.pastWeek": "Ultima săptămână",
   "universalSearch.pastMonth": "Ultima lună",
-  "universalSearch.and": "{controls} și {last}",
   "universalSearch.theFiltersCouldNotBe":
     "Construirea {n, plural, one {filtrului} few {filtrelor} other {filtrelor}} {named} a eșuat: {reasons} {n, plural, one {Lipsește} few {Lipsesc} other {Lipsesc}} aici pentru că o citire a eșuat, nu pentru că nu ar fi nimic de ales.",
   "universalSearch.blocks": "Block-uri",
@@ -6531,14 +6668,13 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.soFar": "{counted} până acum",
   "universalSearch.theMostAskedFor": "{counted} · cea mai cerută",
   "universalSearch.aPaneThatHasClosed": "un panou care s-a închis",
-  "universalSearch.and2": "{set} și {last}",
   "universalSearch.open": "deschis",
   "webPage.webPage": "pagină web: {site}",
   "welcome.aTerminalFirstAgentsRun":
     "Mai întâi un terminal. Agenții rulează lângă shell, iar Tervin păstrează o înregistrare a ce a făcut fiecare.",
   "welcome.whereAgentsAreStarted": "De unde se pornesc agenții",
   "welcome.from": "Din",
-  "welcome.agents": "Agents",
+  "welcome.agents": "Agenți",
   "welcome.n3OrACardOn": "(⌘3) sau un card pe",
   "welcome.board": "Board",
   "welcome.n2AnAgentStartedThere":
@@ -6576,7 +6712,7 @@ export const LINES: LanguageFile["LINES"] = {
     ".tervin/ al acestui proiect s-a schimbat de când a fost activat, deci nimic din el nu poate fi pornit până nu este citit din nou.",
   "workflows.thisProjectsTervinIsNot":
     ".tervin/ al acestui proiect nu este activat, deci nimic din el nu poate fi pornit până nu sunt citite liniile de comandă.",
-  "workflows.openProjectDirectory": "Deschideți directorul proiectului",
+  "workflows.openProjectDirectory": "Deschideți „Directorul proiectului”",
   "workflows.discoveryStoppedAtItsCap":
     "Descoperirea s-a oprit la limita ei, deci aceasta este o parte din ce există acolo, nu totul.",
   "workflows.aWorkflowRunsInThe":
@@ -6602,9 +6738,11 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.hasNotFinishedTervinFollows":
     "„{name}” nu s-a terminat. Tervin urmărește o singură secvență la un moment dat, deci aceasta nu poate fi pornită până nu se încheie aceea.",
   "workflows.theFocusedPaneHasNo":
-    "Panoul cu focus nu are un shell în rulare, deci nu există căruia să i se trimită o secvență.",
+    "Panoul cu focus nu are un shell în rulare, deci nu există unde să se trimită o secvență.",
   "workflows.eachStepIsPutTo":
     "Fiecare pas este supus Tervin Rules, tastat la promptul panoului cu focus și trimis. Rularea se oprește la primul pas care nu reușește.",
+  "workflows.lineOnHost":
+    "Această linie vă este supusă, apoi este tastată în shell pe {host}. Tervin nu va vedea dacă a rulat.",
   "workflows.nothingWillBeSubmittedWhile":
     "Nimic nu va fi trimis cât altă secvență este încă în desfășurare.",
   "workflows.thisPaneCannotReportWhat":
@@ -6613,11 +6751,13 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.thisPaneCannotReportWhat2": "Acest panou nu poate raporta ce a făcut un pas.",
   "workflows.run": "Rulați",
   "workflows.exit": "{status} · cod de ieșire {exitCode}",
-  "workflows.inFlight": "în zbor",
+  "workflows.inFlight": "în desfășurare",
   "workflows.notSubmitted": "netrimis",
   "workflows.waitingItsTurn": "își așteaptă rândul",
   "workflows.everyStepThatRanLeft":
     "Fiecare pas care a rulat a lăsat un Block în acest panou, cu output-ul și codul lui de ieșire.",
+  "workflows.noBlockFromHost":
+    "Nimic de pe {host} nu îi spune lui Tervin ce a făcut o linie, deci nu există niciun Block și niciun cod de ieșire.",
   "workflows.cancellingStopsTheNextStep":
     "Anularea oprește trimiterea pasului următor. Un pas care rulează deja în panou nu este omorât.",
   "workflows.backToWorkflows": "Înapoi la workflow-uri",
@@ -6710,7 +6850,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.taskActions": "Acțiuni pentru Task",
   "board.role": "Role: {name}",
   "board.spec": "Spec",
-  "board.reconnect": "Reconectare",
+  "board.reconnect": "Reconectați",
   "board.fetchBranch": "Preluați branch-ul",
   "board.checksRunning": "Verificări în rulare",
   "board.stoppedAt": "Oprit la {stoppedAt}",
@@ -6744,8 +6884,12 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.waiting": "În așteptare",
   "graph.noPackagesOnThisMap": "Niciun pachet pe această hartă",
   "graph.noAgentsRunning": "Niciun agent în rulare",
-  "graph.threads": "Thread-uri",
-  "graph.recordedHandoffs": "{laid} {view}, {laid2} handoff-uri înregistrate",
+  "graph.packagesAndDependencies":
+    "{packages, plural, one {# pachet} few {# pachete} other {# de pachete}}, {dependencies, plural, one {# dependență} few {# dependențe} other {# de dependențe}}",
+  "graph.threadsAndHandoffs":
+    "{n, plural, one {# Thread} few {# Thread-uri} other {# de Thread-uri}}, {handoffs, plural, one {# predare înregistrată} few {# predări înregistrate} other {# de predări înregistrate}}",
+  "graph.rolesAndHandoffs":
+    "{n, plural, one {# Role} few {# Role-uri} other {# de Role-uri}}, {handoffs, plural, one {# predare înregistrată} few {# predări înregistrate} other {# de predări înregistrate}}",
   "history.history": "Istoric",
   "history.aboutTheseResults": "Despre aceste rezultate",
   "history.slowestHere": "Cele mai lente aici",
@@ -6798,7 +6942,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewCommit.writeAMessageFirst": "Scrieți mai întâi un mesaj.",
   "reviewCommit.push": "Push",
   "reviewCommit.commitsThatGo": "Commit-urile care pleacă",
-  "reviewCommit.staged": "În stage",
+  "reviewCommit.staged": "În index",
   "reviewCommit.compareWithABranch": "Comparați cu un branch",
   "reviewCommit.branches": "Branch-uri",
   "reviewCommit.branchTagOrCommit": "Branch, etichetă sau commit",
@@ -6912,6 +7056,11 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.refused": "refuzat",
   "runs.ran": "rulat",
   "runs.exit": "cod de ieșire {exit}",
+  "runs.circuitBreakerSession": "Sesiune circuit-breaker",
+  "runs.circuitBreakerSessionWasOpen":
+    "Această sesiune era deschisă în timpul acestui Run și era încă deschisă când i s-a citit jurnalul. Acestea sunt intrările date de circuit-breaker; o intrare nu provine neapărat din acest Run.",
+  "runs.circuitBreakerLogIsEmpty": "Jurnalul sesiunii nu are intrări.",
+  "runs.recordedByCircuitBreaker": "înregistrat de circuit-breaker",
   "runs.byScriptsWardenMjs": "de scripts/warden.mjs: {refusedBecause}",
   "runs.selectedRunTrace": "Urma rulării selectate",
   "runs.run2": "Run {id}",
@@ -6969,11 +7118,12 @@ export const LINES: LanguageFile["LINES"] = {
   "tabMenu.renameTab": "Redenumiți fila",
   "tabMenu.colour": "Culoare: {c}",
   "tabMenu.noColour": "Nicio culoare",
-  "tabMenu.group": "Grup…",
+  "tabMenu.group": "Grupați…",
   "tabMenu.group2": "Grup: {g}",
   "tabMenu.leaveGroup": "Ieșiți din grup",
   "tabMenu.closeTab": "Închideți fila",
   "timeline.approvalRequested": "aprobare cerută",
+  "timeline.completed": "finalizat",
   "timeline.at": "{kind} la {at}",
   "timeline.playhead": "Cursor de redare",
   "timeline.pause": "Pauză",
@@ -7006,6 +7156,10 @@ export const LINES: LanguageFile["LINES"] = {
   "themefile.thatFileGivesWithoutA":
     "Acel fișier dă {slot} fără o componentă roșie, verde și albastră între 0 și 1.",
   "themefile.thatIterm2ColourSchemeHas": "Acea schemă de culori iTerm2 nu are {missing}.",
+  "themefile.importedFromIterm2":
+    "Importat dintr-o schemă de culori iTerm2 desenată pentru {background}.{read}",
+  "themefile.coloursAreGivenIn": "Culorile ei sunt date în {spaces} și citite ca sRGB.",
+  "themefile.carriedTransparency": "Cu transparență, pe care o paletă nu o are: {names}.",
   "themes.dark": "Întunecat",
   "themes.light": "Deschis",
   "themes.aStoredTheme": "o temă stocată",
@@ -7174,7 +7328,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostinstall.installOn": "Instalați {plugin} pe {host}",
   "hostinstall.activateOnMuse": "Activați {plugin} pe Muse",
   "keymap.newPane": "Panou nou",
-  "keymap.splitRight": "Divizați în dreapta",
+  "keymap.splitRight": "Divizați la dreapta",
   "keymap.splitDown": "Divizați în jos",
   "keymap.closePane": "Închideți panoul",
   "keymap.focusNextPane": "Focus pe panoul următor",
@@ -7198,7 +7352,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.movePaneDown": "Mutați panoul în jos",
   "keymap.duplicatePane": "Duplicați panoul",
   "keymap.reopenClosedTabOrPane": "Redeschideți fila sau panoul închis",
-  "keymap.detachPaneToNewTab": "Detașați panoul într-o filă nouă",
+  "keymap.detachPaneToNewTab": "Desprindeți panoul într-o filă nouă",
   "keymap.floatPaneOrPutBack": "Faceți panoul flotant sau puneți-l la loc",
   "keymap.dockPaneLeft": "Andocați panoul la stânga",
   "keymap.dockPaneRight": "Andocați panoul la dreapta",
@@ -7235,15 +7389,15 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.pasteHistory": "Istoric de lipire",
   "keymap.findNext": "Găsiți următoarea",
   "keymap.findPrevious": "Găsiți anterioara",
-  "keymap.keyboardReference": "Referința tastaturii",
+  "keymap.keyboardReference": "Referința de tastatură",
   "keymap.closeOverlay": "Închideți suprapunerea",
-  "keymap.pinTheAgentsPanel": "Fixați panoul Agents",
+  "keymap.pinTheAgentsPanel": "Fixați panoul Agenți",
   "keymap.toggleFileExplorer": "Comutați exploratorul de fișiere",
   "keymap.hideOrShowTabStrip": "Ascundeți sau arătați bara de file",
   "keymap.settings": "Setări",
   "keymap.terminalSurface": "Suprafața Terminal",
   "keymap.boardSurface": "Suprafața Board",
-  "keymap.agentsSurface": "Suprafața Agents",
+  "keymap.agentsSurface": "Suprafața Agenți",
   "keymap.reviewSurface": "Suprafața Review",
   "keymap.historySurface": "Suprafața Istoric",
   "keymap.graphSurface": "Suprafața Graph",
@@ -7270,7 +7424,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.completeThisCommand": "Completați această comandă",
   "keymap.broadcastInputToThisTab": "Difuzați inputul în această filă",
   "keymap.viModeScrollback": "Scrollback în mod vi",
-  "keymap.hintLinksPathsAndHashes": "Indicii pentru linkuri, căi și hash-uri",
+  "keymap.hintLinksPathsAndHashes": "Arătați indicii pentru linkuri, căi și hash-uri",
   "keymap.takeSuggestedWord": "Luați cuvântul sugerat",
   "keymap.ignoreThisSuggestion": "Ignorați această sugestie",
   "keymap.previousBlock": "Block-ul anterior",
@@ -7315,7 +7469,6 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.isNotAValidChord": "„{keys}” nu este o combinație sau o secvență de combinații validă.",
   "layouts.theTerminalProfileIsNo":
     "Profilul de terminal {profileId} nu mai este în terminals.toml, deci {titles} din „{name}” se deschid fără tema și fontul lui. Ce rulează nu este afectat: comanda, directorul și mediul au fost salvate cu configurația.",
-  "layouts.and": "{quoted} și {quoted2}",
   "layouts.aControlCharacterWhichA": "un caracter de control, pe care un editor de linie îl citește ca tastă",
   "layouts.aBidirectionalFormattingCharacterWhich":
     "un caracter de formatare bidirecțională, care schimbă ordinea în care este desenată comanda",
@@ -7433,17 +7586,20 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.reviewVoiceWasStoppedAfter":
     "review-voice a fost oprit după {stoppedAfterSecs} s; nu se știe dacă și-a modificat depozitul.",
   "reviewvoice.reviewVoiceWasEndedBy": "review-voice a fost încheiat de un semnal.",
-  "reviewvoice.reviewVoiceExited": "review-voice a ieșit cu {exit}.",
+  "reviewvoice.reviewVoiceExited": "review-voice s-a încheiat cu codul {exit}.",
   "runrecord.neverRunFromTervin": "Nu a rulat niciodată din Tervin",
   "runrecord.atStepOf": "la pasul {what} din {steps}",
   "runrecord.refusedBeforeAnythingWasSubmitted": "Refuzat înainte să fie trimis ceva",
   "runrecord.failedExit": "Eșuat{where}, cod de ieșire {exitCode} · {took}",
+  "runrecord.typedOnHost": "Tastat pe {host}, rularea nu a fost văzută",
+  "runrecord.maybeTypedOnHost": "Trimis la {host}, nu se știe dacă a fost tastat",
   "runrecord.stoppedWaiting": "Nu se mai așteaptă{where} · {took}",
   "runrecord.refusedSeveralCommandLines": "Refuzat{where}: mai multe linii de comandă",
   "runrecord.paneStoppedReporting": "Panoul nu mai raportează{where} · {took}",
   "scrollback.scrollbackViMode": "Scrollback în mod vi",
   "scrollback.lineOf": "linia {line} din {total}",
   "scrollback.selectingLines": "selectare de linii",
+  "scrollback.selecting": "selectare",
   "scrollback.pending": "{pending} în așteptare",
   "session.tabsSplitsEachPanesDirectory":
     "Filele, divizările, directorul fiecărui panou și output-ul lui recent revin la lansare.",
@@ -7452,16 +7608,40 @@ export const LINES: LanguageFile["LINES"] = {
   "session.aPaneWhoseSessionThe":
     "Un panou a cărui sesiune daemon-ul încă o ține revine în rulare, sub o linie care spune că sesiunea de deasupra este activă; un panou pe care nu îl poate da înapoi pornește un shell nou sub output-ul lui vechi, sub linia care spune că nimic de mai sus nu rulează. Fiecare panou spune care dintre cele două este.",
   "session.theProcessesDoNotThey":
-    "Procesele nu; au ieșit odată cu aplicația, deci fiecare panou pornește un shell nou sub output-ul lui vechi și spune asta.",
+    "Procesele nu; s-au încheiat odată cu aplicația, deci fiecare panou pornește un shell nou sub output-ul lui vechi și spune asta.",
   "severity.refused": "Refuzat",
   "severity.error": "Eroare",
   "severity.warning": "Avertisment",
+  "count.errors": "{n, plural, one {# eroare} few {# erori} other {# de erori}}",
+  "count.warnings": "{n, plural, one {# avertisment} few {# avertismente} other {# de avertismente}}",
+  "count.info": "{n, plural, one {# informație} few {# informații} other {# de informații}}",
+  "count.hints": "{n, plural, one {# sugestie} few {# sugestii} other {# de sugestii}}",
+  "count.panes": "{n, plural, one {# panou} few {# panouri} other {# de panouri}}",
+  "count.commandLines":
+    "{n, plural, one {# linie de comandă} few {# linii de comandă} other {# de linii de comandă}}",
+  "count.cells": "{n, plural, one {# celulă} few {# celule} other {# de celule}}",
+  "count.servers": "{n, plural, one {# server} few {# servere} other {# de servere}}",
+  "count.messages": "{n, plural, one {# mesaj} few {# mesaje} other {# de mesaje}}",
+  "count.characters": "{n, plural, one {# caracter} few {# caractere} other {# de caractere}}",
+  "blockStatus.running": "în rulare",
+  "blockStatus.succeeded": "reușit",
+  "blockStatus.failed": "eșuat",
+  "blockStatus.interrupted": "întrerupt",
+  "blockStatus.unknown": "necunoscut",
   "steprunner.tervinDidNotSayWhich":
     "Tervin nu a spus pentru ce director s-a decis acest pas. Porniți-l din nou.",
   "steprunner.theStepsAfterItWere":
     "{n, plural, one {# pas de după el nu a fost trimis} few {# pași de după el nu au fost trimiși} other {# de pași de după el nu au fost trimiși}}.",
   "steprunner.stepsRanAndEachOne":
     "{name}: {n, plural, one {# pas a rulat} few {# pași au rulat} other {# de pași au rulat}}, și fiecare a reușit.",
+  "steprunner.typedOnHost":
+    "{name}: tastat în shell pe {host}. Tervin nu vede dacă a rulat; panoul arată asta.",
+  "steprunner.maybeTypedOnHost":
+    "{name}: predat lui tmux pe {host}, care nu a spus dacă l-a tastat. Uitați-vă la panou înainte să îl rulați din nou.",
+  "steprunner.typed": "tastat, rularea nu a fost văzută",
+  "steprunner.maybeTyped": "trimis, nu se știe dacă a fost tastat",
+  "steprunner.oneStepOnHost":
+    "Shell-ul de pe {host} primește de la Tervin câte o linie pe rând, pentru că nimic de acolo nu îi spune lui Tervin când se termină un pas. Rulați singuri acești pași în shell.",
   "steprunner.wasNotStarted": "{name} nu a fost pornit. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} s-a oprit înainte de {where}: {reason} Nu s-a trimis nimic pentru el.{rest}",
@@ -7482,15 +7662,18 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.notSubmitted": "netrimis",
   "steprunner.theSequence": "secvența",
   "steprunner.stepOf": "pasul {what} din {n}, `{command}`",
-  "steprunner.waitingForPermissionFor": "se așteaptă permisiunea pentru",
-  "steprunner.finishedAt": "terminat la",
+  "steprunner.underWay.checking": "{name}: se verifică {where}.",
+  "steprunner.underWay.waiting": "{name}: se așteaptă permisiunea pentru {where}.",
+  "steprunner.underWay.running": "{name}: se rulează {where}.",
+  "steprunner.underWay.finished": "{name}: terminat la {where}.",
+  "steprunner.finished": "terminat",
   "steprunner.itFailed": "a eșuat.",
-  "steprunner.itExited": "a ieșit cu {exitCode}.",
+  "steprunner.itExited": "s-a încheiat cu codul {exitCode}.",
   "steprunner.itWasInterrupted": "a fost întrerupt.",
   "steprunner.tervinCouldNotTellWhether":
     "Tervin nu a putut spune dacă a reușit, deci secvența s-a oprit acolo.",
   "steprunner.thisPaneHasNoShell":
-    "Acest panou nu are un shell în rulare, deci nu există căruia să i se trimită o secvență.",
+    "Acest panou nu are un shell în rulare, deci nu există unde să se trimită o secvență.",
   "steprunner.aSequenceStopsOnThe":
     "O secvență se oprește la primul pas care nu reușește, iar acest panou nu poate raporta ce a făcut un pas. {reason}",
   "steprunner.containsTheControlCharacterWhich":
@@ -7516,22 +7699,26 @@ export const LINES: LanguageFile["LINES"] = {
   "store.terminalFirst": "Mai întâi terminalul",
   "store.terminalInspectorClosed": "Terminal, inspector închis",
   "store.missionControl": "Centru de comandă",
-  "store.agentsNoInspectorBesideIt": "Agents, fără inspector alături",
+  "store.agentsNoInspectorBesideIt": "Agenți, fără inspector alături",
   "store.reviewDesk": "Biroul de review",
   "store.reviewInspectorOpen": "Review, inspector deschis",
   "store.debugBench": "Bancul de depanare",
   "store.diagnosticsInspectorOpen": "Diagnosticare, inspector deschis",
-  "store.panesInTabs": "panouri în {tabs} file",
-  "store.broadcast": "Difuzare · {total} {panes}",
-  "store.oneShellHasExited": "un shell a ieșit",
-  "store.shellsHaveExited": "{exited} shell-uri au ieșit",
+  "store.broadcastToPanes": "Difuzare · {total, plural, one {# panou} few {# panouri} other {# de panouri}}",
+  "store.broadcastToTabs":
+    "Difuzare · {total, plural, one {# panou} few {# panouri} other {# de panouri}} în {tabs, plural, one {# filă} few {# file} other {# de file}}",
+  "store.broadcastToSome":
+    "Difuzare · {reachable} din {total, plural, one {# panou} few {# panouri} other {# de panouri}}; {why}",
+  "store.broadcastToSomeInTabs":
+    "Difuzare · {reachable} din {total, plural, one {# panou} few {# panouri} other {# de panouri}} în {tabs, plural, one {# filă} few {# file} other {# de file}}; {why}",
+  "store.oneShellHasExited": "un shell s-a încheiat",
+  "store.shellsHaveExited": "{exited} shell-uri s-au încheiat",
   "store.oneHasNoSessionYet": "unul nu are încă sesiune",
   "store.haveNoSessionYet": "{starting} nu au încă sesiune",
   "store.oneHasLostItsSupervisor": "unul și-a pierdut supervizorul",
   "store.haveLostTheirSupervisor": "{lost} și-au pierdut supervizorul",
-  "store.broadcastOf": "Difuzare · {reachable} din {total} {panes}; {why}",
   "store.broadcastIsOnWhatYou":
-    "Difuzarea este activă: ce tastați într-un panou pe care îl acoperă merge deodată la fiecare panou acoperit. Nimic nu o filtrează, iar o lipire confirmată o dată este trimisă la toate. Panourile noi nu se alătură; dezactivați-o și activați-o din nou ca să le includeți.",
+    "Difuzarea este activă: ce tastați într-un panou pe care îl acoperă merge deodată la fiecare panou acoperit. Niciun gate nu o controlează, iar o lipire confirmată o dată este trimisă la toate. Panourile noi nu se alătură; dezactivați-o și activați-o din nou ca să le includeți.",
   "store.broadcastIsHoldingAPane":
     "Difuzarea așteaptă: un panou pe care îl acoperă citește input pe care nu îl afișează (o cerere de parolă), deci nimic din ce tastați nu ajunge la celelalte. Se reia după ce se răspunde la acea cerere.",
   "store.aShell": "un shell",
@@ -7544,7 +7731,7 @@ export const LINES: LanguageFile["LINES"] = {
   "store.theWindowIsTooNarrow":
     "Fereastra este prea îngustă ca să pună inspectorul lângă terminal fără să ducă terminalul sub 80 de coloane. Lărgiți fereastra și inspectorul revine dacă era deschis.",
   "store.theAgentsSurfaceIsThe":
-    "Suprafața Agents este Thread-ul, deci inspectorul nu are ce adăuga lângă ea. Se deschide pe orice altă suprafață.",
+    "Suprafața Agenți este Thread-ul, deci inspectorul nu are ce adăuga lângă ea. Se deschide pe orice altă suprafață.",
   "store.sWorktreeIsNotOn":
     "Worktree-ul lui {title}, {worktree}, nu mai este pe disc, deci nu s-a deschis niciun terminal acolo. {reason}",
   "store.nothingToDetachThisPane": "Nimic de detașat: acest panou este singurul din fila lui.",
@@ -7602,7 +7789,7 @@ export const LINES: LanguageFile["LINES"] = {
   "store.openProjectDirectoryInThe":
     "Deschideți „Directorul proiectului” în paleta de comenzi ca să îl citiți.",
   "store.itsTriggersAreAlreadyMatching":
-    "{n, plural, one {# trigger al lui potrivește} few {# trigger-e ale lui potrivesc} other {# de trigger-e ale lui potrivesc}} deja output-ul acestui proiect, ceea ce nu rulează nimic; ce acoperă activarea acolo sunt comenzile pe care le rulează și Thread-urile pe care le pornesc.",
+    "{n, plural, one {# trigger al lui se potrivește} few {# trigger-e ale lui se potrivesc} other {# de trigger-e ale lui se potrivesc}} deja cu output-ul acestui proiect, ceea ce nu rulează nimic; ce acoperă activarea acolo sunt comenzile pe care le rulează și Thread-urile pe care le pornesc.",
   "store.itsPolicyYamlHas1":
     "policy.yaml al lui are 1 regulă care refuză sau întreabă, care nu așteaptă ca acest director să fie activat. Setări, Aprobări spune dacă este în vigoare.",
   "store.itsPolicyYamlHasRules":
@@ -7665,52 +7852,53 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.startAThread": "porniți un Thread",
   "triggers.startThreads": "porniți {startThread} Thread-uri",
   "triggers.triggerMatchedAndItComes":
-    "Trigger-ul „{triggerName}” a potrivit și vine din directorul .tervin/ al acestui proiect, care este {because}. A cerut să {asked}. Tervin nu a făcut-o.",
+    "Trigger-ul „{triggerName}” s-a potrivit și vine din directorul .tervin/ al acestui proiect, care este {because}. A cerut să {asked}. Tervin nu a făcut-o.",
   "triggers.noOtherTriggerRunsA":
-    "Niciun alt trigger nu rulează o comandă în acel panou în locul lui până când comanda în care a potrivit nu se termină.",
+    "Niciun alt trigger nu rulează o comandă în acel panou în locul lui până când comanda în care s-a potrivit nu se termină.",
   "triggers.triggerMatchedAgainWhileIt":
-    "Trigger-ul „{triggerName}” a potrivit din nou cât încă aștepta să se termine comanda în care a potrivit, deci `{first}` nu a fost trimisă de două ori. Se rulează o singură comandă pentru comanda care a potrivit, nu câte una pentru fiecare linie din ea.",
+    "Trigger-ul „{triggerName}” s-a potrivit din nou cât încă aștepta să se termine comanda în care s-a potrivit, deci `{first}` nu a fost trimisă de două ori. Se rulează o singură comandă pentru comanda care s-a potrivit, nu câte una pentru fiecare linie din ea.",
   "triggers.triggerMatchedAgainWhileThe":
-    "Trigger-ul „{triggerName}” a potrivit din nou cât comanda pe care a rulat-o data trecută încă rula, deci `{first}` nu a fost rulată a doua oară.",
+    "Trigger-ul „{triggerName}” s-a potrivit din nou cât comanda pe care a rulat-o data trecută încă rula, deci `{first}` nu a fost rulată a doua oară.",
   "triggers.triggerMatchedAgainWithinSeconds":
-    "Trigger-ul „{triggerName}” a potrivit din nou în {round} secunde de la propria rulare, deci `{first}` nu a fost rulată din nou. Aceasta oprește un trigger să se declanșeze pe output-ul comenzii pe care a rulat-o.",
+    "Trigger-ul „{triggerName}” s-a potrivit din nou în {round} secunde de la propria rulare, deci `{first}` nu a fost rulată din nou. Aceasta oprește un trigger să se declanșeze pe output-ul comenzii pe care a rulat-o.",
   "triggers.triggerMatchedInAPane":
-    "Trigger-ul „{triggerName}” a potrivit într-un panou care nu mai este deschis, deci `{first}` nu a fost rulată.",
+    "Trigger-ul „{triggerName}” s-a potrivit într-un panou care nu mai este deschis, deci `{first}` nu a fost rulată.",
   "triggers.triggerMatchedAndThatPane":
-    "Trigger-ul „{triggerName}” a potrivit, iar acel panou este rezervat unui trigger din .tervin/ al acestui proiect a cărui comandă a fost reținută, până când comanda în care a potrivit se termină, deci `{first}` nu a fost trimisă în locul lui.",
+    "Trigger-ul „{triggerName}” s-a potrivit, iar acel panou este rezervat unui trigger din .tervin/ al acestui proiect a cărui comandă a fost reținută, până când comanda în care s-a potrivit se termină, deci `{first}` nu a fost trimisă în locul lui.",
   "triggers.triggerMatchedAndTervinIs":
-    "Trigger-ul „{triggerName}” a potrivit, iar Tervin rulează deja ceva la promptul acelui panou, deci `{first}` nu a fost trimisă.",
+    "Trigger-ul „{triggerName}” s-a potrivit, iar Tervin rulează deja ceva la promptul acelui panou, deci `{first}` nu a fost trimisă.",
   "triggers.triggerMatchedAndThePane":
-    "Trigger-ul „{triggerName}” a potrivit, iar panoul în care a potrivit nu a raportat nicio limită de comandă: un panou în `ssh` sau unul al cărui shell nu are integrare Tervin. Tervin nu poate spune dacă acel panou este la un prompt, deci `{first}` nu a fost tastată în el.",
+    "Trigger-ul „{triggerName}” s-a potrivit, iar panoul în care s-a potrivit nu a raportat nicio limită de comandă: un panou în `ssh` sau unul al cărui shell nu are integrare Tervin. Tervin nu poate spune dacă acel panou este la un prompt, deci `{first}` nu a fost tastată în el.",
   "triggers.triggerWaitedMinutesAndDid":
-    "Trigger-ul „{triggerName}” a așteptat {round} minute și nu a văzut comanda în care a potrivit ajungând la un prompt, deci `{first}` nu a fost trimisă. Tervin tastează comanda unui trigger la un prompt și nicăieri altundeva.",
+    "Trigger-ul „{triggerName}” a așteptat {round} minute și nu a văzut comanda în care s-a potrivit ajungând la un prompt, deci `{first}` nu a fost trimisă. Tervin tastează comanda unui trigger la un prompt și nicăieri altundeva.",
   "triggers.triggerCouldNotWatchFor":
-    "Trigger-ul „{triggerName}” nu a putut urmări terminarea comenzii în care a potrivit, deci `{first}` nu a fost trimisă: {reason}",
+    "Trigger-ul „{triggerName}” nu a putut urmări terminarea comenzii în care s-a potrivit, deci `{first}` nu a fost trimisă: {reason}",
   "triggers.triggerMatchedInAPane2":
-    "Trigger-ul „{triggerName}” a potrivit într-un panou care a fost închis înainte să se termine comanda în care a potrivit, deci `{first}` nu a fost rulată.",
+    "Trigger-ul „{triggerName}” s-a potrivit într-un panou care a fost închis înainte să se termine comanda în care s-a potrivit, deci `{first}` nu a fost rulată.",
   "triggers.triggerWaitedForTheCommand":
-    "Trigger-ul „{triggerName}” a așteptat să se termine comanda în care a potrivit, iar până atunci Tervin rula altceva la promptul acelui panou, deci `{first}` nu a fost trimisă.",
+    "Trigger-ul „{triggerName}” a așteptat să se termine comanda în care s-a potrivit, iar până atunci Tervin rula altceva la promptul acelui panou, deci `{first}` nu a fost trimisă.",
   "triggers.triggerCouldNotBeRun":
     "Trigger-ul „{triggerName}” nu a putut fi rulat: {reason} Nu se știe dacă `{first}` a ajuns la panou.",
   "triggers.triggerAsksToStartA":
-    "Trigger-ul „{triggerName}” cere să pornească un Thread și nu cere să atașeze output-ul pe care l-a potrivit, deci nu s-a pornit nimic și nimic nu a părăsit această mașină. Acea acțiune atașează output-ul comenzii în care a potrivit și o face doar pentru un trigger care spune asta.",
+    "Trigger-ul „{triggerName}” cere să pornească un Thread și nu cere să atașeze output-ul cu care s-a potrivit, deci nu s-a pornit nimic și nimic nu a părăsit această mașină. Acea acțiune atașează output-ul comenzii în care s-a potrivit și o face doar pentru un trigger care spune asta.",
   "triggers.triggerAsksToStartA2":
-    "Trigger-ul „{triggerName}” cere să pornească un Thread cu output-ul comenzii potrivite atașat, iar panoul în care a potrivit nu a raportat nicio limită de comandă: un panou în `ssh` sau unul al cărui shell nu are integrare Tervin. Nu există output stocat de atașat, deci nu s-a pornit niciun Thread.",
+    "Trigger-ul „{triggerName}” cere să pornească un Thread cu output-ul comenzii potrivite atașat, iar panoul în care s-a potrivit nu a raportat nicio limită de comandă: un panou în `ssh` sau unul al cărui shell nu are integrare Tervin. Nu există output stocat de atașat, deci nu s-a pornit niciun Thread.",
   "triggers.triggerMatchedAgainWhileIt2":
-    "Trigger-ul „{triggerName}” a potrivit din nou cât aștepta deja să se termine comanda în care a potrivit. Se pornește un singur Thread pentru acea comandă, nu câte unul pentru fiecare linie care a potrivit.",
+    "Trigger-ul „{triggerName}” s-a potrivit din nou cât aștepta deja să se termine comanda în care s-a potrivit. Se pornește un singur Thread pentru acea comandă, nu câte unul pentru fiecare linie care s-a potrivit.",
   "triggers.triggerStartedAThreadLess":
     "Trigger-ul „{triggerName}” a pornit un Thread acum mai puțin de {round} secunde, deci nu a pornit altul pentru această comandă. Aceasta oprește ca o buclă de comenzi eșuate să devină câte un agent pentru fiecare.",
   "triggers.triggerWaitedMinutesAndDid2":
-    "Trigger-ul „{triggerName}” a așteptat {round} minute și nu a văzut terminându-se comanda în care a potrivit, deci nu s-a pornit niciun Thread și nu s-a trimis nimic.",
+    "Trigger-ul „{triggerName}” a așteptat {round} minute și nu a văzut terminându-se comanda în care s-a potrivit, deci nu s-a pornit niciun Thread și nu s-a trimis nimic.",
   "triggers.triggerCouldNotWatchFor2":
-    "Trigger-ul „{triggerName}” nu a putut urmări terminarea comenzii în care a potrivit, deci nu s-a pornit niciun Thread: {reason}",
+    "Trigger-ul „{triggerName}” nu a putut urmări terminarea comenzii în care s-a potrivit, deci nu s-a pornit niciun Thread: {reason}",
   "triggers.triggerCouldNotReadThe":
     "Trigger-ul „{triggerName}” nu a putut citi output-ul comenzii `{command}`, deci nu s-a pornit niciun Thread: {reason}",
   "triggers.triggerStartedAThreadWith":
     "Trigger-ul „{triggerName}” a pornit un Thread cu output-ul comenzii `{command}` atașat.",
   "triggers.triggerCouldNotStartA":
     "Trigger-ul „{triggerName}” nu a putut porni un Thread pentru `{command}`: {reason}",
-  "triggers.triggerHasMatchedLinesThe": "Trigger-ul „{name}” a potrivit {n} linii. Cea mai recentă: {line}",
+  "triggers.triggerHasMatchedLinesThe":
+    "Trigger-ul „{name}” s-a potrivit cu {n} linii. Cea mai recentă: {line}",
   "triggers.markTheMatchedLine": "marcați linia potrivită",
   "triggers.saySoInTheNotice2": "spuneți asta în bara de notificări",
   "triggers.noteTheMatchOnThe2": "notați potrivirea pe Block",
@@ -7719,7 +7907,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.notPerformed": "{highlight} (neefectuat)",
   "triggers.withTheOutputAttached": "{startThread} cu output-ul atașat",
   "triggers.notStartedNoOutputAttached": "{startThread} (nepornit: niciun output atașat)",
-  "triggers.nothingThisTriggerMatchesIn": "nimic: acest trigger potrivește în tăcere",
+  "triggers.nothingThisTriggerMatchesIn": "nimic: acest trigger se potrivește în tăcere",
   "triggers.whenOutputMatches": "când output-ul se potrivește cu /{pattern}/ · {trigger}",
   "triggers.waiting": "în așteptare",
   "triggers.aCommandThisTriggerAsked":
@@ -7729,13 +7917,15 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.notRunning": "nu rulează",
   "triggers.inForce": "în vigoare",
   "triggers.commandsItRuns":
-    "{n, plural, one {# comandă} few {# comenzi} other {# de comenzi}} pe care le rulează",
+    "{n, plural, one {# comandă pe care o rulează} few {# comenzi pe care le rulează} other {# de comenzi pe care le rulează}}",
   "triggers.threadsItStarts":
-    "{n, plural, one {# Thread} few {# Thread-uri} other {# de Thread-uri}} pe care le pornește",
+    "{n, plural, one {# Thread pe care îl pornește} few {# Thread-uri pe care le pornește} other {# de Thread-uri pe care le pornește}}",
   "triggers.withheldThisProjectsTervinIs":
-    "Reținut: {held}. .tervin/ al acestui proiect este aprobat, iar acest trigger a fost citit din alte fișiere decât cele aprobate, pe care Tervin le încarcă singur în câteva secunde. Tiparul potrivește acum, ceea ce nu rulează nimic.",
-  "triggers.offUntilThisProjectsTervin":
-    "Dezactivat până când .tervin/ al acestui proiect este aprobat{again}: {held}. Tiparul potrivește acum, ceea ce nu rulează nimic.",
+    "Reținut: {held}. .tervin/ al acestui proiect este aprobat, iar acest trigger a fost citit din alte fișiere decât cele aprobate, pe care Tervin le încarcă singur în câteva secunde. Tiparul se potrivește acum, ceea ce nu rulează nimic.",
+  "triggers.offUntilApproved":
+    "Dezactivat până când .tervin/ al acestui proiect este aprobat: {held}. Tiparul se potrivește acum, ceea ce nu rulează nimic.",
+  "triggers.offUntilApprovedAgain":
+    "Dezactivat până când .tervin/ al acestui proiect este aprobat din nou: {held}. Tiparul se potrivește acum, ceea ce nu rulează nimic.",
   "viewport.linesBelow": "{n, plural, one {# linie} few {# linii} other {# de linii}} mai jos",
   "dictationMark.esc": "esc",
   "sidebar.tervin": "Tervin",
@@ -7763,30 +7953,29 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.startsOne": "pornește unul.",
   "agents.historyUnderMoreInThe": "Istoric, sub „Mai mult” în bara laterală,",
   "agents.holdsThemUnderDecisions": "le păstrează sub Decizii.",
-  "agents.agents": "Agents",
+  "agents.agents": "Agenți",
   "phases.circuitBreaker": "{state}, întrerupător de circuit",
   "phases.sinceCircuitBreaker": "{state} din {day}{at}, întrerupător de circuit",
-  "phases.circuitBreakerSessionOpenCb":
-    "sesiune de întrerupător de circuit deschisă; `cb` nu a putut fi întrebat",
+  "phases.circuitBreakerSessionOpenCb": "sesiune circuit-breaker deschisă; `cb` nu a putut fi întrebat",
   "board.board": "Board",
   "board.newTask": "Task nou",
-  "board.theBoardCouldNotBe": "Tabla nu a putut fi citită",
-  "board.readTheBoardAgain": "Citiți tabla din nou",
-  "board.nothingOnTheBoardYet": "Nimic pe tablă încă.",
-  "board.openSpecs": "Deschideți Specs",
+  "board.theBoardCouldNotBe": "Board-ul nu a putut fi citit",
+  "board.readTheBoardAgain": "Citiți din nou board-ul",
+  "board.nothingOnTheBoardYet": "Nimic pe board încă.",
+  "board.openSpecs": "Deschideți Spec-urile",
   "board.aTaskIsOnePiece":
-    "Un Task este o bucată de muncă delegată: un spec scris de cineva, un Role și un branch pe care rulează. Specs sunt fișierele din .tervin/specs/ ale acestui proiect și cele ale spec-kit din specs/. Aprobarea unui plan sau importul unui tasks.md sub Specs înregistrează aici Task-urile lui, iar „Task nou” de mai sus înregistrează unul.",
+    "Un Task este o bucată de muncă delegată: un spec scris de cineva, un Role și un branch pe care rulează. Spec-urile sunt fișierele din .tervin/specs/ ale acestui proiect și cele ale spec-kit din specs/. Aprobarea unui plan sau importul unui tasks.md la Spec-uri înregistrează aici Task-urile lui, iar „Task nou” de mai sus înregistrează unul.",
   "board.deleteThisTask": "Ștergeți acest Task?",
   "board.goesWithItsTransitionsIts":
     "{key} dispare, cu tranzițiile, verdictele și orice cerere de gate care stă pe el. Rândurile lui din Ledger sunt sigilate și rămân. Nimic de aici nu se poate anula.",
   "board.goesWithItsAcceptanceCriteria":
     "{key} dispare, cu {criteria} criterii de acceptare, tranzițiile, verdictele și orice cerere de gate care stă pe el. Rândurile lui din Ledger sunt sigilate și rămân. Nimic de aici nu se poate anula.",
   "board.archiveKeepsTheCardAnd":
-    "Arhivarea păstrează cardul și tot ce a înregistrat și îl scoate de pe tablă.",
+    "Arhivarea păstrează cardul și tot ce a înregistrat și îl scoate de pe board.",
   "board.keepIt": "Păstrați-l",
   "board.delete": "Ștergeți",
   "newTask.theOpenProjectHasNot":
-    "Proiectul deschis nu a fost citit încă, deci nu există o tablă pe care să se înregistreze.",
+    "Proiectul deschis nu a fost citit încă, deci nu există un board pe care să se înregistreze.",
   "newTask.filed": "{key} înregistrat.",
   "hostBoard.title": "Board-ul unui folder de pe {host}",
   "hostBoard.mac": "Arătați Board-ul acestui Mac",
@@ -7857,16 +8046,17 @@ export const LINES: LanguageFile["LINES"] = {
   "board.archive": "Arhivați",
   "board.isArchivedEverythingItRecorded": "{key} este arhivat. Tot ce a înregistrat este păstrat.",
   "board.delete2": "Ștergeți",
-  "board.filedACopyOf": "S-a înregistrat {key}, o copie a {key2}.",
+  "board.filedACopyOf": "S-a înregistrat {key}, o copie a lui {key2}.",
   "board.filedACopyOfWith":
-    "S-a înregistrat {key}, o copie a {key2} cu cele {n} criterii de acceptare ale sale, niciunul îndeplinit.",
+    "S-a înregistrat {key}, o copie a lui {key2} cu cele {n} criterii de acceptare ale sale, niciunul îndeplinit.",
   "board.hasMovedOnSinceIts": "{key} a avansat de când i s-au oprit verificările. Nu s-a trimis nimic.",
   "board.isSentBack": "{key} este trimis înapoi.",
   "board.clarifying": "Se clarifică",
   "board.ofCriteriaMet": "{met} din {n} criterii îndeplinite",
   "board.openQuestionsOn":
     "{n, plural, one {# întrebare deschisă} few {# întrebări deschise} other {# de întrebări deschise}} la {spec}",
-  "board.onGithub": "#{number} {entry} pe GitHub",
+  "board.issueOpen": "#{number} deschisă pe GitHub",
+  "board.issueClosed": "#{number} închisă pe GitHub",
   "board.port": "Portul {port}",
   "board.on": "pe {alias}",
   "board.noAgentIsOnThis": "Niciun agent nu lucrează aici la acest Task; un clic îl selectează.",
@@ -7877,7 +8067,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.noReasonWasRecorded": "nu a fost înregistrat niciun motiv",
   "board.noDestinationColumnIsAvailable": "Nicio coloană de destinație nu este disponibilă acum.",
   "board.youCanDropThisCard": "Puteți lăsa acest card în: {availableColumns}.",
-  "board.cannotDropInto": "Nu se poate lăsa în {column}: {reason}{punctuation}",
+  "board.cannotDropInto": "Nu se poate plasa în {column}: {reason}{punctuation}",
   "board.startedWithAProblem": "pornit, cu o problemă",
   "board.didNotStart": "nu a pornit",
   "board.lane": "Lane {lane} {what}: {said}",
@@ -7934,9 +8124,9 @@ export const LINES: LanguageFile["LINES"] = {
   "fleet.handoff": "handoff",
   "fleet.spec": "SPEC {specById}",
   "history.noBlocksMatchThisFilter": "Niciun Block nu se potrivește cu acest filtru.",
-  "history.clearFilters": "Goliți filtrele",
+  "history.clearFilters": "Ștergeți filtrele",
   "history.clearTheSearchBoxAbove":
-    "Goliți caseta de căutare de mai sus sau dezactivați etichetele de lângă ea; oricare dintre ele poate ține lista goală.",
+    "Goliți caseta de căutare de mai sus sau dezactivați filtrele de lângă ea; oricare dintre ele poate ține lista goală.",
   "history.noBlocksYet": "Niciun Block încă.",
   "history.newTabInTheCommand": "„Filă nouă” din paleta de comenzi",
   "history.opensAShellAndEach":
@@ -7953,11 +8143,11 @@ export const LINES: LanguageFile["LINES"] = {
   "promptsAbout.retention": "Păstrare",
   "promptsAbout.commands": "Comenzile",
   "promptsAbout.andTheOutputRecordedIn":
-    ", și output-ul înregistrat în block-urile lor, sunt păstrate. Sunt mici și rămân utile ani de zile.",
+    ", și output-ul înregistrat în Block-urile lor, sunt păstrate. Sunt mici și rămân utile ani de zile.",
   "promptsAbout.prompts": "Prompturile",
   "promptsAbout.withTheRestOfThe":
     ", împreună cu restul istoricului agenților, output-ul salvat al panourilor și jurnalul de audit, expiră după o perioadă, treizeci de zile implicit, pentru că o transcriere este mare și încetează repede să fie utilă. Controlul este în josul listei.",
-  "ledger.noRowsInTheLedger": "Niciun rând în registru.",
+  "ledger.noRowsInTheLedger": "Niciun rând în Ledger.",
   "ledger.you": "Dumneavoastră",
   "ledger.notKnown": "Necunoscut",
   "ledger.exit": "cod de ieșire {exitCode}",
@@ -7970,14 +8160,15 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.tervin": "Tervin",
   "ledger.all": "Toate",
   "ledger.agents": "Agenți",
-  "ledger.notYou": "Nu dumneavoastră",
+  "ledger.notYou": "Alții decât dumneavoastră",
   "ledger.couldntStop": "Nu s-a putut opri",
   "ledger.stopped": "Oprit",
   "ledger.failed": "Eșuat",
   "ledger.newTabInTheCommand": "„Filă nouă” din paleta de comenzi",
   "ledger.opensAShellCommandsAnd":
     "deschide un shell; comenzile și refuzurile apar aici pe măsură ce se termină.",
-  "ledger.oneCommandOrOneAgent": "O comandă sau o tură de agent, fiecare rând sigilând pe cel dinaintea lui.",
+  "ledger.oneCommandOrOneAgent":
+    "O comandă sau o tură de agent, fiecare rând sigilându-l pe cel dinaintea lui.",
   "ledger.tamperEvidentNotSignedAnything":
     "Manipularea se vede, dar nu este semnat. Orice poate scrie în această bază de date poate și să-i sigileze din nou fiecare rând.",
   "ledger.who": "Cine",
@@ -8039,10 +8230,11 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.holds": "Conține",
   "branchPull.thisCloneHasNotSeen":
     "Această clonă nu a văzut {into} pe origin, deci nu poate spune ce commit-uri.",
-  "branchPull.thatDoesNotHave": "{count} pe care {into} nu le are",
+  "branchPull.commitsMissingThere":
+    "{n, plural, one {# commit} few {# commit-uri} other {# de commit-uri}} pe care {into} nu {n, plural, one {îl} few {le} other {le}} are",
   "branchPull.olderOnesToo": "Încă {n} mai vechi.",
-  "branchPull.onHereAreNotOn":
-    "{commits} pe {from} de aici {n, plural, one {nu este pe origin, deci nu este în acesta.} few {nu sunt pe origin, deci nu sunt în acesta.} other {nu sunt pe origin, deci nu sunt în acesta.}}{push}",
+  "branchPull.commitsNotOnOrigin":
+    "{n, plural, one {# commit} few {# commit-uri} other {# de commit-uri}} pe {from} de aici {n, plural, one {nu este pe origin, deci nu este în acesta.} few {nu sunt pe origin, deci nu sunt în acesta.} other {nu sunt pe origin, deci nu sunt în acesta.}}{push}",
   "branchPull.openingThePullRequest": "Se deschide pull request-ul",
   "branchPull.createPullRequest": "Creați pull request",
   "branchPull.ghDidNotSayWhich": "gh nu a spus ce pull request a deschis.",
@@ -8067,6 +8259,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.nothingNamed": "nimic numit",
   "breaker.blames": "dă vina pe {blames}",
   "breaker.cites": "citează {cites}",
+  "breaker.undocumented": "nedocumentat: {what}",
+  "breaker.acknowledged": "confirmată",
   "breaker.citesNothing": "nu citează nimic",
   "breaker.verdict": "verdict {verdict}",
   "breaker.claimReportedByTheAgent":
@@ -8083,12 +8277,12 @@ export const LINES: LanguageFile["LINES"] = {
     "„Încheiați” închide această sesiune, iar circuit-breaker nu mai ține aici agenții într-o fază.",
   "changes.noAgentReportedChangingThis":
     "Niciun agent nu a raportat că a modificat acest fișier. Editările din copia proprie a repository-ului unui agent sau dintr-o comandă de shell nu lasă nicio înregistrare aici. Tervin nu ghicește un autor.",
-  "changes.authoredByInThread": "{uncommitted}. Autor {runtimeName} în thread-ul {threadId}.",
-  "changes.alsoChangedByInThread": "Modificat și de {runtimeName} în thread-ul {threadId}.",
+  "changes.authoredByInThread": "{uncommitted}. Autor {runtimeName} în Thread-ul {threadId}.",
+  "changes.alsoChangedByInThread": "Modificat și de {runtimeName} în Thread-ul {threadId}.",
   "changes.thisIsYourProjectDirectory":
     "Acesta este directorul proiectului dumneavoastră, nu o copie a repository-ului dată unui agent, deci nu l-a scris niciun Thread căruia să i se trimită.",
   "changes.noThreadIsRecordedFor":
-    "Niciun Thread nu este înregistrat pentru acest set de modificări, deci nu există căruia să i se trimită.",
+    "Niciun Thread nu este înregistrat pentru acest set de modificări, deci nu există cui să i se trimită.",
   "changes.theThreadThatWroteThis":
     "Thread-ul care a scris acest set de modificări nu rulează în această fereastră.",
   "changes.tervinObservesThisThreadIn":
@@ -8141,14 +8335,14 @@ export const LINES: LanguageFile["LINES"] = {
   "comments.sendCommentsTo":
     "Trimiteți {n, plural, one {# comentariu} few {# comentarii} other {# de comentarii}} către {to}",
   "comments.sendComments": "Trimiteți comentariile",
-  "commit.readingWhatIsStaged": "Se citește ce este în stage.",
+  "commit.readingWhatIsStaged": "Se citește ce este în index.",
   "commit.nothingIsStagedAcceptA":
-    "Nimic nu este în stage. Acceptați un fișier sau un hunk la „Modificări” sau folosiți git add într-un panou: un fișier pe care git nu îl urmărește încă poate fi adăugat doar acolo.",
+    "Nimic nu este în index. Acceptați un fișier sau un hunk la „Modificări” sau folosiți git add într-un panou: un fișier pe care git nu îl urmărește încă poate fi adăugat doar acolo.",
   "commit.on": ", pe {branch}",
   "commit.onNoBranch": ", pe niciun branch",
   "commit.as": ", ca {author}",
   "commit.thisIsWhatTheCommit":
-    "Aceasta este ce ia commit-ul{branch}{author}. Modificările care nu sunt în stage rămân cum sunt.",
+    "Iată ce ia commit-ul{branch}{author}. Modificările care nu sunt în index rămân cum sunt.",
   "commit.noBranch": "niciun branch",
   "commit.committing": "Se face commit",
   "commit.commit": "Commit",
@@ -8159,7 +8353,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commit.isFetchedFromAnotherAddress":
     "{remote} este preluat de la altă adresă decât cea la care merge aceasta, deci această clonă nu poate spune ce este acolo. {n, plural, one {# commit de aici nu este} few {# commit-uri de aici nu sunt} other {# de commit-uri de aici nu sunt}} pe cel pe care îl preia.",
   "commit.thisCloneHasNotSeen":
-    "Această clonă nu a văzut {branch} pe {remote}, deci push-ul îl creează, dacă nu este acolo între timp. {count}",
+    "Această clonă nu a văzut {branch} pe {remote}, deci push-ul îl creează, în afară de cazul în care există deja acolo. {count}",
   "commit.thisAddsToLastSeen": "Aceasta adaugă la {to}, văzut ultima oară la {known}. {count}",
   "commit.remote": "Remote",
   "commit.branch": "Branch",
@@ -8167,12 +8361,12 @@ export const LINES: LanguageFile["LINES"] = {
   "commit.upstream": "Upstream",
   "commit.noneYetThePushSets": "niciunul încă; push-ul îl setează pe {to}",
   "commit.whichThisDoesNotPush": "{upstream}, către care aceasta nu face push",
-  "commit.olderOnesGoToo": "Pleacă și {n} mai vechi.",
+  "commit.olderOnesGoToo": "Se trimit și {n} mai vechi.",
   "commit.pushing": "Se face push",
   "commit.pushTo": "Push către {to}",
   "commit.gitIsRunningWithYour2":
     "git rulează, cu hook-urile dumneavoastră. Tervin îl oprește după 10 minute.",
-  "commit.pushedAtTo": "S-a făcut push la {branch} la {head} către {to}.{pushed}",
+  "commit.pushedAtTo": "S-a făcut push la {branch}, la {head}, către {to}.{pushed}",
   "commit.chooseABranchOrType": "Alegeți un branch sau tastați un branch, o etichetă sau un commit.",
   "commit.readingWhatChangedSince": "Se citește ce s-a schimbat de la {against}.",
   "commit.noFileCommittedHereDiffers":
@@ -8182,12 +8376,16 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.andMore": "{list} și încă {n}",
   "conflicts.isMarkedResolved": "{path} este marcat ca rezolvat.",
   "conflicts.writtenStillHasSomethingTo": "Scris. {path} mai are ceva de rezolvat.",
-  "conflicts.takeAllOf": "Luați tot din {kind}",
-  "conflicts.deleteItAsDid": "Ștergeți-l, cum a făcut {kind}",
-  "conflicts.takesAllOfFrom": "ia tot {path} din {kind}",
-  "conflicts.deletes": "șterge {path}",
-  "conflicts.thisTheOtherSidesChanges":
-    "Aceasta {exists}. Modificările celeilalte părți la el și tot ce s-a rezolvat în el până acum se pierd.",
+  "conflicts.ours.takeAll": "Luați tot din a noastră",
+  "conflicts.ours.deleteIt": "Ștergeți-l, cum a făcut a noastră",
+  "conflicts.ours.takesAll":
+    "Aceasta ia tot {path} din a noastră. Modificările celeilalte părți la el și tot ce s-a rezolvat în el până acum se pierd.",
+  "conflicts.theirs.takeAll": "Luați tot din a lor",
+  "conflicts.theirs.deleteIt": "Ștergeți-l, cum a făcut a lor",
+  "conflicts.theirs.takesAll":
+    "Aceasta ia tot {path} din a lor. Modificările celeilalte părți la el și tot ce s-a rezolvat în el până acum se pierd.",
+  "conflicts.deletesFile":
+    "Aceasta șterge {path}. Modificările celeilalte părți la el și tot ce s-a rezolvat în el până acum se pierd.",
   "conflicts.markResolvedAsItIs": "Marcați ca rezolvat așa cum este",
   "conflicts.thisTakesAsItIs": "Aceasta ia {path} așa cum este acum pe disc.",
   "conflicts.thisFileIsNotText": "Acest fișier nu este text, deci se rezolvă în întregime.",
@@ -8195,9 +8393,9 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.ours": "A noastră",
   "conflicts.bothStartedFrom": "Ambele au pornit de la",
   "conflicts.theirs": "A lor",
-  "conflicts.takeOurs": "Luați a noastră",
-  "conflicts.takeTheirs": "Luați a lor",
-  "conflicts.takeBoth": "Luați ambele",
+  "conflicts.takeOurs": "Luați-o pe a noastră",
+  "conflicts.takeTheirs": "Luați-o pe a lor",
+  "conflicts.takeBoth": "Luați-le pe ambele",
   "conflicts.edit": "Editați",
   "conflicts.whatHoldsInPlaceOf": "Ce conține {path} în locul blocului {block}",
   "conflicts.conflict": "Conflict",
@@ -8210,16 +8408,24 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.inARebaseOursIs":
     "Într-un rebase, „a noastră” este locul peste care sunt reaplicate commit-urile, iar „a lor” este commit-ul reaplicat.",
   "conflicts.oursIsWhatWasHere": "„A noastră” este ce era aici, iar „a lor” este ce a venit.",
-  "conflicts.continueThe": "Continuați {word}-ul",
-  "conflicts.gitGoesOnWithThe":
-    "Git continuă {word}-ul și face commit la ce este rezolvat aici, cu mesajul pe care l-a pregătit.",
   "conflicts.itThenRuns": "Apoi rulează: {runs}",
-  "conflicts.theWentOn": "{word}-ul a continuat.",
-  "conflicts.abortThe": "Abandonați {word}-ul",
-  "conflicts.thisPutsBackToBefore":
-    "Aceasta readuce {checkout} la starea de dinainte de {word}. Fiecare rezolvare se pierde",
   "conflicts.andSoIsAnythingUncommitted": ", la fel și tot ce este fără commit în {lost}.",
-  "conflicts.theWasAborted": "{word}-ul a fost abandonat.",
+  "conflicts.rebase.continue": "Continuați rebase-ul",
+  "conflicts.rebase.goesOn":
+    "Git continuă rebase-ul și face commit la ce este rezolvat aici, cu mesajul pe care l-a pregătit.",
+  "conflicts.rebase.wentOn": "Rebase-ul a continuat.",
+  "conflicts.rebase.abort": "Abandonați rebase-ul",
+  "conflicts.rebase.putsBack":
+    "Aceasta readuce {checkout} la starea de dinainte de rebase. Fiecare rezolvare se pierde",
+  "conflicts.rebase.aborted": "Rebase-ul a fost abandonat.",
+  "conflicts.merge.continue": "Continuați merge-ul",
+  "conflicts.merge.goesOn":
+    "Git continuă merge-ul și face commit la ce este rezolvat aici, cu mesajul pe care l-a pregătit.",
+  "conflicts.merge.wentOn": "Merge-ul a continuat.",
+  "conflicts.merge.abort": "Abandonați merge-ul",
+  "conflicts.merge.putsBack":
+    "Aceasta readuce {checkout} la starea de dinainte de merge. Fiecare rezolvare se pierde",
+  "conflicts.merge.aborted": "Merge-ul a fost abandonat.",
   "conflicts.whatYouTypedForWhich":
     "Ce ați tastat pentru {path}, care s-a schimbat între timp. Copiați-l ca să îl folosiți.",
   "conflicts.conflictsCouldNotBeRead": "Conflictele nu au putut fi citite: {problem}",
@@ -8271,7 +8477,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Trimite acest diff ({n, plural, one {# fișier} few {# fișiere} other {# de fișiere}}) către {program}. Acel program îl poate trimite în altă parte.",
   "findings.theProjectDirectory": "directorul proiectului",
   "findings.theChangeAgainstHeadStaged":
-    "Modificarea față de HEAD, în stage și în afara lui la un loc, exact cum va fi trimisă:",
+    "Modificarea față de HEAD, din index și din afara lui la un loc, exact cum va fi trimisă:",
   "findings.itIsHandedTheseArguments":
     "Primește aceste argumente, acest diff pe intrarea standard, directorul de mai sus, HOME și PATH=/usr/bin:/bin:/usr/sbin:/sbin. Rulează ca dumneavoastră, poate citi fișierele și poate ajunge singur în rețea și nu are limită de timp. „Opriți” încheie procesul pornit de Tervin, nu unul pe care îl pornește în fundal.",
   "findings.perRun": "conform {name}, rularea {id}",
@@ -8320,7 +8526,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubTookTheMergeAnd":
     "GitHub a primit merge-ul și nu îl raportează încă drept făcut. „Reîmprospătați” îl citește din nou.",
   "pullRequest.noThreadIsRecordedFor":
-    "Niciun Thread nu este înregistrat pentru acest Task, deci nu există căruia să i se trimită.",
+    "Niciun Thread nu este înregistrat pentru acest Task, deci nu există cui să i se trimită.",
   "pullRequest.thisTasksThreadIsNot": "Thread-ul acestui Task nu rulează în această fereastră.",
   "pullRequest.tervinObservesThisThreadIn":
     "Tervin observă acest Thread într-un panou și nu poate trimite către el.",
@@ -8341,7 +8547,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{view} Faceți-i push la „Commit și push”, în copia repository-ului acestui Task, sau cu git push -u origin {branch}.",
   "pullRequest.thePullRequestCouldNot": "Pull request-ul nu a putut fi citit",
   "pullRequest.theBranchIsOnOrigin":
-    "Branch-ul este pe origin, iar dacă are un pull request deschis nu a putut fi citit",
+    "Branch-ul este pe origin, dar nu s-a putut citi dacă are un pull request deschis",
   "pullRequest.theTasksBranchCouldNot": "Branch-ul Task-ului nu a putut fi citit",
   "pullRequest.theBranchThePullRequest": "Branch-ul în care face merge pull request-ul nu a putut fi citit",
   "pullRequest.pullRequestIsOpenApprove":
@@ -8366,6 +8572,9 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.githubReportsNoReviewThreads": "GitHub nu raportează niciun fir de review.",
   "pullRequest.noAuthor": "Niciun autor",
   "pullRequest.on": "{said} pe {t}, {t2}",
+  "pullRequest.thread.resolved": "rezolvat",
+  "pullRequest.thread.unresolved": "nerezolvat",
+  "pullRequest.thread.outdated": "{state}, depășit",
   "pullRequest.moreCommentsWereNotRead": "Încă {commentsUnread} comentarii nu au fost citite.",
   "pullRequest.sendTheThreadOn": "Trimiteți firul de pe {t}",
   "pullRequest.sendTickedToTheAgent": "Trimiteți agentului cele bifate",
@@ -8375,7 +8584,8 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.mergeIsNotOffered": "„Merge” nu este oferit. {reason}",
   "reach.anUnnamedCommit": "un commit fără nume",
   "reach.dependentsAreNeitherChangedNor":
-    "{n, plural, one {# dependență nu este} few {# dependențe nu sunt} other {# de dependențe nu sunt}} nici modificate, nici testate, din {total} pe care {m, plural, one {le are # simbol modificat} few {le au # simboluri modificate} other {le au # de simboluri modificate}}, conform Proofmesh la snapshot-ul {snapshot} ({commit}).",
+    "{n, plural, one {# dependență nu este nici modificată, nici testată} few {# dependențe nu sunt nici modificate, nici testate} other {# de dependențe nu sunt nici modificate, nici testate}}, din {total} pe care {m, plural, one {le are # simbol modificat} few {le au # simboluri modificate} other {le au # de simboluri modificate}}, conform Proofmesh la snapshot-ul {snapshot} ({commit}).",
+  "reach.unnamed": "fără nume",
   "reach.askingProofmesh": "Se întreabă Proofmesh…",
   "reach.checkWhatThisChangeReaches": "Verificați unde ajunge această modificare (Proofmesh)",
   "reach.proofmeshCouldNotAnswer": "Proofmesh nu a putut răspunde: {problem}",
@@ -8388,13 +8598,13 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.proofmeshFoundNoTestThat": "Proofmesh nu a găsit niciun test care să ajungă la această modificare.",
   "reach.testsThatReachThisChange": "Teste care ajung la această modificare, conform Proofmesh: {tests}.",
   "reach.theListMayMissTests": "Lista poate omite teste: {testsIncomplete}",
-  "reviewVoice.noSheetAndNothingWas": "Nicio fișă și nimic nu s-a trimis: {reason}",
+  "reviewVoice.noSheetAndNothingWas": "Nu există fișă și nu s-a trimis nimic: {reason}",
   "reviewVoice.itDidNotRun": "Nu a rulat: {reason}",
   "reviewVoice.tervinHasNoAnswerAbout":
     "Tervin nu are niciun răspuns despre acest review și poate că a rulat: {reason}",
   "reviewVoice.stopDidNotReachThe": "„Opriți” nu a ajuns la review.",
   "reviewVoice.inReviewVoicesStore": "{stdout} În depozitul review-voice.",
-  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice nu a dat nicio seamă despre rularea {runId}. {out}",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice nu a spus nimic despre rularea {runId}. {out}",
   "reviewVoice.readingTheCommits": "Se citesc commit-urile…",
   "reviewVoice.reviewCommitsWithReviewVoice": "Revizuiți commit-urile cu Review Voice",
   "reviewVoice.reviewAgainstWithReviewVoice": "Revizuiți {head} față de {base} cu review-voice {version}",
@@ -8420,7 +8630,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Oprit după {stoppedAfterSecs} s, deci acestea nu sunt un review întreg.",
   "reviewVoice.onASignal": "la un semnal",
   "reviewVoice.reviewVoiceExitedSoThis":
-    "review-voice a ieșit cu {exit}, deci acesta nu este un review încheiat. {stderr}",
+    "review-voice s-a încheiat cu codul {exit}, deci acesta nu este un review încheiat. {stderr}",
   "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice nu a ridicat nicio constatare",
   "reviewVoice.raised": "{n} ridicate",
   "reviewVoice.heldBack2": ", {n} reținute",
@@ -8443,7 +8653,7 @@ export const LINES: LanguageFile["LINES"] = {
   "rewrite.reword": "Reword",
   "rewrite.drop2": "Drop",
   "rewrite.chooseWhoseCopyOfThe":
-    "Alegeți a cui copie a repository-ului să faceți rebase peste directorul proiectului.",
+    "Alegeți a cui copie a repository-ului primește rebase peste directorul proiectului.",
   "rewrite.readingTheCommits": "Se citesc commit-urile.",
   "rewrite.commitsOfOldestFirstOnto":
     "{n, plural, one {# commit} few {# commit-uri} other {# de commit-uri}} din {branch}, cele mai vechi primele, peste {target}, unde este directorul proiectului.",
@@ -8460,7 +8670,7 @@ export const LINES: LanguageFile["LINES"] = {
   "rewrite.theRebaseStoppedPartway": "Rebase-ul s-a oprit pe parcurs.",
   "rewrite.rebasedGitBranchNameBrings":
     "Rebase făcut. git branch <name> {before} aduce înapoi ce a înlocuit.",
-  "rewrite.chooseWhoseCopyOfThe2": "Alegeți a cui copie a repository-ului să îi vedeți checkpoint-urile.",
+  "rewrite.chooseWhoseCopyOfThe2": "Alegeți pentru a cui copie a repository-ului vedeți checkpoint-urile.",
   "rewrite.readingTheCheckpoints": "Se citesc checkpoint-urile.",
   "rewrite.noCheckpointYetOneIs":
     "Niciun checkpoint încă. Se face unul înainte ca fiecare prompt să ajungă la agent și după fiecare comandă care se termină aici.",
@@ -8480,11 +8690,12 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.noTestRunObserved": ", nicio rulare de teste observată",
   "verdict.on": "{role} pe {runtime}{tests}",
   "verdict.itsChangeCouldNotBe": "Modificarea lui nu a putut fi citită",
-  "verdict.changedSinceTheBase": "{files} modificate față de bază",
-  "verdict.outsideThisProjectsDirectoryWhich":
-    "{outside} în afara directorului acestui proiect, pe care o aprobare le include și ele în merge",
-  "verdict.notCommittedWhichAnApproval":
-    "{uncommitted} fără commit, pe care o aprobare nu le include în merge",
+  "verdict.filesChanged":
+    "{n, plural, one {# fișier modificat} few {# fișiere modificate} other {# de fișiere modificate}} față de bază",
+  "verdict.filesOutside":
+    "{n, plural, one {# fișier în afara directorului acestui proiect, pe care o aprobare îl include și pe el în merge} few {# fișiere în afara directorului acestui proiect, pe care o aprobare le include și pe ele în merge} other {# de fișiere în afara directorului acestui proiect, pe care o aprobare le include și pe ele în merge}}",
+  "verdict.filesNotCommitted":
+    "{n, plural, one {# fișier fără commit, pe care o aprobare nu îl include în merge} few {# fișiere fără commit, pe care o aprobare nu le include în merge} other {# de fișiere fără commit, pe care o aprobare nu le include în merge}}",
   "verdict.testsReportedInTheOutput2":
     "Teste raportate în output-ul comenzii {testsCommand}: {passed} trecute, {failed} eșuate",
   "verdict.noTestRunObserved2": "Nicio rulare de teste observată",
@@ -8513,7 +8724,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Respins și anulat; orice worktree este păstrat până la arhivare.",
   "verdict.sentBackToInProgress": "Trimis înapoi în „În lucru” cu nota drept următorul prompt.",
   "verdict.sentBackToReadyFor":
-    "Trimis înapoi la „Ready for agent” cu nota atașată. Niciun Thread căruia să i se dea un prompt în această fereastră.",
+    "Trimis înapoi la „Pregătit pentru agent” cu nota atașată. Niciun Thread căruia să i se dea un prompt în această fereastră.",
   "verdict.itsCardSaysWhatBecame": "Cardul lui spune ce s-a întâmplat cu celelalte lane-uri.",
   "verdict.pickTheLaneThisVerdict":
     "Alegeți lane-ul despre care este acest verdict. Munca lui devine a Task-ului, iar alegerea se face o singură dată.",
@@ -8524,14 +8735,16 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.reconcileTheIncompleteLaunchBefore2":
     "Reconciliați lansarea incompletă înainte de „Aprobați și faceți merge”; lipsește înregistrarea branch-ului sau a worktree-ului ei.",
   "verdict.worktreeRejectKeepsItUntil":
-    "Worktree: {worktree}. „Respingeți” îl păstrează până la arhivare; „Aprobați și faceți merge” îl șterge, cu branch-ul lui, după ce merge-ul ajunge.",
+    "Worktree: {worktree}. „Respingeți” îl păstrează până la arhivare; „Aprobați și faceți merge” îl șterge, cu branch-ul lui, după ce merge-ul se finalizează.",
+  "verdict.worktreeAt": "Worktree: {worktree}.",
+  "verdict.worktreeNone": "Worktree: niciunul.",
   "verdict.noWorktreeToDeleteApprove":
     "Niciun worktree de șters. „Aprobați” înregistrează verdictul fără să facă un merge.",
   "verdict.or": "{approveLabel} sau",
   "verdict.aRunningThreadWasObserved":
     "Un Thread în rulare a fost observat în această fereastră la ultima reîmprospătare. „Trimiteți înapoi” verifică din nou înainte de a trimite această notă; {github}„Respingeți” îi cere să se oprească.",
   "verdict.noThreadToPromptWas":
-    "Niciun Thread căruia să i se dea un prompt nu a fost observat în această fereastră la ultima reîmprospătare. „Trimiteți înapoi” verifică din nou și atașează nota la „Ready for agent” dacă niciunul nu rulează.",
+    "Niciun Thread căruia să i se dea un prompt nu a fost observat în această fereastră la ultima reîmprospătare. „Trimiteți înapoi” verifică din nou și atașează nota la „Pregătit pentru agent” dacă niciunul nu rulează.",
   "verdict.threadLivenessCoversThisWindow":
     "Starea de activitate a Thread-urilor acoperă doar această fereastră; un Thread aflat sub un daemon pe care această fereastră nu l-a pornit nu este observat aici.",
   "verdict.squashIntoAsReviewLast": "Squash în {landsOn}, cum l-a citit ultima oară Review",
@@ -8542,7 +8755,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.theCommitMessageUsesThe":
     "Mesajul de commit folosește cheia Task-ului, titlul și atribuirea disponibilă; editarea lui aici nu este construită încă.",
   "verdict.theLanesConvergedEveryOne":
-    "Lane-urile au convers: fiecare care a rulat a pus în commit același conținut",
+    "Lane-urile au ajuns la același rezultat: fiecare care a rulat a pus în commit același conținut",
   "verdict.taskAwaitingVerdict": "Task care așteaptă verdict",
   "verdict.chooseATask": "Alegeți un Task",
   "verdict.tasksInReview": "Task-uri în Review",
@@ -8600,7 +8813,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Baza de date a spațiului de lucru, Block-urile, evenimentele și jurnalul de audit sunt stocate local.",
   "about.noTelemetryNoCloudSync": "Fără telemetrie. Fără sincronizare în cloud. Fără cont.",
   "about.tervinItselfReachesTheNetwork":
-    "Tervin însuși ajunge în rețea doar în locurile listate în SECURITY.md, fiecare cu ce duce. Un agent pe care îl rulați este un program separat și se conectează la propriul furnizor. Pentru fiecare server MCP HTTP pe care îl activați, Tervin dă unui agent ACP compatibil adresa URL și anteturile, inclusiv orice token bearer. Agentul se conectează la server.",
+    "Tervin însuși ajunge în rețea doar în locurile listate în SECURITY.md, fiecare cu ceea ce trimite. Un agent pe care îl rulați este un program separat și se conectează la propriul furnizor. Pentru fiecare server MCP HTTP pe care îl activați, Tervin dă unui agent ACP compatibil adresa URL și anteturile, inclusiv orice token bearer. Agentul se conectează la server.",
   "agents.tervinDidNotFindThe": "Tervin nu a găsit {displayName}. Nota de mai jos spune cum se instalează.",
   "agents.tervinFoundReadyToStart":
     "Tervin a găsit {displayName} gata de pornire. Descoperirea nu rulează nicio tură, deci aceasta nu dovedește că funcționează.",
@@ -8626,7 +8839,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.supportedWhereARuntimeSupports":
     "Suportat unde un runtime îl suportă și necerut nicăieri: gate-ul de permisiune, planul și evenimentele de instrumente proprii Tervin nu trec prin MCP.",
   "agents.channelRelay": "Releu de canal {level}: {channelRelay}",
-  "agents.servers": "{n} servere",
   "agents.n1ToolInTheSession": "1 instrument în sesiune",
   "agents.toolsInTheSession": "{tools} instrumente în sesiune",
   "agents.mcpServersForAcpAgents2": "Serverele MCP pentru agenții ACP sunt configurate în",
@@ -8643,7 +8855,6 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.askingTheHostWhetherExternal": "Se întreabă host-ul dacă este pornit controlul extern…",
   "agents.noSocketIsBoundSo":
     "Niciun socket nu este legat, deci tervin ctl nu are la ce să se conecteze. Cele două verbe AppleScript răspund totuși programelor pe care le admite alegerea de mai jos. Dezactivați aceasta ca să le închideți sau dezactivați și activați din nou ca să reîncercați socket-ul.",
-  "agents.messages": "{n} mesaje",
   "agents.mostRecent": "Cel mai recent, {row}",
   "agents.hideMessage": "Ascundeți mesajul",
   "agents.showMessage": "Arătați mesajul",
@@ -8659,7 +8870,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.aNameAndAnAddress": "Sunt necesare un nume și o adresă.",
   "agents.theNameAndAddressAre": "Numele și adresa sunt scrise în agents.toml, cu",
   "agents.addedIfYouLeaveIt":
-    "adăugat dacă îl lăsați deoparte, ca endpoint-ul să supraviețuiască unei reporniri. Al treilea câmp este numele unei variabile de mediu, nu o cheie: valoarea ei este citită din mediul în care a fost lansat Tervin și nu este scrisă niciodată pe disc. Dacă nu este setată, rândul „Local” de la furnizorii de modele spune asta și o numește.",
+    "adăugat dacă îl omiteți, ca endpoint-ul să supraviețuiască unei reporniri. Al treilea câmp este numele unei variabile de mediu, nu o cheie: valoarea ei este citită din mediul în care a fost lansat Tervin și nu este scrisă niciodată pe disc. Dacă nu este setată, rândul „Local” de la furnizorii de modele spune asta și o numește.",
   "agents.added": "{displayName} adăugat{discovery}.",
   "agents.adding": "Se adaugă…",
   "agents.theAgentIsBeingAdded": "Agentul este adăugat.",
@@ -8680,11 +8891,12 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.sizePx": "Dimensiune · {fontSize}px",
   "appearance.lineHeight": "Înălțimea liniei · {lineHeight}",
   "appearance.dimInactivePanes": "Estompați panourile inactive · {inactivePaneDim}",
+  "appearance.dimInactivePanesOff": "Estompați panourile inactive · dezactivat",
   "appearance.panesWithoutTheKeyboardFade":
     "Panourile fără tastatură se sting spre fundalul terminalului, oprindu-se la {round}%, ca semnul unui clopoțel pe chenar să rămână vizibil.",
   "appearance.scrollbackLines": "Scrollback · {scrollback} linii",
   "appearance.rowsEachPaneKeepsIn":
-    "Rândurile pe care fiecare panou le ține în memorie cât trăiește. „Găsire” și „Căutați peste tot” le citesc pe toate.",
+    "Rândurile pe care fiecare panou le ține în memorie cât trăiește. „Căutare” și „Căutați peste tot” le citesc pe toate.",
   "appearance.measuredByGraphemeCluster": "Măsurat pe grupuri de grafeme",
   "appearance.measuredOneCharacterAtA": "Măsurat caracter cu caracter",
   "appearance.drawsAFlagASkin":
@@ -8723,16 +8935,16 @@ export const LINES: LanguageFile["LINES"] = {
     "Înregistrarea de rezervă a fost golită, dar randatorul este încă fixat la {renderer}. Alegeți „Automat” mai jos ca Tervin să încerce din nou WebGL.",
   "appearance.tryTheFastRendererAgain": "Încercați din nou randatorul rapid",
   "appearance.use": "Folosiți",
-  "appearance.untilTheyHaveBeenOut": "până când au fost în afara vederii un minut",
+  "appearance.untilTheyHaveBeenOut": "până când nu au mai fost vizibile timp de un minut",
   "appearance.rendererPinnedToPanesOpened":
     "Randator fixat la {renderer}. Panourile deschise de acum îl folosesc; cele deja deschise păstrează randatorul pe care l-au atașat{mode}.",
   "boardrules.tervinCouldNotReadThis":
-    "Tervin nu a putut citi regulile de tablă ale acestui proiect, deci nu este listată niciuna. {unread}",
-  "boardrules.noBoardRulesInThis": "Nicio regulă de tablă în acest proiect",
+    "Tervin nu a putut citi regulile de board ale acestui proiect, deci nu este listată niciuna. {unread}",
+  "boardrules.noBoardRulesInThis": "Nicio regulă de board în acest proiect",
   "boardrules.addRule": "Adăugați o regulă",
   "boardrules.chooseTheTwoStatusesBelow":
     "Alegeți cele două stări de mai jos; „Adăugați o regulă” salvează acea pereche, activată.",
-  "boardrules.board": "tablă",
+  "boardrules.board": "board",
   "boardrules.whenATaskMovesInto": "Când un Task ajunge în",
   "boardrules.moveItTo": "mutați-l în",
   "boardrules.moveItTo2": "Mutați-l în",
@@ -8749,7 +8961,7 @@ export const LINES: LanguageFile["LINES"] = {
   "hostdisconnect.pauseTheRun": "Puneți rularea pe pauză",
   "hostdisconnect.whileNoOneIsAttached": "Cât nimeni nu este atașat la o rulare pe {alias}",
   "hostdisconnect.stopsTheAgentWithSigstop":
-    "Oprește agentul cu SIGSTOP când se detașează ultimul client și îl continuă la atașare; o cerere în zbor se poate pierde. Un capac închis contează doar după ce host-ul observă: poate după ore.",
+    "Oprește agentul cu SIGSTOP când se detașează ultimul client și îl continuă la atașare; o cerere în curs se poate pierde. Un capac închis contează doar după ce host-ul observă: poate după ore.",
   "hostdisconnect.tervinSetsNothingThereWhere":
     "Tervin nu setează nimic acolo: unde CLI-ul agentului întreabă, promptul lui așteaptă în panoul lui până vă reatașați. Setările lui de pe host, pe care Tervin nu le citește, îl pot lăsa să acționeze fără să întrebe.",
   "hostdisconnect.aStandingDenyOnlyPolicy":
@@ -8765,7 +8977,7 @@ export const LINES: LanguageFile["LINES"] = {
   "isolation.theFocusedPaneIsOn":
     "Panoul cu focus este pe altă mașină, iar fișierul acestui proiect nu este acolo.",
   "isolation.thisProjectsPathHoldsA":
-    "Calea acestui proiect conține un ghilimel sau un backslash, pe care shell-urile le citează diferit, deci nu se tastează nicio linie.",
+    "Calea acestui proiect conține ghilimele sau un backslash, pe care shell-urile le tratează diferit, deci nu se tastează nicio linie.",
   "isolation.theFocusedPaneHasNo": "Panoul cu focus nu are un shell în care să se tasteze.",
   "isolation.readingDockerNoContainerIs": "Se citește docker. Nu se pornește niciun container.",
   "isolation.defaultTier": "Nivel implicit",
@@ -8822,9 +9034,9 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.registeredMeansTheSystemTook":
     "„Înregistrată” înseamnă că sistemul a primit înregistrarea; nu dovedește că combinația ajunge. Apăsați-o o dată din altă aplicație ca să știți.",
   "keyboard.collidesWithALoneChord":
-    "{keys} intră în conflict cu {rivals}: o combinație singură răspunde înainte ca o secvență care începe cu ea să poată începe, deci una dintre cele două nu s-ar declanșa niciodată. Nu s-a stocat nimic. Înregistrați alte taste sau relegați mai întâi cealaltă acțiune.",
+    "{keys} intră în conflict cu {rivals}: o combinație singură răspunde înainte ca o secvență care începe cu ea să poată începe, deci una dintre cele două nu s-ar declanșa niciodată. Nu s-a stocat nimic. Înregistrați alte taste sau reasociați mai întâi cealaltă acțiune.",
   "keyboard.isAlreadyTwoBindingsOn":
-    "{keys} este deja {rivals}. Două legături pe aceleași taste într-un singur domeniu se rezolvă după ordinea din listă, ceea ce nu puteți vedea, deci nu s-a stocat nimic. Înregistrați alte taste sau relegați mai întâi acea acțiune.",
+    "{keys} este deja {rivals}. Două legături pe aceleași taste într-un singur domeniu se rezolvă după ordinea din listă, ceea ce nu puteți vedea, deci nu s-a stocat nimic. Înregistrați alte taste sau reasociați mai întâi acea acțiune.",
   "keyboard.fallsThroughToTheProgram": "Trece mai departe la program când nu are ce face.",
   "keyboard.isNotAnActionThis":
     "{action} nu este o acțiune pe care această versiune o execută, deci aceste taste nu fac nimic. Eliminarea rândului schimbă doar ce este stocat.",
@@ -8927,6 +9139,8 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.store": ", depozit {store}",
   "reviewvoice.reviewVoiceHasStoredNo": "review-voice nu a stocat nicio politică.",
   "reviewvoice.approvedEarlierNotActive": "aprobat mai devreme, inactiv",
+  "reviewvoice.active": "activă",
+  "reviewvoice.pending": "în așteptare",
   "reviewvoice.anotherRowReadsTheSame":
     "Alt rând se citește la fel, deci aprobați-o cu /review-voice:policy, după ID-ul ei {policyId}.",
   "reviewvoice.approveV": "Aprobați {p} v{version}",
@@ -8951,7 +9165,7 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.remove2": "Eliminați",
   "roles.addASkill": "Adăugați un skill",
   "roles.tervinCouldNotReadThis":
-    "Tervin nu a putut citi Role-urile acestui proiect, deci nu este listat niciunul. Aceasta nu spune nimic despre ce Role-uri există: baza de date a tablei le are. {unread}",
+    "Tervin nu a putut citi Role-urile acestui proiect, deci nu este listat niciunul. Aceasta nu spune nimic despre ce Role-uri există: baza de date a board-ului le are. {unread}",
   "roles.noRolesAreDefinedIn": "Niciun Role nu este definit în acest proiect",
   "roles.newRole": "Role nou",
   "roles.aLaunchRecordsTheRole":
@@ -8963,7 +9177,7 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.cancel": "Anulați",
   "roles.readingThisProjectsRoles": "Se citesc Role-urile acestui proiect…",
   "roles.keptInTheBoardsDatabase":
-    "Păstrate în baza de date a tablei, pe proiect. Un Role scris înainte ca Tervin să le delimiteze este oferit peste tot până când este salvat dintr-un proiect.",
+    "Păstrate în baza de date a board-ului, pe proiect. Un Role scris înainte ca Tervin să le delimiteze este oferit peste tot până când este salvat dintr-un proiect.",
   "roles.thisRole": "acest Role",
   "roles.editing": "Se editează {form}",
   "roles.name": "Nume",
@@ -9007,7 +9221,7 @@ export const LINES: LanguageFile["LINES"] = {
   "rules.writesWithoutAsking": "scrie fără să întrebe",
   "rules.forget": "Uitați",
   "rules.noOtherHostMayAsk": "Niciun alt host nu poate întreba. O cerere refuzată oferă",
-  "rules.letThatHostAsk": "Lăsați acel host să întrebe",
+  "rules.letThatHostAsk": "Lăsați acel host să ceară",
   "rules.whichAddsOneHere": ", ceea ce adaugă unul aici.",
   "rules.tervinCouldNotReadIts":
     "Tervin nu și-a putut citi regulile de politică, deci nu este listată niciuna. Aceasta nu spune nimic despre ce reguli sunt în vigoare: motorul are propria copie. {rules}",
@@ -9050,7 +9264,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminal.alreadyUsesTheIdWhich":
     "„{name}” folosește deja ID-ul `{id}`, prin care un panou și o sesiune salvată se referă la un profil. Dați-i acestuia alt nume.",
   "terminal.readingTerminalsToml": "Se citește terminals.toml…",
-  "terminal.noDefaultNewPanesOpen": "Niciun implicit: panourile noi deschid shell-ul de autentificare.",
+  "terminal.noDefaultNewPanesOpen": "Fără profil implicit: panourile noi deschid shell-ul de autentificare.",
   "terminal.useForNewPanes": "Folosiți {name} pentru panourile noi",
   "terminal.open": "Deschideți",
   "terminal.edit": "Editați",
@@ -9088,6 +9302,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminallook.boldText": "text aldin",
   "terminallook.letterSpacingScreenPx": "Spațiere între litere · {letterSpacing} px de ecran",
   "terminallook.smallestContrast": "Cel mai mic contrast · {minimumContrast}",
+  "terminallook.smallestContrastOff": "Cel mai mic contrast · dezactivat",
   "terminallook.spaceBesideTextPx": "Spațiu lângă text · {terminalPaddingX} px",
   "terminallook.spaceAboveAndBelowText": "Spațiu deasupra și sub text · {terminalPaddingY} px",
   "terminallook.off": "Dezactivat",
@@ -9098,7 +9313,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.agents": "Agenți",
   "settings.bridge": "Punte",
   "settings.roles": "Role-uri",
-  "settings.boardRules": "Reguli de tablă",
+  "settings.boardRules": "Reguli de Board",
   "settings.routines": "Rutine",
   "settings.checks": "Verificări",
   "settings.reviewers": "Recenzori",
@@ -9113,7 +9328,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.anyUse": "{text} (orice utilizare)",
   "settings.overTheControlSocket": "{text} (prin socket-ul de control)",
   "settings.theSystemSettingHasNot": "Setarea sistemului nu a fost citită încă.",
-  "settings.theSystemIsCurrently": "Sistemul este acum {system}.",
+  "settings.systemIsLight": "Sistemul folosește acum aspectul deschis.",
+  "settings.systemIsUnreadable": "Aspectul sistemului nu poate fi citit acum.",
+  "settings.systemIsDark": "Sistemul folosește acum aspectul întunecat.",
   "settings.drawingWith": "Se desenează cu {renderer}.",
   "settings.panesAreDrawingWithA":
     "Panourile desenează cu {inUse}. Un panou trece singur la randatorul DOM când își pierde contextul WebGL.",
@@ -9133,7 +9350,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Verificat unde agentul întreabă Tervin înainte de a acționa: un apel din afara acestora este refuzat înainte să fie citite Tervin Rules. Ce face un agent fără să întrebe nu este verificat, iar asta diferă de la agent la agent: previzualizarea lansării spune cum le respectă agentul ei. Cu orice tip dezactivat, un apel pe care Tervin nu îl poate încadra într-unul dintre acestea este refuzat și el, între care TodoWrite și ExitPlanMode ale Claude Code.",
   "settings.backlog": "Backlog",
   "settings.ready": "Pregătit",
-  "settings.readyForAgent": "Ready for agent",
+  "settings.readyForAgent": "Pregătit pentru agent",
   "settings.inProgress": "În lucru",
   "settings.inReview": "În review",
   "settings.blocked": "Blocat",
@@ -9150,7 +9367,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.alwaysOnAcpAgentsAnd":
     "Mereu activat. Agenții ACP și Codex citesc fișiere fără să întrebe Tervin, deci dezactivarea citirii nu ar putea fi respectată.",
   "settings.keptAsYouWroteIt":
-    "Păstrată cum ați scris-o și citită de nimic. Comutatorul pentru subagenți de la „Instrumente” decide dacă Thread-ul acestui Role poate porni unul, unde agentul întreabă mai întâi Tervin.",
+    "Păstrată cum ați scris-o și nu o citește nimic. Comutatorul pentru subagenți de la „Instrumente” decide dacă Thread-ul acestui Role poate porni unul, unde agentul întreabă mai întâi Tervin.",
   "settings.aRoleNeedsAName": "Un Role are nevoie de un nume. Este ceea ce oferă un selector de lansare.",
   "settings.pickATileARole":
     "Alegeți o plăcuță. Un Role fără niciuna este cum înregistrează această versiune unul scris înainte să păstreze o formă, iar „Personalizat” este alegerea pentru un Role pe care celelalte patru nu îl descriu.",
@@ -9163,6 +9380,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.dockerFound": "docker găsit: {value}{probe}.",
   "settings.nothingSavedForThisProject":
     "Nimic salvat pentru acest proiect: o lansare ia nivelul propriu al Task-ului.",
+  "settings.savedTier": "Salvat: {tier}.",
+  "settings.containerProbe": "Container: {note}",
   "settings.couldNotBeReadUntil":
     "{path} nu a putut fi citit: {reason}. Până când este reparat sau eliminat, o lansare are nevoie de un nivel ales în fereastra ei.",
   "settings.noId": "fără ID",
@@ -9187,7 +9406,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.at": "{host} la {guest}",
   "settings.theContainerLaunchAtMounted": "Lansarea în container de la {at} a montat: {mounts}.",
   "settings.everyCheckHeldAWrite":
-    "fiecare verificare a ținut (o scriere în montare, niciuna în afară, nicio capabilitate)",
+    "fiecare verificare a trecut (o scriere în montare, niciuna în afară, nicio capabilitate)",
   "settings.inObservedAt": "{tier}, {agent} în {imageId}, observat la {at}: {saw}",
   "issuesSheet.filedIssues": "S-au înregistrat {n} probleme",
   "issuesSheet.on": "{filed} pe {repo}.",
@@ -9201,10 +9420,10 @@ export const LINES: LanguageFile["LINES"] = {
   "issuesSheet.notLabelsOnSoLeft": "Nu sunt etichete pe {repo}, deci lăsate deoparte: {labelsLeftOff}.",
   "issuesSheet.cancel": "Anulați",
   "issuesSheet.sending": "Se trimite…",
-  "issuesSheet.issues": "{n} probleme",
-  "issuesSheet.createOn": "Creați {drafts} pe {repo}",
+  "issuesSheet.createIssuesOn":
+    "Creați {n, plural, one {# problemă} few {# probleme} other {# de probleme}} pe {repo}",
+  "issuesSheet.labels": "Etichete: {labels}",
   "specFiles.specFiles": "fișiere de spec",
-  "specFiles.files": "{n} fișiere",
   "specFiles.theSpecFilesCouldNot": "Fișierele de spec nu au putut fi citite: {problem}",
   "specFiles.thisDirectoryHoldsMoreSpec":
     "Acest director conține mai multe fișiere de spec decât listează Tervin, deci ce este mai sus este o parte din el.",
@@ -9213,7 +9432,7 @@ export const LINES: LanguageFile["LINES"] = {
     "un Spec este un fișier din commit-uri, deci se scrie unde se scrie restul repository-ului și ajunge aici la următoarea citire",
   "specFiles.aSpecIsAMarkdown":
     "Un Spec este un fișier markdown cu frontmatter peste cinci secțiuni: Requirements, Acceptance criteria, Open questions, Constraints și Decisions.",
-  "specFiles.specsInThisProject": "Specs din acest proiect",
+  "specFiles.specsInThisProject": "Spec-uri din acest proiect",
   "specFiles.ofCriteriaMet": "{criteriaMet} din {criteriaTotal} criterii îndeplinite",
   "specFiles.n1OpenQuestion": "1 întrebare deschisă",
   "specFiles.openQuestions": "{openQuestions} întrebări deschise",
@@ -9229,10 +9448,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.saveAnswersToSpecMd": "Salvați {unsaved} răspunsuri în spec.md",
   "specFiles.theFileAsItIs": "fișierul cum este pe disc",
   "specFiles.checkTheFileAgain": "Verificați din nou fișierul",
-  "specFiles.tasks": "{lines} task-uri",
-  "specFiles.onTheBoard": "{file}, {imported} pe Board.",
-  "specFiles.lines": "{unreadable} linii",
-  "specFiles.notImportedItStartsLike": "{file} neimportat: începe ca un task și nu a putut fi citit.",
+  "specFiles.tasksOnTheBoard":
+    "{n, plural, one {# task} few {# task-uri} other {# de task-uri}}, {imported} pe Board.",
+  "specFiles.linesNotImported":
+    "{n, plural, one {# linie neimportată: începe ca un task și nu a putut fi citită} few {# linii neimportate: încep ca un task și nu au putut fi citite} other {# de linii neimportate: încep ca un task și nu au putut fi citite}}.",
   "specFiles.filesATaskForEach":
     "Înregistrează un Task pentru fiecare linie pentru care Board nu are niciunul. O linie bifată nu înregistrează nimic și nu se pornește nimic.",
   "specFiles.importTasksMd": "Importați tasks.md",
@@ -9278,7 +9497,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.approveTaskList": "Aprobați lista de task-uri",
   "specFiles.theCardsThemselvesAreOn": "Cardurile în sine sunt pe Board.",
   "specFiles.noTasksAreFiledUnder":
-    "Niciun Task nu este înregistrat sub acest Spec. Aprobarea planului de mai jos le înregistrează: „Ready for agent” sub un Spec aprobat, în Backlog sub unul pe care nu l-a aprobat nimeni.",
+    "Niciun Task nu este înregistrat sub acest Spec. Aprobarea planului de mai jos le înregistrează: „Pregătit pentru agent” sub un Spec aprobat, în Backlog sub unul pe care nu l-a aprobat nimeni.",
   "specFiles.noTasksAreFiledUnder2":
     "Niciun Task nu este înregistrat sub acest Spec. Aprobarea unui plan propus este ceea ce le înregistrează și niciun Thread de pe ecran nu a propus unul.",
   "specFiles.decidedOn": "s-a decis la {slug}",
@@ -9293,10 +9512,12 @@ export const LINES: LanguageFile["LINES"] = {
     "O rezolvare nu poate fi goală. Lăsați întrebarea deschisă în loc să răspundeți cu nimic.",
   "specFiles.somethingElseOnThisSpec": "Altceva de pe acest Spec încă rulează.",
   "specFiles.recordsTheAnswerInThe":
-    "Înregistrează răspunsul în tablă. Fișierul este scris doar de „Salvați”.",
+    "Înregistrează răspunsul în board. Fișierul este scris doar de „Salvați”.",
   "specFiles.resolve": "Rezolvați",
   "specs.theRolesToolsRefusedIt": "instrumentele role-ului {role} l-au refuzat",
   "specs.tervinRulesStoppedIt": "Tervin Rules l-a oprit",
+  "specs.refusalNotConfirmed":
+    "Tervin a transmis mai departe un refuz; nimic nu confirmă că acesta a oprit ceva",
   "specs.aStandingTervinRuleStopped": "o regulă permanentă Tervin l-a oprit, fără să fie întrebat nimeni",
   "specs.theRuntimeStoppedItTervin": "runtime-ul l-a oprit; Tervin doar a observat",
   "specs.whoStoppedItWasNot": "cine l-a oprit nu a fost înregistrat",
@@ -9304,31 +9525,33 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.specs": "specs",
   "specs.noThreadSelected": "Niciun Thread selectat.",
   "specs.theSurfaceSwitcherAbove": "Comutatorul de suprafețe de mai sus",
-  "specs.opensAgentsWhereAThread": "deschide Agents, unde pornește un Thread și planul lui apare aici.",
+  "specs.opensAgentsWhereAThread": "deschide Agenți, unde pornește un Thread și planul lui apare aici.",
   "specs.thisThreadHasNotProposed": "Acest Thread nu a propus un plan.",
   "specs.thisRuntimeSupportsPlanMode": "Acest runtime suportă modul plan, dar doar un Thread",
   "specs.started": "pornit",
   "specs.inItProposesAPlan": "în el propune un plan.",
-  "specs.newThreadOnTheAgents": "„Thread nou” de pe suprafața Agents",
+  "specs.newThreadOnTheAgents": "„Thread nou” de pe suprafața Agenți",
   "specs.startsOneSet": "pornește unul; setați",
   "specs.startMode": "Modul de pornire: {label}",
   "specs.inTheComposerBeforeSending": "în caseta de mesaj înainte de a-l trimite.",
   "specs.startsAThreadThatCan": "pornește un Thread care poate propune unul direct; setați",
   "specs.thisRuntimeDoesNotReport": "Acest runtime nu raportează planuri",
   "specs.refused": "refuzat",
-  "specs.aRefusalTravelsInThe": "Un refuz merge în informare dacă această muncă se mută pe alt runtime.",
+  "specs.aRefusalTravelsInThe": "Un refuz merge în briefing dacă această muncă se mută pe alt runtime.",
   "specs.theAgentWasToldAnd":
-    "Agentului i s-a spus, iar un refuz merge în informare dacă această muncă se mută pe alt runtime.",
+    "Agentului i s-a spus, iar un refuz merge în briefing dacă această muncă se mută pe alt runtime.",
   "specs.specsAreTheFilesUnder":
-    "Specs sunt fișierele din .tervin/specs ale acestui proiect și cele ale spec-kit din specs",
+    "Spec-urile sunt fișierele din .tervin/specs ale acestui proiect și cele ale spec-kit din specs",
   "specs.tervinReadsThemAndWrites": "Tervin le citește și scrie unul doar când apăsați „Salvați”",
   "specs.itsOwnCopyOfThe":
     "{branch} · propria copie a repository-ului; munca dumneavoastră fără commit nu este în ea",
   "specs.itEditsTheFilesThere": "{path}; editează direct fișierele de acolo",
   "specs.whereItsEditsLandWas": "unde ajung editările lui nu a fost înregistrat pentru acest Thread",
-  "specs.specs2": "Specs",
+  "specs.specs2": "Spec-uri",
   "specs.noRequirementInThisFile":
     "Nicio cerință din acest fișier nu are un ID. Scrieți `R1:` înaintea unei cerințe și `(for: R1)` pe criteriul care o dovedește.",
+  "specs.noTestNamed":
+    "Niciun criteriu de aici nu numește un test. Scrieți `(test: <filePath>::<name>)` pe unul, iar Warden poate răspunde pentru el.",
   "specs.noCriterion": "niciun criteriu",
   "specs.task": "Task {taskKeys}",
   "specs.noTask": "niciun Task",
@@ -9339,10 +9562,10 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.theBoxHoldsAnEdit":
     "Caseta conține o editare pe care nimeni nu a salvat-o. „Aprobați” numește textul de pe disc, deci salvați-o mai întâi sau puneți caseta la loc.",
   "specs.thisSpecsFileCouldNot": "Fișierul acestui Spec nu a putut fi citit, deci nu există text de aprobat.",
-  "specs.approvedOneTaskUnderThis": "Aprobat. Un Task sub acest Spec este acum „Ready for agent”.",
+  "specs.approvedOneTaskUnderThis": "Aprobat. Un Task sub acest Spec este acum „Pregătit pentru agent”.",
   "specs.approvedTasksUnderThisSpec":
-    "Aprobat. {promoted} Task-uri sub acest Spec sunt acum „Ready for agent”.",
-  "specs.readyForAnAgent": "„Ready for agent”",
+    "Aprobat. {promoted} Task-uri sub acest Spec sunt acum „Pregătit pentru agent”.",
+  "specs.readyForAnAgent": "„Pregătit pentru agent”",
   "specs.inBacklogUntilThisSpec": "în Backlog până când acest Spec este aprobat",
   "specs.thisPlanWasAlreadyFiled":
     "Acest plan era deja înregistrat. Task-urile lui sunt pe Board. Role-urile alese pe aceste rânduri nu au fost aplicate; schimbați Role-urile pe Board.",
@@ -9354,12 +9577,12 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.ofThemChangedInThe":
     "{changed} dintre ele s-au schimbat în fișier de atunci și au rămas cum au fost importate.",
   "specs.alreadyTickedInTheFile": "{doneInFile} deja bifate în fișier.",
-  "specs.lines": "{notImported} linii",
-  "specs.notImported": "{did} neimportate.",
-  "specs.lines2": "{ticked} linii",
-  "specs.tickedInTasksMd": "S-au bifat {ticked} în tasks.md.",
-  "specs.answers": "{saved} răspunsuri",
-  "specs.savedIntoSpecMd": "S-au salvat {saved} în spec.md.",
+  "specs.linesNotImported":
+    "{n, plural, one {# linie neimportată} few {# linii neimportate} other {# de linii neimportate}}.",
+  "specs.linesTicked":
+    "{n, plural, one {S-a bifat # linie} few {S-au bifat # linii} other {S-au bifat # de linii}} în tasks.md.",
+  "specs.answersSaved":
+    "{n, plural, one {S-a salvat # răspuns} few {S-au salvat # răspunsuri} other {S-au salvat # de răspunsuri}} în spec.md.",
   "specs.answeredHereAndOpenUntil":
     "S-a răspuns aici și rămâne deschisă până când „Salvați” o scrie în spec.md.",
   "specs.questionResolved": "Întrebare rezolvată.",
@@ -9368,11 +9591,12 @@ export const LINES: LanguageFile["LINES"] = {
   "specs.nothingIsOpen": "{did} Nimic nu este deschis.",
   "specs.stillOpen": "{did} {open} încă deschise.",
   "specs.decidedHereAt": "S-a decis aici la {at}: {answer}",
+  "specs.askedByTheAgent": "întrebat de agent în timp ce lucra",
   "specs.recordedByOrbitAs": "înregistrat de orbit ca {foreignId}",
   "specs.on": "pe {taskKey}",
   "specs.unblocks": "deblochează {unblocks}",
   "specs.theFileNoLongerAsks": "fișierul nu o mai pune",
-  "composer.turnInFlight": "tură în zbor",
+  "composer.turnInFlight": "tură în desfășurare",
   "defaultAgentChip.sensitiveProfile": "profil sensibil",
   "defaultAgentChip.ordinaryProfile": "profil obișnuit",
   "defaultAgentChip.defaultAgentAndModelFor": "Agentul și modelul implicit pentru o lansare nouă",
@@ -9403,10 +9627,10 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.ofThisMachinesProcessorsAre": "{machine} din procesoarele acestei mașini sunt în uz.",
   "readouts.ofThisMachinesMemoryIs":
     "{machine} din memoria acestei mașini este în uz: activă, rezervată (wired) și comprimată.",
-  "readouts.ofThatIsTheTervin":
-    "{mine} din acele {machine} este {counted} pornite de Tervin: panourile acestei ferestre și ce rulează în ele. Fereastra proprie a Tervin nu se numără între ele.",
-  "readouts.ofThatIsTheResident":
-    "{mine} din acele {machine} este memoria rezidentă a {counted} pornite de Tervin. Memoria rezidentă numără o pagină în fiecare proces care o are mapată, deci ce împart acele procese se numără de mai multe ori.",
+  "readouts.shareOfProcessors":
+    "{mine} din acele {machine} {n, plural, one {este # proces pornit} few {sunt # procese pornite} other {sunt # de procese pornite}} de Tervin: panourile acestei ferestre și ce rulează în ele. Fereastra proprie a Tervin nu se numără între ele.",
+  "readouts.shareOfMemory":
+    "{mine} din acele {machine} este memoria rezidentă a {n, plural, one {# proces pornit} few {# procese pornite} other {# de procese pornite}} de Tervin. Memoria rezidentă numără o pagină în fiecare proces care o are mapată, deci ce împart acele procese se numără de mai multe ori.",
   "readouts.nothingTervinStartedIsRunning":
     "Nimic pornit de Tervin nu rulează, deci nimic din această cifră nu este al Tervin.",
   "readouts.theContextInspector": "Inspectorul de context",
@@ -9458,9 +9682,9 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.startsAThread": "pornește un Thread.",
   "usage.aRuntimeReportsUsageWhen":
     "Un runtime raportează utilizarea când se termină o tură, iar unele nu o fac niciodată.",
-  "usage.theLedgerCouldNotBe": "Registrul nu a putut fi citit",
-  "usage.readTheLedgerAgain": "Citiți registrul din nou",
-  "usage.noRunsAreRecordedIn": "Nicio rulare nu este înregistrată în registrul acestei mașini",
+  "usage.theLedgerCouldNotBe": "Ledger-ul nu a putut fi citit",
+  "usage.readTheLedgerAgain": "Citiți Ledger-ul din nou",
+  "usage.noRunsAreRecordedIn": "Nicio rulare nu este înregistrată în Ledger-ul acestei mașini",
   "usage.newPaneInTheCommand": "„Panou nou” din paleta de comenzi",
   "usage.opensAShellItsFinished": "deschide un shell; comenzile lui terminate sunt rulări.",
   "blockHeader.beganBeforeTheScrollback": "a început înainte de scrollback",
@@ -9476,14 +9700,14 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.kind.Tab": "Filă",
   "palette.kind.Layout": "Dispunere",
   "palette.kind.Arrangement": "Aranjament",
-  "palette.kind.Show": "Arătați",
+  "palette.kind.Show": "Afișare",
   "palette.kind.Help": "Ajutor",
   "palette.kind.Task": "Task",
   "palette.kind.Workflow": "Workflow",
   "palette.kind.Notebook": "Notebook",
   "palette.kind.Text": "Text",
   "palette.kind.Workspace": "Spațiu de lucru",
-  "palette.kind.Agents": "Agents",
+  "palette.kind.Agents": "Agenți",
   "palette.kind.Terminal profiles": "Profiluri de terminal",
   "palette.kind.Panes": "Panouri",
   "palette.kind.History": "Istoric",
@@ -9498,7 +9722,7 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.pill.Not tested": "Netestat",
   "providers.pill.Connected": "Conectat",
   "providers.pill.Signed in": "Autentificat",
-  "providers.pill.Not reached": "Neatins",
+  "providers.pill.Not reached": "Neaccesat",
   "providers.pill.No key": "Nicio cheie",
   "providers.pill.Partial": "Parțial",
   "providers.pill.Nothing answering": "Nimic nu răspunde",
@@ -9546,11 +9770,11 @@ export const LINES: LanguageFile["LINES"] = {
   "tmuxtabs.notBracketed":
     "Comenzile de aici nu sunt capturate ca Block-uri: octeții acestui panou sosesc prin modul de control tmux, pe care Tervin nu îl marchează.",
   "triggers.named": "Trigger-ul „{name}”",
-  "triggers.matched": "Trigger-ul „{name}” a potrivit: {line}",
+  "triggers.matched": "Trigger-ul „{name}” s-a potrivit: {line}",
   "templates.worktreeTab": "Filă nouă într-un worktree Git",
   "terminal.filterDidNotStart": "firul de căutare nu a pornit",
   "board.offBoard":
-    "{n, plural, one {Un card are} few {# carduri au} other {# de carduri au}} o stare pe care această tablă nu o cunoaște ({statuses}) și {n, plural, one {nu este desenat} few {nu sunt desenate} other {nu sunt desenate}} în nicio coloană.",
+    "{n, plural, one {Un card are} few {# carduri au} other {# de carduri au}} o stare pe care acest board nu o cunoaște ({statuses}) și {n, plural, one {nu este desenat} few {nu sunt desenate} other {nu sunt desenate}} în nicio coloană.",
   "commit.goes":
     "{n, plural, one {Pleacă # commit} few {Pleacă # commit-uri} other {Pleacă # de commit-uri}}.",
   "findings.verifiedByYou": "Verificată de dumneavoastră",
@@ -9558,7 +9782,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.fromEnvironment": "din mediu",
   "agents.addedNote": "Adăugat. {note}",
   "keyboard.removeAllStored":
-    "Eliminați toate cele {n} {n, plural, one {modificare stocată} few {modificări stocate} other {modificări stocate}} și reveniți la valorile implicite Tervin? Nimic nu le pune pe toate la loc deodată; Istoricul modificărilor, în Avansat, le pune înapoi pe rând.",
+    "Eliminați tot ce este stocat ({n} {n, plural, one {modificare} few {modificări} other {de modificări}}) și reveniți la valorile implicite Tervin? Nimic nu le pune pe toate la loc deodată; Istoricul modificărilor, în Avansat, le pune înapoi pe rând.",
   "keyboard.nStored":
     "{n, plural, one {# modificare stocată} few {# modificări stocate} other {# de modificări stocate}}.",
   "issuesSheet.filed1": "S-a înregistrat 1 problemă",

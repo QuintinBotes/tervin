@@ -424,11 +424,11 @@ impl LocalModelRuntime {
             mcp: cannot_act(),
             hooks: cannot_act(),
             subagents: cannot_act(),
-            // A chat-completions endpoint answers with message content and nothing
-            // beside it; this adapter never marks a passage as reasoning, and there is
-            // no field it could read if it wanted to.
-            reasoning_text: CapabilityLevel::unsupported(
-                "This endpoint returns an answer and no account of how it was reached.",
+            // Seen from Ollama with qwen3.8 on 2026-12-31. The format promises no such field,
+            // so whether a given server and model send one is only known when they do.
+            reasoning_text: CapabilityLevel::partial(
+                "Shown when the server sends the model's reasoning apart from its answer, as \
+                 Ollama does. A server that does not leaves nothing to show.",
             ),
             image_input: CapabilityLevel::unsupported(
                 "Tervin sends this endpoint text only. Name the file's path in the prompt instead.",
@@ -1211,6 +1211,7 @@ impl AgentSession for LocalSession {
             tervin_hook_events: Vec::new(),
             plugins: Vec::new(),
             skills: Vec::new(),
+            workspace_trusted: None,
             modes: Vec::<SessionMode>::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),
@@ -1305,6 +1306,8 @@ async fn stream_turn(
     // Bytes and not text: a chunk can end inside a letter.
     let mut buffer: Vec<u8> = Vec::new();
     let mut reply = String::new();
+    // Apart from the reply: it is not what the model answered, and is never sent back to it.
+    let mut reasoning = String::new();
     let mut truncated = false;
 
     'answer: while let Some(chunk) = listed::chunk(&mut response).await.transpose() {
@@ -1351,17 +1354,19 @@ async fn stream_turn(
                 // inventing one would be worse than leaving it blank.
             }
 
-            if let Some(delta) = value
-                .get("choices")
-                .and_then(|c| c.get(0))
-                .and_then(|c| c.get("delta"))
-                .and_then(|d| d.get("content"))
-                .and_then(Value::as_str)
-            {
-                if reply.len() + delta.len() > MAX_REPLY_BYTES {
+            let Some(delta) = value.pointer("/choices/0/delta") else {
+                continue;
+            };
+            let said = |field: &str| delta.get(field).and_then(Value::as_str);
+            // `reasoning` is Ollama's name for it and `reasoning_content` llama.cpp's. One of
+            // them, because a server that sends both sends the same words twice.
+            let thought = said("reasoning").or_else(|| said("reasoning_content"));
+            for (part, text) in [(&mut reasoning, thought), (&mut reply, said("content"))] {
+                let text = text.unwrap_or_default();
+                if part.len() + text.len() > MAX_REPLY_BYTES {
                     truncated = true;
                 } else {
-                    reply.push_str(delta);
+                    part.push_str(text);
                 }
             }
         }
@@ -1371,10 +1376,22 @@ async fn stream_turn(
         shared.note(
             tervin_core::events::Severity::Warning,
             format!(
-                "The reply exceeded {} MB and was truncated.",
+                "The reply or its reasoning exceeded {} MB and was truncated.",
                 MAX_REPLY_BYTES / (1024 * 1024)
             ),
         );
+    }
+
+    let reasoning = reasoning.trim().to_string();
+    if !reasoning.is_empty() {
+        shared.emit(vec![shared.event(
+            first_line(&reasoning, 120),
+            EventPayload::AgentMessage {
+                text: reasoning,
+                is_reasoning: true,
+                parent_tool_use_id: None,
+            },
+        )]);
     }
 
     let trimmed = reply.trim().to_string();

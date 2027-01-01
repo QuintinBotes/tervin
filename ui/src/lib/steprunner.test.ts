@@ -1045,6 +1045,59 @@ describe("running a sequence of steps in a pane", () => {
     expect(await handle.outcome).toMatchObject({ kind: "not_decided", at: 0 });
   });
 
+  describe("a_shell_kept_on_a_host", () => {
+    const run = (more: Partial<Parameters<typeof startStepRun>[0]> = {}) =>
+      startStepRun(
+        { name: "Where", paneId: PANE, cwd: "/proj", steps: [step("pwd\n")], onHost: true, ...more },
+        ports(),
+      );
+    beforeEach(() => {
+      readiness = { kind: "unobserved", reason: "tmux runs it.", keptOn: "build" };
+    });
+
+    it("takes_one_line_through_the_host_process_and_nothing_says_that_it_ran", async () => {
+      const line = vi.spyOn(api, "remoteShellLine").mockImplementation(async (_pane, _line, held) => {
+        held("req_1");
+        expect(useWorkspace.getState().stepRun?.phase).toBe("waiting");
+        return { kind: "typed", host: "build" };
+      });
+      expect(await run().outcome).toEqual({ kind: "typed", at: 0, host: "build", heard: true });
+      expect(line).toHaveBeenCalledWith(BACKEND_PANE, "pwd", expect.any(Function));
+      const said = describeStepRun(useWorkspace.getState().stepRun!);
+      expect(said).toContain("does not see whether it ran");
+      expect(said).not.toContain("succeeded");
+      expect(writes).toEqual([]);
+      expect(api.rulesEvaluate).not.toHaveBeenCalled();
+    });
+
+    it("takes_no_second_step_and_none_whose_caller_did_not_ask_for_a_host", async () => {
+      const line = vi.spyOn(api, "remoteShellLine");
+      const two = await run({ steps: [step("pwd"), step("ls")] }).outcome;
+      expect(two).toMatchObject({ kind: "refused", reason: expect.stringContaining("one line at a time") });
+      expect(await run({ onHost: undefined }).outcome).toMatchObject({ kind: "refused" });
+      expect(await run({ steps: [step("a\nb")] }).outcome).toMatchObject({ kind: "refused" });
+      expect(line).not.toHaveBeenCalled();
+      expect(writes).toEqual([]);
+    });
+
+    it("called_off_while_it_waits_takes_its_question_back", async () => {
+      let end!: (said: api.HostLineEnd) => void;
+      vi.spyOn(api, "remoteShellLine").mockImplementation((_pane, _line, held) => {
+        held("req_2");
+        return new Promise((settle) => (end = settle));
+      });
+      const handle = run();
+      await settle();
+      handle.cancel();
+      await settle();
+      expect(resolved).toEqual([
+        { requestId: "req_2", outcome: expect.objectContaining({ outcome: "deny" }) },
+      ]);
+      end({ kind: "denied", reason: "Taken back." });
+      expect(await handle.outcome).toEqual({ kind: "cancelled", at: 0 });
+    });
+  });
+
   it("a_step_cancelled_before_its_write_is_answered_still_gives_up_its_dispatch", async () => {
     // Review of #696, P1.1: `echo pwd` came first, the person cancelled, then the write's
     // answer said it went through.

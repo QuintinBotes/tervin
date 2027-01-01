@@ -369,6 +369,53 @@ describe("running a committed workflow", () => {
     );
   });
 
+  it("in_a_shell_kept_on_a_host_one_line_can_run_and_the_panel_says_what_is_not_seen", async () => {
+    vi.spyOn(api, "tmuxCcOpenPane").mockResolvedValue(null);
+    const line = vi
+      .spyOn(api, "remoteShellLine")
+      .mockResolvedValue({ kind: "typed", host: "build" });
+    useWorkspace.setState((s) => ({
+      panes: {
+        [PANE]: {
+          ...s.panes[PANE]!,
+          remote: true,
+          sshProfile: "build",
+          noBlocksReason: "tmux on build runs it.",
+          tmuxCc: { connectionId: "cc_1", kept: "tervin-0123456789ab" },
+        },
+      },
+    }));
+    const list = listing({ workflows: [RELEASE, { ...WARP, steps: [{ name: null, command: "date" }], parameters: [] }] });
+    vi.spyOn(api, "workflows").mockResolvedValue(list);
+    planFor(list);
+    const { getByTestId, findByTestId, findByText, getByText } = render(
+      <>
+        <TerminalPane paneId={PANE} active onFocus={() => {}} />
+        <Workflows />
+      </>,
+    );
+    await waitFor(() => expect(paneObservability(PANE)).toMatchObject({ keptOn: "build" }));
+
+    // Three steps: the second would wait for an end nothing there tells.
+    fireEvent.click(await findByText("Cut a release"));
+    expect((await findByTestId("workflow-pane-refusal")).textContent).toContain("one line at a time");
+    expect((getByTestId("workflow-run") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(getByTestId("workflow-back"));
+
+    fireEvent.click(getByText("Delete local and remote git branch"));
+    await findByText(/typed at the shell on build\. Tervin will not see/);
+    fireEvent.click(getByTestId("workflow-run"));
+    await waitFor(() =>
+      expect(getByTestId("workflow-run-status").textContent).toContain("does not see whether it ran"),
+    );
+    // Not "not submitted", which would have it pressed again, and no Block is promised.
+    expect(getByTestId("workflow-run-step").textContent).toContain("typed, not seen to run");
+    expect(document.body.textContent).toContain("there is no Block and no exit code");
+    expect(document.body.textContent).not.toContain("not submitted");
+    expect(line).toHaveBeenCalledWith(PANE, "date", expect.any(Function));
+    expect(written).toEqual([]);
+  });
+
   it("an_extensions_workflow_names_it_and_runs_through_the_same_lines_and_rules", async () => {
     const from = { ...RELEASE, name: "Tag it", path: "extension:dev.tag/workflows/tag.yaml", extension: "dev.tag" };
     // The project's own answer is not given, and is not about this one.

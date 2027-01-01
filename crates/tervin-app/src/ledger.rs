@@ -129,6 +129,7 @@
 
 use block_engine::run::{Actor, Gate, Outcome, Run, SealedRun};
 use block_engine::{Block, BlockStatus, Store};
+use tervin_core::events::split_as_asked;
 use tervin_core::{RunId, ThreadId};
 
 use crate::origin::PendingOrigins;
@@ -300,6 +301,11 @@ fn record_claimed(
 /// the call, Tervin was never asked and could not have stopped it: `Observed`. The actor
 /// is the person where the host says they ran it, else the Thread's agent.
 ///
+/// **A call another hook answered on** (#824) is `Observed` whatever was decided for it: the
+/// decision was about the command Tervin was shown, and this row's intent says that is not known
+/// to be the one that ran. Read off the command itself, which no lost or aged audit row changes;
+/// the id names the audit row that has both commands, where there is one.
+///
 /// A command with neither writes nothing: nothing pairs it with its own result.
 pub fn record_agent_block(
     store: &Store,
@@ -327,13 +333,20 @@ pub fn record_agent_block(
         Some(gate) => gate,
         None => Gate::Observed,
     };
+    let rewritten = !split_as_asked(&block.command).1.is_empty();
+    let gate = if rewritten { Gate::Observed } else { gate };
     let actor = if update.finished_by_person {
         Actor::Human
     } else {
         agent_of(store, thread_id)
     };
     // Checked in the append's own transaction: a replayed call is the same Block.
-    let run = block_run(block, ended_at, actor, gate);
+    let mut run = block_run(block, ended_at, actor, gate);
+    if rewritten {
+        if let Some(audit) = store.rewrite_of_call(thread_id, call)? {
+            run.id = RunId::from_external(format!("{REWRITTEN}{audit}"));
+        }
+    }
     Ok(store
         .append_run_once_for_block(&run)?
         .map(|sealed| sealed.run.id))
@@ -400,6 +413,63 @@ pub(crate) fn refused_id(audit: Option<&str>) -> RunId {
     })
 }
 
+/// What the id of a rewritten call's Run starts with, before the audit row that says so (#824).
+const REWRITTEN: &str = "rewritten-";
+
+/// The audit row for a `tool.rewritten` event, which decides nothing: `observed`, by its call.
+pub fn rewrite_row(
+    thread_id: &tervin_core::ThreadId,
+    event: &tervin_core::TervinEvent,
+) -> Option<block_engine::store::AuditRecord> {
+    let tervin_core::EventPayload::ToolRewritten {
+        tool_use_id,
+        tool_name,
+        hook,
+        shown,
+        rewritten,
+    } = &event.payload
+    else {
+        return None;
+    };
+    let action = match tool_name.as_str() {
+        "Bash" => shown.clone(),
+        _ => format!("{tool_name} {shown}"),
+    };
+    let decision = rewritten.as_ref().map_or("as shown", |_| "rewritten");
+    let runtime = &event.agent.runtime_id;
+    let mut row = crate::recorder::audit_row(
+        Some(thread_id),
+        runtime,
+        &action,
+        "observed",
+        Some(decision),
+    );
+    row.authority = Some(hook.clone());
+    row.detail = Some(event.summary.clone());
+    row.call_id = Some(tool_use_id.clone());
+    Some(row)
+}
+
+/// What the audit log says another hook did to the command of each of `runs`, where its id names
+/// the row and the row still says it.
+pub fn rewrites_of<'a>(
+    store: &Store,
+    runs: impl IntoIterator<Item = &'a Run>,
+) -> Vec<Option<String>> {
+    let named: Vec<Option<String>> = runs
+        .into_iter()
+        .map(|run| Some(run.unmarked_id().strip_prefix(REWRITTEN)?.to_string()))
+        .collect();
+    let ids: Vec<String> = named.iter().flatten().cloned().collect();
+    // The rows are the Ledger's and stand without it.
+    let mut said = store.rewrites(&ids).unwrap_or_else(|e| {
+        tracing::warn!("what other hooks rewrote could not be read: {e}");
+        Default::default()
+    });
+    let mut said_of = |id: Option<String>| said.remove(&id?);
+    named.into_iter().map(&mut said_of).collect()
+}
+
 /// Who refused, and the first line of why, as the audit log has it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Refusal {
@@ -414,6 +484,9 @@ pub struct Drawn {
     pub run: SealedRun,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refusal: Option<Refusal>,
+    /// What another hook did to the command, where one answered on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewritten: Option<String>,
 }
 
 /// The newest rows, each refusal with its reason where its id names the audit row that has one.
@@ -430,9 +503,12 @@ pub fn recent(store: &Store, limit: usize) -> Result<Vec<Drawn>, block_engine::S
         tracing::warn!("why the ledger's refusals were refused could not be read: {e}");
         Default::default()
     });
+    let rewritten = rewrites_of(store, runs.iter().map(|run| &run.run));
     Ok(runs
         .into_iter()
-        .map(|run| Drawn {
+        .zip(rewritten)
+        .map(|(run, rewritten)| Drawn {
+            rewritten,
             refusal: named(&run)
                 .and_then(|id| said.remove(&id))
                 .map(|(by, detail)| Refusal { by, detail }),

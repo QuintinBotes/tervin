@@ -22,9 +22,11 @@
     )
 )]
 
+pub mod acp_version;
 pub mod agent_blocks;
 pub mod agent_cli;
 pub mod agent_pause;
+pub mod agent_questions;
 pub mod argument_choices;
 pub mod assistant;
 pub mod attach;
@@ -36,6 +38,7 @@ pub mod clarify;
 pub mod cli;
 pub mod clipboard_read;
 pub mod code_map;
+pub mod codex_panes;
 pub mod command_file;
 pub mod commands;
 pub mod config_watch;
@@ -87,6 +90,7 @@ pub mod mcp_reach;
 pub mod mcp_server;
 pub mod mcp_servers;
 pub mod mcp_sign_in;
+pub mod muse_trust;
 pub mod newer_version;
 pub mod notice_sound;
 pub mod notices;
@@ -121,6 +125,8 @@ pub mod providers;
 pub mod publish_guard;
 pub mod pull_request;
 pub mod quick;
+#[cfg(target_os = "macos")]
+pub mod quick_panel;
 pub mod quit;
 pub mod recorder;
 pub mod remote;
@@ -1430,6 +1436,13 @@ pub fn run() -> anyhow::Result<()> {
             if let Err(e) = agent_pause::start(Arc::clone(&supervisor_state)) {
                 tracing::warn!("idle agents will not be paused: {e}");
             }
+            let codex_handle = handle.clone();
+            let told = codex_panes::start(Arc::clone(&supervisor_state), move |found| {
+                let _ = codex_handle.emit(codex_panes::SESSIONS_EVENT, found);
+            });
+            if let Err(e) = told {
+                tracing::warn!("no Codex session of a pane will be offered again: {e}");
+            }
 
             // Background work becomes visible from here on. The startup prune has
             // already finished by now and the first index walk may still be running —
@@ -1634,6 +1647,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::remote_shell_reconnect,
             commands::remote_shell_end,
             commands::remote_shell_forget,
+            commands::remote_shell_line,
             commands::remote_read_sheet,
             commands::remote_read_agree,
             commands::remote_read,
@@ -1677,6 +1691,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::circuit_breaker_found,
             commands::circuit_breaker_session,
             commands::circuit_breaker_phases,
+            commands::circuit_breaker_run_log,
             commands::circuit_breaker_verb,
             commands::unknot_status,
             commands::unknot_reach,
@@ -1687,6 +1702,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::unknot_campaign_spec,
             commands::unknot_bundle,
             commands::warden_probe,
+            commands::warden_coverage,
             commands::proofmesh_watch_start,
             commands::extension_list,
             commands::ghostty_config,
@@ -1764,6 +1780,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::rules_preview,
             commands::rules_project,
             commands::rules_project_answer,
+            commands::muse_workspace_trust,
+            commands::muse_workspace_trust_answer,
             commands::audit_recent,
             commands::audit_unrecorded,
             // agents
@@ -1787,6 +1805,7 @@ pub fn run() -> anyhow::Result<()> {
             phone::phone_pair_answer,
             phone::phone_forget,
             commands::agents_add_acp,
+            commands::agent_acp_version,
             commands::agents_add_local_model,
             commands::agents_save_profiles,
             commands::thread_start,
@@ -1807,7 +1826,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::drive_grant,
             commands::drive_stop,
             commands::thread_set_permission_mode,
-            commands::thread_answer_question,
+            agent_questions::agent_question,
             commands::thread_question_engaged,
             commands::thread_info,
             commands::thread_events,
@@ -1869,6 +1888,7 @@ pub fn run() -> anyhow::Result<()> {
             // the work model: a Spec is its file and its review state
             work::spec_list,
             work::spec_read,
+            work::spec_trace_warden,
             work::spec_save,
             work::spec_approve,
             work::question_resolve,
@@ -2185,6 +2205,11 @@ pub fn run() -> anyhow::Result<()> {
                 tauri::async_runtime::block_on(holds::quit(&link_state, recorder::QUIT_WAIT));
             if going_on > 0 {
                 tracing::info!("left {going_on} agent(s) running on the way out");
+            }
+            // An answer an agent has already taken is on the board before the process goes (#828).
+            let answers = agent_questions::quit(&link_state, recorder::QUIT_WAIT);
+            if !tauri::async_runtime::block_on(answers) {
+                tracing::warn!("Tervin quit with an answer to an agent still unrecorded");
             }
             // Before anything is ended, so what is ended can clean up (#1006).
             link_state.agent_pause.go_on_all();

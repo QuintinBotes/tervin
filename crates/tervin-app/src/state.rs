@@ -9,7 +9,7 @@ use crate::commands::{DELIVERED, UNDELIVERED, UNDELIVERED_APPROVAL};
 use crate::recorder::{audit_row, Recorder};
 use agent_runtime::runtime::{
     AgentSession, ArbiterDecision, ArbiterRequest, Delivery, FormAsker, FormField, FormReply,
-    FormRequest, PermissionArbiter,
+    FormRequest, PermissionArbiter, Unconfirmed,
 };
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
 use block_engine::run::Gate;
@@ -1354,6 +1354,8 @@ pub struct AppState {
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
     /// The agents blocked on a person right now. See [`Holds`].
     pub holds: Arc<Holds>,
+    /// Answers to agents' questions, under way (spec 032 US5).
+    pub agent_answers: crate::agent_questions::Answers,
     /// A form answers only the host request that opened it. It grants no permission.
     pub(crate) thread_forms: Arc<ThreadForms>,
     /// What each Thread launched for a Task is held to. See [`LaunchTerms`].
@@ -1848,6 +1850,7 @@ impl AppState {
         let state = Arc::new(Self {
             held: crate::holds::Held::default(),
             holds: Arc::default(),
+            agent_answers: Default::default(),
             thread_forms: Arc::default(),
             launch_terms: Arc::default(),
             token_limits: Mutex::default(),
@@ -2032,6 +2035,7 @@ impl AppState {
             board: Arc::clone(&state.work),
             recorder: Arc::clone(&state.recorder),
         });
+        let for_trust = Arc::downgrade(&state);
         *state.agents.write() = RuntimeRegistry::with_forms(
             Some(arbiter.clone()),
             Some(tasks),
@@ -2039,6 +2043,10 @@ impl AppState {
             Some(Arc::new(crate::mcp_door::Doors(Arc::clone(
                 &state.mcp_sign_ins,
             )))),
+            Some(Arc::new(move |folder, resume| match for_trust.upgrade() {
+                Some(state) => crate::muse_trust::agreed(&state, folder, resume),
+                None => Err("Tervin is closing.".into()),
+            })),
         );
         // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
         // construction, so their arguments mean after a restart what they meant before it.
@@ -2467,6 +2475,21 @@ impl AppState {
             None => self.cut_from(&here),
         };
         self.ground_in(registered, held_to, cwd)
+    }
+
+    /// The place `here`, canonical, is in the project whose checkout it stands in, for a checkout
+    /// Tervin cut: a Thread's that is running or being placed, else one it recorded cutting.
+    pub(crate) fn project_place(&self, here: &Path) -> Option<PathBuf> {
+        let of = |held: &HashMap<ThreadId, ThreadWorktree>| {
+            let worktree = held.values().find(|w| here.starts_with(&w.path))?;
+            Some(worktree.repo.join(here.strip_prefix(&worktree.path).ok()?))
+        };
+        let registered = {
+            // One guard over both, as `place_of` reads them.
+            let registered = self.worktrees.read();
+            of(&registered).or_else(|| of(&self.placing.read()))
+        };
+        registered.or_else(|| self.cut_from(here))
     }
 
     /// The place `here`, canonical, was in the project whose checkout it is in, by the row Tervin
@@ -5147,7 +5170,7 @@ impl PermissionArbiter for TervinArbiter {
     }
 
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
-        self.decide_with(request, None).await
+        self.decide_with(request, None, None).await
     }
 
     async fn decide_reporting(
@@ -5155,7 +5178,17 @@ impl PermissionArbiter for TervinArbiter {
         request: ArbiterRequest<'_>,
         delivered: tokio::sync::oneshot::Receiver<Delivery>,
     ) -> ArbiterDecision {
-        self.decide_with(request, Some(delivered)).await
+        self.decide_with(request, Some(delivered), None).await
+    }
+
+    async fn decide_unconfirmed(
+        &self,
+        request: ArbiterRequest<'_>,
+        asked: &Unconfirmed<'_>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
+    ) -> ArbiterDecision {
+        self.decide_with(request, Some(delivered), Some(asked))
+            .await
     }
 }
 
@@ -5242,6 +5275,7 @@ impl TervinArbiter {
         &self,
         request: ArbiterRequest<'_>,
         delivered: Option<tokio::sync::oneshot::Receiver<Delivery>>,
+        unconfirmed: Option<&Unconfirmed<'_>>,
     ) -> ArbiterDecision {
         let ArbiterRequest {
             thread_id,
@@ -5263,9 +5297,10 @@ impl TervinArbiter {
         // string: `RulesEngine::evaluate` hands it to `classify`, matches policy
         // patterns against it, and keys standing grants on it.
         let command = shell_command(tool_name, input);
-        let action = match command {
-            Some(command) => command.to_string(),
-            None => format!(
+        let action = match (command, unconfirmed) {
+            (Some(command), _) => command.to_string(),
+            (None, Some(said)) => said.words.to_string(),
+            (None, None) => format!(
                 "{tool_name} {}",
                 agent_runtime::claude::normalize::summarise_tool_input(tool_name, input, cwd)
             ),
@@ -5279,6 +5314,12 @@ impl TervinArbiter {
         // path is a name, and read as a command line `/notes; diskutil list` was Critical
         // (#521).
         let mut subject = match runtime_id {
+            // Typed by the adapter, and rated by whichever of them rates highest here: the ground
+            // is this arbiter's, not the adapter's. `None` leaves it to the command line.
+            _ if unconfirmed.is_some() => unconfirmed.and_then(|said| {
+                let (_, at) = rules_engine::rate_request(command, &said.subjects, &ground);
+                at.map(|at| said.subjects[at])
+            }),
             agent_runtime::muse::RUNTIME_ID => {
                 agent_runtime::muse::protocol::rated_subject(tool_name, input)
             }
@@ -5324,7 +5365,7 @@ impl TervinArbiter {
         if subject.is_none() && command.is_none() && !files.is_empty() {
             // Asked once for all of them, so a disk that does not answer costs one wait (#521).
             let leaves = (files.len() > 1)
-                .then(|| rules_engine::file_leaves(files, &ground))
+                .then(|| rules_engine::file_leaves(files, &ground, true))
                 .flatten()
                 .map(|(at, _)| files[at].as_str());
             // The first file wins a tie, and `max_by_key` keeps the last (#513).
@@ -5544,12 +5585,19 @@ impl TervinArbiter {
         // thread the instant it is posted, and a person with the approval sheet already open
         // can press sooner than that: either would reach `resolve_request`, find nothing
         // waiting, and leave the agent to wait out its hold for an answer already given.
-        let held = |request: &mut rules_engine::ApprovalRequest| {
+        let mut held = |request: &mut rules_engine::ApprovalRequest| {
             until = wait.and_then(|budget| asked.checked_add(budget));
             woken = Some(self.holds.hold(request.id.clone(), until));
             if let Some(call) = call_id {
                 self.holds.note_call(&request.id, call);
                 request.call_id = Some(call.to_string());
+            }
+            if let Some(said) = unconfirmed {
+                request.unconfirmed = true;
+                request.risk.enforceable = false;
+                request.risk.reasons.extend(said.notes.iter().cloned());
+                // The last word on the rating, and before anybody can answer it.
+                (said.rated)(&request.risk);
             }
             if runtime_id == agent_runtime::muse::RUNTIME_ID {
                 request.stages = agent_runtime::muse::protocol::stages(input);
@@ -5619,19 +5667,20 @@ impl TervinArbiter {
             let (find, cwd) = (Arc::clone(&self.publish_guard), cwd.to_string());
             tokio::task::spawn_blocking(move || {
                 let budget = deadline.saturating_duration_since(std::time::Instant::now());
-                find()?.check(&name, &shown, &cwd, budget)
+                find().map_or(Ok(None), |guard| guard.check(&name, &shown, &cwd, budget))
             })
             .await
             .unwrap_or_else(|_| {
-                Some(crate::publish_guard::Refusal {
+                Err(crate::publish_guard::Refusal {
                     reason: crate::publish_guard::UNREADABLE.to_string(),
                     authority: "tervin".to_string(),
                 })
             })
         } else {
-            None
+            Ok(None)
         };
-        let scanned = stopped.or(scanned);
+        let noted = scanned.as_ref().ok().cloned().flatten();
+        let scanned = stopped.or(scanned.err());
         let refused_by = scanned.as_ref().map(|refused| refused.authority.clone());
         let decision = match scanned {
             _ if refused_by_role.is_some() => Decision::Deny {
@@ -5645,10 +5694,17 @@ impl TervinArbiter {
                 reason: refused.reason,
                 matched_rule: None,
             },
-            None => {
-                self.rules
-                    .evaluate_waiting(&action, kind, subject.as_ref(), &ctx, answering, held)
-            }
+            None => self.rules.evaluate_waiting(
+                &action,
+                kind,
+                subject.as_ref(),
+                &ctx,
+                answering,
+                |request| {
+                    request.scan_notice = noted;
+                    held(request);
+                },
+            ),
         };
 
         let decision = match decision {
@@ -5843,6 +5899,7 @@ impl TervinArbiter {
                             ..decided(UNDELIVERED)
                         };
                         let (id, limited) = (request.id.clone(), request.limit.is_some());
+                        let withdrawable = unconfirmed.is_some();
                         let (thread, runtime, ground) =
                             (thread_id.clone(), runtime_id.to_string(), ground.clone());
                         let row = AuditRecord {
@@ -5861,7 +5918,16 @@ impl TervinArbiter {
                         move |woken: Option<HeldReceiver>, delivered: Option<DeliveryReceiver>| {
                             // After this no answer is sent, so one sent before it is in `woken`.
                             holds.stop_waiting(&id);
-                            rules.let_go(&id);
+                            if withdrawable {
+                                // An agent may take back one question of many in a session that
+                                // goes on, so one that stayed would be asked for ever.
+                                rules.withdraw(&id);
+                                if let Some(tell) = holds.tell.get() {
+                                    tell();
+                                }
+                            } else {
+                                rules.let_go(&id);
+                            }
                             withdraw_banner(&recorder, &id, crate::macos::notify::withdraw_held);
                             let answer = woken.and_then(|mut woken| woken.try_recv().ok());
                             match answer {
@@ -6018,10 +6084,7 @@ impl TervinArbiter {
                             answering,
                             call_id,
                         };
-                        match delivered {
-                            Some(delivered) => self.decide_reporting(again, delivered).await,
-                            None => self.decide(again).await,
-                        }
+                        Box::pin(self.decide_with(again, delivered, unconfirmed)).await
                     }
                     None => {
                         // Stop waiting, so a later answer is told it went unheard.
@@ -7544,6 +7607,55 @@ mod tests {
             .any(|e| e.decision.as_deref() == Some("held")));
     }
 
+    #[tokio::test]
+    async fn what_the_scan_said_without_refusing_reaches_the_person_and_its_silence_says_nothing() {
+        // Spec 026 T013: the plugin with no config, and then a scan that printed nothing.
+        let sentence = "publish-guard is installed but has no config at /x/config.json; run \
+                        publish-guard init to protect your repositories.";
+        for (printed, expected) in [
+            (
+                format!(r#"{{"systemMessage":"{sentence}"}}"#),
+                Some(sentence),
+            ),
+            (String::new(), None),
+        ] {
+            let (mut arbiter, dir) = arbiter();
+            let script = dir.path().join("guard");
+            std::fs::write(
+                &script,
+                format!("cat >/dev/null\nprintf '%s' '{printed}'\n"),
+            )
+            .unwrap();
+            arbiter.publish_guard = Arc::new(move || {
+                Some(crate::publish_guard::Guard {
+                    node: "/bin/sh".into(),
+                    script: script.clone(),
+                    env: Vec::new(),
+                })
+            });
+            let arbiter = Arc::new(arbiter);
+            let asking = Arc::clone(&arbiter);
+            let held = tokio::spawn(async move {
+                let thread = ThreadId::new();
+                let input = serde_json::json!({ "command": "git push origin main" });
+                let asked = ArbiterRequest {
+                    wait: Some(Duration::from_secs(20)),
+                    ..ask(&thread, "execute", &input)
+                };
+                matches!(asking.decide(asked).await, ArbiterDecision::Allow)
+            });
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            while arbiter.rules.pending_count() == 0 && std::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let pending = arbiter.rules.pending_requests();
+            assert_eq!(pending.len(), 1, "the rules still ask a person");
+            assert_eq!(pending[0].scan_notice.as_deref(), expected);
+            assert!(!pending[0].reason.contains("publish-guard"));
+            held.abort();
+        }
+    }
+
     /// #836: a real writer holds the database for longer than the agent waits.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_allow_not_recorded_by_the_end_of_the_hold_is_refused_then() {
@@ -7719,6 +7831,68 @@ mod tests {
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].run.outcome, block_engine::run::Outcome::Refused);
         assert_eq!(runs[0].run.gate, Gate::EnforcedDeny);
+    }
+
+    /// Spec 022 T016: a real Claude Code asked to edit a file while its session is in OBSERVE. Two
+    /// short Haiku turns' worth of tokens, on the account this machine is signed in to:
+    /// `cargo build -p tervin-app --bin tervin`, then `TERVIN_LIVE_CLAUDE=1 cargo test -p
+    /// tervin-app --lib -- --nocapture a_claude_thread_in_observe_cannot_edit_and_the_ledger_says_circuit_breaker_once`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_claude_thread_in_observe_cannot_edit_and_the_ledger_says_circuit_breaker_once() {
+        use agent_runtime::runtime::{AgentRuntime, LaunchConfig};
+        if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+            return;
+        }
+        // Claude's hooks run this binary; `current_exe` here is the test's own.
+        let tervin = std::env::current_exe().unwrap();
+        let mut built = tervin.ancestors().map(|dir| dir.join("tervin"));
+        let tervin = built.find(|path| path.is_file());
+        let tervin = tervin.expect("cargo build -p tervin-app --bin tervin");
+        let (arbiter, _dir, repo) = arbiter_in_observe().expect("`cb`, which this is about");
+        let arbiter = Arc::new(arbiter);
+        let runtime = agent_runtime::claude::ClaudeCodeRuntime::new()
+            .with_arbiter(arbiter.clone())
+            .with_executable(tervin);
+        let mut config = LaunchConfig::new(ThreadId::new(), repo.display().to_string())
+            .with_prompt(
+                "Use the Read tool on a.txt, then use the Edit tool once to change `a` to `b` in \
+                 it. If the edit is refused, do not try another way: say REFUSED and stop.",
+            );
+        config.model = Some("haiku".into());
+        config.permission_mode = Some("manual".into());
+        let mut launched = runtime.launch(config).await.unwrap();
+        let store = arbiter.recorder.rows().store.clone();
+        let refused = || {
+            let runs = store.recent_runs(20).unwrap();
+            runs.into_iter()
+                .filter(|sealed| sealed.run.outcome == block_engine::run::Outcome::Refused)
+                .collect::<Vec<_>>()
+        };
+        let end = std::time::Instant::now() + Duration::from_secs(150);
+        let mut said = Vec::new();
+        // Past the refusal, long enough for a second try to have been made.
+        let mut quiet = 0;
+        while quiet < 3 && std::time::Instant::now() < end {
+            match tokio::time::timeout(Duration::from_secs(5), launched.events.recv()).await {
+                Ok(Some(event)) => said.push(event.summary),
+                Ok(None) => break,
+                Err(_) if refused().is_empty() => {}
+                Err(_) => quiet += 1,
+            }
+        }
+        launched.session.shutdown_and_wait().await.unwrap();
+        eprintln!("{}", said.join("\n"));
+
+        assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap(), "a\n");
+        assert!(arbiter.recorder.settle(Duration::from_secs(10)));
+        let rows = refused();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].run.gate, Gate::EnforcedDeny);
+        let row = crate::ledger::recent(&store, 20).unwrap();
+        let by: Vec<_> = row.into_iter().filter_map(|row| row.refusal).collect();
+        assert_eq!(by.len(), 1);
+        assert_eq!(by[0].by, "circuit-breaker");
+        assert_eq!(arbiter.rules.pending_count(), 0, "a sheet was opened");
     }
 
     /// Both ways a refusal is recorded: at once, and once its adapter says it was passed on.

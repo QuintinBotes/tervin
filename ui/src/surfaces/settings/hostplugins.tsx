@@ -4,7 +4,8 @@
  *
  * A row exists because a host listed the plugin, and each line under it says which host
  * answered. A host that did not answer says why in one sentence and draws no row; "not
- * found" is said only when the login shell answered (FR-007).
+ * found" is said only when the login shell answered (FR-007). Once the hosts were read Orbit has a row,
+ * which says of each host whether it lists it, does not, or gave no answer (spec 018 T030).
  *
  * Install is offered on a host only when another host reported the plugin from a marketplace
  * with a git URL (decision T026). Pressing it lists every line first; Run hands them to
@@ -43,6 +44,47 @@ function absence(host: api.PluginHost, answer: api.HostAnswer): string | null {
       return t("settings.hostPlugins.failed", { command, reason: answer.reason });
     case "timed_out":
       return t("settings.hostPlugins.timedOut", { command });
+  }
+}
+
+/** The project's skills as one host gave them. "None" only where the host said nothing else. */
+function skillsLine(host: "codex" | "muse", { names, said }: { names: string[]; said: string[] }): string {
+  const list = names.join(", ");
+  const found =
+    names.length > 0
+      ? host === "codex"
+        ? t("settings.hostPlugins.codexSkills", { names: list })
+        : t("settings.hostPlugins.museSkills", { names: list })
+      : said.length > 0
+        ? null
+        : host === "codex"
+          ? t("settings.hostPlugins.codexSkillsNone")
+          : t("settings.hostPlugins.museSkillsNone");
+  const words = said.map((one) =>
+    host === "codex" ? t("settings.hostPlugins.codexSkillsNote", { said: one }) : t("settings.hostPlugins.museSaid", { said: one }),
+  );
+  return [found, ...words].filter(Boolean).join(" ");
+}
+
+/** Orbit has a row whether or not a host lists it, so its absence is said and not left to be noticed. */
+function withOrbit(rows: api.HostPluginRow[]): api.HostPluginRow[] {
+  if (rows.some((row) => row.name === "orbit")) return rows;
+  return [...rows, { name: "orbit", cells: [] }].sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+/** Why a host has no line in a row. A host that gave no list is never read as one without the plugin. */
+function missing({ host, answer }: api.HostReport): string {
+  const vars = { host: HOST_NAME[host] };
+  switch (answer.kind) {
+    case "listed":
+    case "no_plugins":
+      return t("settings.hostPlugins.notListed", vars);
+    case "not_installed":
+    case "unproven":
+      return t("settings.hostPlugins.notAsked", vars);
+    case "failed":
+    case "timed_out":
+      return t("settings.hostPlugins.notRead", vars);
   }
 }
 
@@ -122,7 +164,7 @@ export function HostPluginRows() {
       )
       .finally(() => current() && setRefreshing(false));
   }, []);
-  // Muse's skills are the open project's.
+  // Muse's and Codex's skills are the open project's.
   const project = s.environment?.project_root;
   useEffect(() => {
     setRead(null);
@@ -180,19 +222,13 @@ export function HostPluginRows() {
         read.hosts.some((h) => h.host === "muse" && (h.answer.kind === "listed" || h.answer.kind === "no_plugins")) && (
           <SettingsNote testId="host-plugins-muse-marketplaces">{t("settings.hostPlugins.museMarketplaces")}</SettingsNote>
         )}
-      {read.muse_skills && (
-        <SettingsNote testId="host-plugins-muse-skills">
-          {[
-            ...(read.muse_skills.names.length > 0
-              ? [t("settings.hostPlugins.museSkills", { names: read.muse_skills.names.join(", ") })]
-              : read.muse_skills.said.length === 0
-                ? [t("settings.hostPlugins.museSkillsNone")]
-                : []),
-            ...read.muse_skills.said.map((said) => t("settings.hostPlugins.museSaid", { said })),
-          ].join(" ")}
-        </SettingsNote>
+      {read.codex_skills && (
+        <SettingsNote testId="host-plugins-codex-skills">{skillsLine("codex", read.codex_skills)}</SettingsNote>
       )}
-      {read.rows.map((row) => (
+      {read.muse_skills && (
+        <SettingsNote testId="host-plugins-muse-skills">{skillsLine("muse", read.muse_skills)}</SettingsNote>
+      )}
+      {withOrbit(read.rows).map((row) => (
         <div key={row.name} data-testid={`host-plugin-${row.name}`}>
           <SettingsRow
             label={<span className="font-mono">{row.name}</span>}
@@ -203,6 +239,14 @@ export function HostPluginRows() {
                     {cellLine(cell)}
                   </span>
                 ))}
+                {row.name === "orbit" &&
+                  read.hosts
+                    .filter(({ host }) => !row.cells.some((cell) => cell.host === host))
+                    .map((report) => (
+                      <span key={report.host} data-testid={`host-plugin-absent-${report.host}`} className="block">
+                        {missing(report)}
+                      </span>
+                    ))}
                 {row.cells
                   .filter((cell) => cell.skills.length > 0)
                   .map((cell, at) => (

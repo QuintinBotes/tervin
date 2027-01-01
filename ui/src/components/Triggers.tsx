@@ -64,7 +64,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace } from "../lib/store";
-import { t } from "../lib/strings";
+import { listed, t } from "../lib/strings";
 import {
   describeTriggerActions,
   layOver,
@@ -711,7 +711,7 @@ function TriggerEditor({
 
         {kept.length > 0 && (
           <div className="flex min-w-0 flex-col gap-0.5" data-testid="trigger-actions-not-offered">
-            <span className="text-xs text-muted-foreground">{t("triggers.thisTriggerAlsoAsksTo", { kept: kept.map((a) => TRIGGER_ACTION_LABEL[a.action]).join(" and ") })}</span>
+            <span className="text-xs text-muted-foreground">{t("triggers.thisTriggerAlsoAsksTo", { kept: listed(kept.map((a) => TRIGGER_ACTION_LABEL[a.action])) })}</span>
             {kept.map((a) => (
               <span key={a.action} className="text-xs text-muted-foreground max-w-[68ch]">
                 {NOT_OFFERED[a.action]}
@@ -739,7 +739,7 @@ function TestResult({ probe, sample }: { probe: api.TriggerTest | null; sample: 
   }
   return (
     <div className="flex min-w-0 flex-col gap-0.5" data-testid="trigger-test-result">
-      <div className="text-xs text-muted-foreground">{t("triggers.matchingLines", { n: probe.matches.length })}{probe.matches.length === 1 ? "" : "s"}{t("triggers.theNumbersAreTheOnes")}</div>
+      <div className="text-xs text-muted-foreground">{t("triggers.matchingLines", { n: probe.matches.length })}{t("triggers.theNumbersAreTheOnes")}</div>
       {probe.matches.map((hit, i) => {
         const [before, matched, after] = splitMatch(hit);
         return (

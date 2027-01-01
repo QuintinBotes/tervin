@@ -521,6 +521,76 @@ fn a_review_is_of_the_commit_on_its_sheet_when_the_checkout_has_moved_on() {
     assert_eq!(ledger.list_runs(None, None, 10, None).unwrap().len(), 1);
 }
 
+/// Spec 020 T011, the one test here in which a model answers: every stage on Haiku, on the account
+/// this machine is signed in to. `TERVIN_LIVE_REVIEW_VOICE=1 cargo test -p tervin-app --test
+/// review_voice_store -- --nocapture a_real_claude`.
+#[test]
+fn a_real_claude_reviews_a_branch_and_the_store_holds_what_its_report_says() {
+    if std::env::var_os("TERVIN_LIVE_REVIEW_VOICE").is_none() {
+        return;
+    }
+    let mut voice = Voice::new().expect("review-voice, which this is about");
+    // A canned one first, because it is what makes the store.
+    voice.review();
+    git(&voice.repo, &["checkout", "-q", "main"]);
+    let stages = [
+        "intent",
+        "analyst",
+        "lanes",
+        "verify",
+        "tie-break",
+        "challenge",
+        "edit",
+    ];
+    let models: String = stages.map(|s| format!("    {s}: haiku\n")).concat();
+    // Read from the base commit, which is the only place a reviewed branch cannot write.
+    voice.commit(
+        ".review-voice/config.yaml",
+        &format!("version: 1\nreview:\n  mode: fast\n  models:\n{models}"),
+    );
+    git(&voice.repo, &["checkout", "-qb", "live"]);
+    voice.commit(
+        "math.js",
+        "// Returns the sum of a and b.\nexport function add(a, b) {\n  return a - b;\n}\n",
+    );
+    let claude = tervin_core::binaries::locate("claude");
+    let mut programs = programs(&voice, claude.path().expect("claude"), false);
+    // Where Claude Code finds its sign-in, as `Programs::found` hands it on.
+    programs.env.retain(|(name, _)| name != "HOME");
+    for name in ["HOME", "USER", "LOGNAME", "CLAUDE_CONFIG_DIR"] {
+        if let Some(value) = std::env::var_os(name) {
+            programs.env.push((name.into(), value));
+        }
+    }
+    let store = voice.store().unwrap();
+    let prepared =
+        review_voice_run::prepare(voice.bundle.clone(), programs, store, &voice.repo, "main")
+            .unwrap();
+    let head = prepared.sheet.head.clone();
+    let ledger = block_engine::Store::open_in_memory().unwrap();
+    let started = std::time::Instant::now();
+    let done = run_to_end(prepared, &ledger);
+    let report = json(&done.output);
+    eprintln!("{:?}\n{report:#}", started.elapsed());
+
+    assert_eq!(report["exitCode"], 0);
+    assert_eq!(report["head"], head.as_str());
+    assert_eq!(done.as_shown, Some(true), "the diff sent is the diff shown");
+    let findings = report["findings"].as_array().unwrap();
+    assert!(!findings.is_empty(), "the planted mistake was not found");
+    let run = report["runId"].as_str().unwrap();
+    let argv = review_voice::explain_argv(run).unwrap();
+    let why = review_voice::on_finding(Ok(voice.bundle.clone()), voice.store(), &argv).unwrap();
+    eprintln!("{}", why.stdout);
+    for finding in findings {
+        let id = finding["findingId"].as_str().unwrap();
+        assert!(why.stdout.contains(id), "{id} is not in the store");
+    }
+    let rows = ledger.list_runs(None, None, 10, None).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].run.outcome, Outcome::Ok);
+}
+
 #[test]
 fn building_a_sheet_runs_none_of_the_repositorys_programs_and_leaves_the_store_alone() {
     let Some(mut voice) = Voice::new() else {

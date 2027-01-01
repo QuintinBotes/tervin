@@ -84,7 +84,7 @@ export function usePaneHead(
     refocus();
   }
 
-  const nameText = name ?? (ordinal === null ? "pane" : t("panehead.pane", { ordinal }));
+  const nameText = name ?? (ordinal === null ? t("workspaceDirectory.pane") : t("panehead.pane", { ordinal }));
 
   return {
     nameId: paneNameId(paneId),

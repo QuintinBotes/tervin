@@ -17,9 +17,9 @@ import { defineConfig } from '@warden/core';
  *
  * That last sentence was the whole of this file until 2026-09-06, and half of it has
  * stopped being true. There is a browser now, in the only sense Warden needs one: the e2e
- * build embeds a W3C WebDriver server, and Warden's `webdriver` engine speaks to it over
- * the same loopback port `tests/e2e/` drives. So the blocks below say where that server
- * is, where the store this repository's runs go into lives, and where its one journey is
+ * build embeds a W3C WebDriver server, and a `webdriver` engine of Warden's spoke to it over
+ * the same loopback port `tests/e2e/` drives. So the blocks below say what window that is,
+ * where the store this repository's runs go into lives, and where its one journey is
  * written. What is still absent is still absent: nothing here runs `warden run`, and the
  * a11y, performance and visual tiers have no base URL to point at.
  */
@@ -44,24 +44,14 @@ export default defineConfig({
   },
 
   browser: {
-    // Not Playwright, which drives a browser Tervin does not have. `tauri-plugin-wdio-webdriver`
-    // is compiled into the `e2e` build and serves W3C WebDriver from inside the running
-    // application, so the engine that speaks the protocol straight at a port is the only
-    // one that can reach this window at all. See tests/e2e/wdio.conf.ts.
-    //
-    // What it reaches, as history and then as the walk that followed. Measured on 2026-09-06:
-    // a screenshot and a page read answered, and a click resolved through `execute/sync` came
-    // back as a missing control, because this server answers a DOM node with `null`. Warden's
-    // `webdriver-engine` branch then resolved controls by the XPath route instead, and on
-    // `455a347` the agent walked 8 of 8 journey steps against the tab row (docs/TESTING.md).
-    // The journey now names the sidebar's buttons and has not been run since they moved;
-    // `.warden/cuj/surfaces.yaml` says so and carries the measurement.
-    engine: 'webdriver',
-    webdriver: {
-      // The port `scripts/warden.mjs` launches the app on, and loopback because Warden
-      // refuses a config that would send page text to anything else.
-      endpoint: 'http://127.0.0.1:4444',
-    },
+    // No engine is named, and that is a gap rather than a choice. The one that can reach this
+    // window speaks W3C WebDriver to the server `tauri-plugin-wdio-webdriver` puts in the `e2e`
+    // build, on the loopback port `scripts/warden.mjs` launches the app on. It was on Warden's
+    // `webdriver-engine` branch, where controls resolved by the XPath route and the agent walked
+    // 8 of 8 journey steps on `455a347` (docs/TESTING.md). Warden's main does not have it, and
+    // refuses this whole file where it is named, so the gate and the snapshot would answer nothing.
+    // `engine: 'webdriver'` with `webdriver: { endpoint: 'http://127.0.0.1:4444' }` goes back here
+    // when Warden has it. Until then the pipeline's `agent` step cannot run.
     // The size the window opens at, from `crates/tervin-app/tauri.conf.json`. A frame taken
     // at any other size is a picture of a window nobody gets by default.
     viewport: { width: 1440, height: 900 },

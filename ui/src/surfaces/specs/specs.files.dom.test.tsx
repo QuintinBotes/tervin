@@ -191,15 +191,23 @@ describe("a spec-kit feature in the list", () => {
           { id: "marker-0", text: "How often?", resolution: null, resolved_at: null, source: "speckit-marker", decision: null },
           { id: "marker-1", text: "Which card?", resolution: "Either.", resolved_at: null, source: "speckit-marker", decision: null },
         ],
-        findings: [{ kind: "template", message: "Template not filled in.", blocks_approval: false }],
+        // Two of one kind, which React once drew under one key.
+        findings: [
+          { kind: "template", message: "Template not filled in.", blocks_approval: false },
+          { kind: "template", message: "No acceptance criteria.", blocks_approval: false },
+        ],
       }),
     );
+    const complaint = vi.spyOn(console, "error").mockImplementation(() => {});
     const { container } = await mount([FEATURE]);
     await act(async () => {
       fireEvent.click(container.querySelector('[data-testid="spec-row-002-payments"]')!);
     });
     const panel = container.querySelector('[data-testid="feature-detail"]')!;
     expect(panel.textContent).toContain("Template not filled in.");
+    expect(panel.textContent).toContain("No acceptance criteria.");
+    expect(complaint.mock.calls.filter(([said]) => String(said).includes("same key"))).toEqual([]);
+    complaint.mockRestore();
     expect(panel.textContent).toContain("Resolved: Either.");
     expect(panel.querySelector("pre")!.textContent).toBe("# Feature Specification: Payments");
     // The one field answers the one open question.
@@ -310,6 +318,7 @@ describe("a spec-kit feature in the list", () => {
         trace: [{
           requirement_id: "FR-001", text: "It MUST retry.", criterion_ids: [], task_keys: [],
           test_keys: [], tag: "Open", sub: "no criterion names FR-001",
+          execution_id: null,
         }],
       }),
     );
@@ -1106,6 +1115,7 @@ describe("the Traceability panel (spec 023 US1)", () => {
     test_keys: [],
     tag: "Open",
     sub: "no criterion names R1",
+    execution_id: null,
     ...over,
   });
 

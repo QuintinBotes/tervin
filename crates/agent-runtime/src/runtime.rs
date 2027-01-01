@@ -444,6 +444,8 @@ pub struct LaunchConfig {
     pub binary: Option<String>,
     /// Arguments placed before the adapter's own.
     pub extra_args: Vec<String>,
+    /// The profile's `acp_protocol`: the ACP version to ask for, absent for 1.
+    pub acp_protocol: Option<u32>,
     /// A person's choice for this launch alone, so the agent's own MCP configuration stays intact.
     #[serde(default)]
     pub offered_mcp: Option<crate::mcp::OfferedServer>,
@@ -538,6 +540,7 @@ impl LaunchConfig {
             project: None,
             binary: None,
             extra_args: Vec::new(),
+            acp_protocol: None,
             offered_mcp: None,
             prompt: None,
             attachments: Vec::new(),
@@ -649,6 +652,10 @@ pub struct SessionMetadata {
     /// not of what was used, and a name, not a folder: two folders of one name read alike.
     #[serde(default)]
     pub skills: Vec<String>,
+    /// Whether Tervin started the runtime with the flag that lets it load the project's own
+    /// files, for a runtime that has one (Muse Code). What it then loaded is the runtime's to say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_trusted: Option<bool>,
     /// Permission or operating modes this session will accept.
     ///
     /// Reported rather than hard-coded in the UI, because they differ per runtime
@@ -715,6 +722,9 @@ pub struct HookRun {
     /// True for Tervin's own gate, so the UI can tell the two apart rather than
     /// presenting Tervin's work as the user's configuration.
     pub is_tervin: bool,
+    /// The input a `PreToolUse` hook answered to run in place of the call's own (#824).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_input: Option<serde_json::Value>,
 }
 
 /// One event Tervin's own hook is registered on, and whether it has called in.
@@ -892,6 +902,32 @@ pub trait PermissionArbiter: Send + Sync {
     ) -> ArbiterDecision {
         self.decide(request).await
     }
+
+    /// [`Self::decide_reporting`] for an agent that asks, waits, and then does the thing itself,
+    /// with nothing in its protocol to confirm that a refusal stopped it (ACP 2).
+    async fn decide_unconfirmed(
+        &self,
+        request: ArbiterRequest<'_>,
+        _asked: &Unconfirmed<'_>,
+        delivered: tokio::sync::oneshot::Receiver<Delivery>,
+    ) -> ArbiterDecision {
+        self.decide_reporting(request, delivered).await
+    }
+}
+
+/// What an adapter says of a request beside the request itself, where its protocol types what is
+/// asked about and never confirms what became of the answer.
+pub struct Unconfirmed<'a> {
+    /// What the request is about; the one rated highest rates it. Empty for a command line, which
+    /// is read from the request's own input.
+    pub subjects: Vec<rules_engine::Subject<'a>>,
+    /// The request in words, for one that is not a command line.
+    pub words: &'a str,
+    /// What the person has to know beside the rating, each a sentence.
+    pub notes: &'a [String],
+    /// Told the assessment the person will be shown, before anybody can answer, so the timeline
+    /// never rates the same request another way.
+    pub rated: &'a (dyn Fn(&tervin_core::RiskAssessment) + Send + Sync),
 }
 
 pub use tervin_core::events::{FormField, FormFieldKind};
@@ -1111,6 +1147,11 @@ pub trait AgentRuntime: Send + Sync {
 
     /// Static capability declaration, refined by `discover` and by a live session.
     fn capabilities(&self) -> Capabilities;
+
+    /// The protocol a person may choose the version of, where there is one.
+    fn protocol(&self) -> Option<ProtocolFamily> {
+        None
+    }
 
     /// The launch choices this runtime accepts, for controls shown *before* a
     /// session exists.
@@ -1412,7 +1453,7 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
 /// The kind of action a host's request to the arbiter is, by the name that host hands it
 /// (spec 012 T018); `None` is a call Tervin cannot classify. Each host's words are kept beside
 /// its adapter: Claude Code's tool names, ACP's permission kinds and routes, and Codex's
-/// app-server, which asks only about commands. Muse is not registered (T024).
+/// app-server, which asks only about commands. Muse's kinds are not mapped to a Role's.
 pub fn tool_kind(runtime_id: &str, tool_name: &str) -> Option<tervin_core::ToolKind> {
     match runtime_id {
         crate::claude::RUNTIME_ID => crate::claude::tool_kind(tool_name),
@@ -1443,6 +1484,16 @@ pub(crate) fn no_gate_for_the_limit(runtime: &str, why: &str) -> RuntimeError {
              another way."
         ),
     }
+}
+
+/// One answer a runtime took, as it was sent (spec 032 US5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenAnswer {
+    pub question_id: String,
+    /// The question's words, as they were asked.
+    pub question: String,
+    /// The labels chosen.
+    pub answers: Vec<String>,
 }
 
 fn no_questions(what: &str) -> RuntimeError {
@@ -1636,11 +1687,23 @@ pub trait AgentSession: Send + Sync {
         None
     }
 
+    /// The words of a question this session can still pass an answer to, or why it cannot. The
+    /// default refuses, so a runtime that takes no answer is never drawn as taking one.
+    fn open_question(&self, _question_id: &str) -> Result<String> {
+        Err(no_questions("answering a question"))
+    }
+
     /// Answer one question the runtime asked, from a person's press (spec 003 FR-010).
     ///
-    /// `answers` are the labels of the options chosen, as the question offered them. The
-    /// default refuses: a runtime that asks nothing has nothing to answer.
-    async fn answer_question(&self, _question_id: &str, _answers: Vec<String>) -> Result<()> {
+    /// `answers` are the labels of the options chosen, as the question offered them. What comes
+    /// back is every answer the runtime took by this call, which can be none, where it takes the
+    /// questions it asked together only together, or more than this one. The default refuses: a
+    /// runtime that asks nothing has nothing to answer.
+    async fn answer_question(
+        &self,
+        _question_id: &str,
+        _answers: Vec<String>,
+    ) -> Result<Vec<TakenAnswer>> {
         Err(no_questions("answering a question"))
     }
 
@@ -1676,7 +1739,7 @@ pub trait AgentSession: Send + Sync {
 
     /// End the session and observe its child process, if any, being reaped.
     /// Cleanup callers must not infer this stronger guarantee from a liveness bit.
-    /// ACP, Claude Code and Codex implement observed termination. The conversational
+    /// ACP, Claude Code, Codex and Muse implement observed termination. The conversational
     /// local model keeps this unsupported default and cannot launch a Board Task.
     async fn shutdown_and_wait(&self) -> Result<()> {
         Err(RuntimeError::Unsupported {
@@ -1993,7 +2056,11 @@ mod tests {
     #[tokio::test]
     async fn a_runtime_without_questions_refuses_an_answer_and_an_engagement_and_says_so() {
         for refused in [
-            Silent.answer_question("u-1/q-1", vec!["yes".into()]).await,
+            Silent.open_question("u-1/q-1").map(drop),
+            Silent
+                .answer_question("u-1/q-1", vec!["yes".into()])
+                .await
+                .map(drop),
             Silent.question_engaged("u-1/q-1").await,
         ] {
             let said = refused.unwrap_err().to_string();

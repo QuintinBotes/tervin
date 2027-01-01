@@ -13,8 +13,9 @@
  * Observed and has no Stop.
  */
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pause, TriangleAlert, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RowMenu } from "./RowMenu";
 import { TestsLine } from "./TestsLine";
@@ -25,7 +26,7 @@ import { cn } from "@/lib/utils";
 import { CommandStages } from "./CommandStages";
 import { NamedReaches } from "./UnknotReach";
 import { Literal } from "./Literal";
-import type { AgentRow, AskedQuestion, InboxRow, QuestionRow } from "@/surfaces/agents/useAgents";
+import type { AgentRow, AskedQuestion, InboxRow, QuestionCheck, QuestionRow } from "@/surfaces/agents/useAgents";
 import { AttentionBadge, StateGlyph } from "./StateGlyph";
 
 /** A group's heading: its name and how many it holds, the waiting one with its glyph. */
@@ -170,39 +171,81 @@ export function DecisionCard({ request, run }: { request: InboxRow; run?: ReactN
 }
 
 /**
- * One question the runtime itself asked: its options, each answering with its exact label. A
- * press answers a pick of one; several are toggled and sent together.
+ * What the host says of each question on the card: whether it can be answered now. Asked again when
+ * the session goes, because a question outlives on screen the agent that asked it, and after an
+ * answer went (`sent`), because it took the ones held for it along.
  */
-function AskedChoices({ asked, agent, send, engage }: {
-  asked: AskedQuestion; agent: string; send: QuestionRow["send"]; engage: QuestionRow["engage"];
+function useChecks({ id, asked, running, check }: QuestionRow, sent: number): Record<string, QuestionCheck> {
+  const [checks, setChecks] = useState<Record<string, QuestionCheck>>({});
+  const latest = useRef(check);
+  latest.current = check;
+  const open = asked.filter((one) => !one.timedOut).map((one) => one.id);
+  const key = JSON.stringify(open);
+  useEffect(() => {
+    let current = true;
+    // What was said before is no longer known, so nothing is pressed on it meanwhile.
+    setChecks({});
+    for (const question of JSON.parse(key) as string[]) {
+      void latest.current(question).then((said) => {
+        if (current) setChecks((now) => ({ ...now, [question]: said }));
+      });
+    }
+    return () => {
+      current = false;
+    };
+  }, [id, key, running, sent]);
+  return checks;
+}
+
+/**
+ * One question the runtime itself asked: its options, each answering with its exact label. A
+ * press answers a pick of one; several are toggled and sent together. No option is drawn for one
+ * the host says nobody can answer, and none can be pressed before it said.
+ */
+function AskedChoices({ asked, agent, runtime, check, send, engage, onSent }: {
+  asked: AskedQuestion; agent: string; runtime: string; check: QuestionCheck | undefined;
+  send: QuestionRow["send"]; engage: QuestionRow["engage"]; onSent: () => void;
 }) {
+  const digest = check && "digest" in check ? check.digest : null;
   // Once, on the first focus, key or pointer press in this question and never on display or in
   // another: one left alone must run out its clock (review-gate.md, spec 003).
   const engaged = useRef(false);
   const start = () => {
-    if (engaged.current || asked.timedOut) return;
+    if (engaged.current || asked.timedOut || digest === null) return;
     engaged.current = true;
     engage(asked.id);
   };
   const [picked, setPicked] = useState<string[]>([]);
   const [sent, setSent] = useState<string[] | null>(null);
+  const [held, setHeld] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // An answer sent from this card says so itself; a held one goes with the others.
+  const why = check && "why" in check && (sent === null || held) ? check.why : null;
+  const busy = digest === null || (sent !== null && !held);
   const answer = (labels: string[]) => {
+    if (digest === null) return;
     setProblem(null);
     setSent(labels);
-    void send(asked.id, labels).then((why) => {
-      if (why === null) return;
-      setProblem(why);
+    setHeld(false);
+    void send(asked.id, digest, labels).then((said) => {
+      if (said === "held") return setHeld(true);
+      if (said === "sent") return onSent();
+      setProblem(said.why);
       setSent(null);
     });
   };
   return (
     <div role="group" aria-label={asked.question} className="flex flex-col gap-1.5" data-testid="agents-asked"
       onFocusCapture={start} onKeyDownCapture={start} onPointerDownCapture={start}>
-      <span className="text-xs text-muted-foreground">{asked.header}</span>
+      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Badge variant="outline">{runtime}</Badge>
+        {asked.header}
+      </span>
       <span className="font-medium [overflow-wrap:anywhere]">{asked.question}</span>
       {asked.timedOut ? (
         <span data-testid="agents-asked-timed-out">{t("agents.question.timedOut")}</span>
+      ) : why !== null ? (
+        <span data-testid="agents-asked-closed" role="status" className="text-xs">{why}</span>
       ) : (
         <>
           {asked.several && <span className="text-xs text-muted-foreground">{t("agents.question.pickSeveral")}</span>}
@@ -213,7 +256,7 @@ function AskedChoices({ asked, agent, send, engage }: {
                 size="lg"
                 variant={picked.includes(label) ? "secondary" : "outline"}
                 className="h-auto min-h-9 max-w-full whitespace-normal"
-                disabled={sent !== null}
+                disabled={busy}
                 aria-pressed={asked.several ? picked.includes(label) : undefined}
                 onClick={() =>
                   asked.several
@@ -225,7 +268,7 @@ function AskedChoices({ asked, agent, send, engage }: {
               </Button>
             ))}
             {asked.several && (
-              <Button size="lg" disabled={sent !== null || picked.length === 0}
+              <Button size="lg" disabled={busy || picked.length === 0}
                 onClick={() => answer(asked.options.filter((label) => picked.includes(label)))}>
                 {t("agents.question.send")}
               </Button>
@@ -233,7 +276,9 @@ function AskedChoices({ asked, agent, send, engage }: {
           </div>
           {sent !== null && (
             <span role="status" className="text-xs text-muted-foreground">
-              {t("agents.question.sent", { answer: sent.join(", "), agent })}
+              {held
+                ? t("agents.question.held", { answer: sent.join(", ") })
+                : t("agents.question.sent", { answer: sent.join(", "), agent })}
             </span>
           )}
           {problem !== null && <span role="alert" className="text-xs">{problem}</span>}
@@ -245,12 +290,16 @@ function AskedChoices({ asked, agent, send, engage }: {
 
 /** An agent waiting with no request behind it. Its answers are drawn where its runtime sent them. */
 export function QuestionCard({ question, run }: { question: QuestionRow; run?: ReactNode }) {
+  const [sent, setSent] = useState(0);
+  const checks = useChecks(question, sent);
+  const closed = (asked: AskedQuestion) => "why" in (checks[asked.id] ?? {});
+  const open = question.asked.filter((asked) => !asked.timedOut && !closed(asked));
   return (
     <WaitingFrame testId="agents-question">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         {question.kind === "review" ? (
           <StateGlyph state="notReviewed" />
-        ) : (
+        ) : question.asked.some(closed) && open.length === 0 ? null : (
           <AttentionBadge state={question.kind === "question" ? "waitingAnswer" : "waitingApproval"} />
         )}
         <span className="font-semibold">{question.who}</span>
@@ -264,12 +313,13 @@ export function QuestionCard({ question, run }: { question: QuestionRow; run?: R
         </span>
       )}
       {question.asked.map((asked) => (
-        <AskedChoices key={asked.id} asked={asked} agent={question.who} send={question.send} engage={question.engage} />
+        <AskedChoices key={asked.id} asked={asked} agent={question.who} runtime={question.runtime} check={checks[asked.id]}
+          send={question.send} engage={question.engage} onSent={() => setSent((n) => n + 1)} />
       ))}
-      {question.asked.filter((asked) => !asked.timedOut).length > 1 && (
+      {open.length > 1 && (
         <span className="text-xs text-muted-foreground">{t("agents.question.together")}</span>
       )}
-      {question.asked.some((asked) => !asked.timedOut) && (
+      {open.length > 0 && (
         <span className="text-xs text-muted-foreground">{t("agents.question.mayEnd", { agent: question.who })}</span>
       )}
       {question.asked.length === 0 && (

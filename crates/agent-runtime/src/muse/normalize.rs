@@ -121,7 +121,6 @@ impl MuseNormalizer {
         message: &Value,
     ) -> Vec<TervinEvent> {
         let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(String::from);
-        let count = |v: &Value, key: &str| v.get(key).and_then(Value::as_u64);
         match method {
             "item/started" | "item/updated" | "item/completed" => {
                 let item = &params["item"];
@@ -196,10 +195,7 @@ impl MuseNormalizer {
                     .and_then(Value::as_u64)
                     .or(self.tokens);
                 let snapshot = CostSnapshot {
-                    // Whether `inputTokens` includes `cachedTokens` is the provider's
-                    // convention, unobserved here (T024), so input stays absent rather
-                    // than be counted twice.
-                    input_tokens: None,
+                    input_tokens: uncached_input(usage, params),
                     output_tokens: count(usage, "outputTokens"),
                     cache_read_tokens: count(usage, "cacheReadTokens")
                         .or_else(|| count(usage, "cachedTokens")),
@@ -413,6 +409,25 @@ impl MuseNormalizer {
             payload,
         )]
     }
+}
+
+fn count(v: &Value, key: &str) -> Option<u64> {
+    v.get(key).and_then(Value::as_u64)
+}
+
+/// The input the model read afresh, which `CostSnapshot` keeps apart from the cached.
+///
+/// Whether `inputTokens` holds `cachedTokens` is the provider's convention. A real turn had it
+/// inside: 38067 with 37873 cached, and 38067 as `promptTokens`, which the host counts once
+/// (research R12). Where the total does not say the same, Muse names two counts for the
+/// cache, or a cache write is reported, whose place nobody has seen, the count stays absent rather than be counted twice.
+fn uncached_input(usage: &Value, params: &Value) -> Option<u64> {
+    let input = count(usage, "inputTokens")?;
+    let cached = count(usage, "cachedTokens")?;
+    let inside = count(params, "promptTokens") == Some(input)
+        && count(usage, "cacheReadTokens").is_none_or(|read| read == cached)
+        && count(usage, "cacheWriteTokens").unwrap_or(0) == 0;
+    inside.then(|| input.checked_sub(cached)).flatten()
 }
 
 /// What a subject asks for, as one line: the command for `shell`, else the kind and
@@ -678,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn token_usage_fills_output_and_cache_fields_and_leaves_input_absent() {
+    fn token_usage_fills_the_fields_and_leaves_input_absent_beside_a_cache_write() {
         let costs: Vec<CostSnapshot> = replay(&mut normalizer())
             .into_iter()
             .filter_map(|e| match e.payload {
@@ -690,7 +705,7 @@ mod tests {
         assert_eq!(costs.len(), 1);
         assert_eq!(costs[0].output_tokens, Some(0));
         assert_eq!(costs[0].cache_read_tokens, Some(0));
-        assert_eq!(costs[0].input_tokens, None);
+        assert_eq!(costs[0].input_tokens, Some(0));
         assert_eq!(costs[0].cache_write_tokens, None, "not sent, not zero");
         assert_eq!(costs[0].model, None, "modelId was null");
 
@@ -714,6 +729,34 @@ mod tests {
             (None, Some(40), Some(800), Some(5))
         );
         assert_eq!(snapshot.model.as_deref(), Some("m"));
+    }
+
+    /// The counts are research R12's, from two real turns on 2026-12-29.
+    #[test]
+    fn input_tokens_leaves_out_the_cached_ones_a_real_turn_counted_inside_it() {
+        let input = |usage: Value, prompt: Value| {
+            let params = json!({"modelId": "m", "usage": usage, "promptTokens": prompt});
+            let events = feed(&mut normalizer(), "session/tokenUsage", params);
+            match &events[0].payload {
+                EventPayload::CostUpdated { snapshot } => {
+                    (snapshot.input_tokens, snapshot.cache_read_tokens)
+                }
+                _ => panic!(),
+            }
+        };
+        let recorded = json!({"inputTokens": 38067, "cachedTokens": 37873});
+        assert_eq!(
+            input(recorded.clone(), json!(38067)),
+            (Some(194), Some(37873))
+        );
+        // The other convention, no total to tell them apart, and a count Muse left out.
+        assert_eq!(input(recorded.clone(), json!(75940)).0, None);
+        assert_eq!(input(recorded, Value::Null).0, None);
+        assert_eq!(input(json!({"inputTokens": 9}), json!(9)).0, None);
+        let two = json!({"inputTokens": 100, "cachedTokens": 80, "cacheReadTokens": 90});
+        assert_eq!(input(two, json!(100)).0, None);
+        let impossible = json!({"inputTokens": 9, "cachedTokens": 10});
+        assert_eq!(input(impossible, json!(9)).0, None);
     }
 
     #[test]

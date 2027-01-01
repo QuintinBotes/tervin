@@ -816,7 +816,7 @@ const onHost: Partial<api.LaunchPreview> = {
     alias: "build-box", repo: "/srv/app", worktree: "/srv/app/.git/tervin-worktrees/tervin-terv-1-abcd1234",
     session: "tervin-terv-1-abcd1234", command_line: "'sh' '-s'", stdin: "set -u\nrepo='/srv/app'\nTHE WHOLE SCRIPT\n",
     crosses: ["To your login shell on build-box, through your own ssh: 'sh' '-s'.", "The prompt (44 bytes) and nothing else; not gated by Tervin."],
-    capability: { level: "partial", note: "observed on the loopback fixture only; not yet on a host you brought" },
+    capability: { level: "partial", note: "observed with a stand-in agent on Ubuntu 24.04 with tmux 3.4, a virtual machine on one Mac; not yet with a real agent or across a closed lid" },
   },
 };
 const withHosts = () => useWorkspace.setState({ connections: { shells: [], ssh_hosts: [sshHost("build-box"), { ...sshHost("*.corp"), is_pattern: true }], ssh_warnings: [], multiplexers: [], wsl: [], tmux_control_mode: { level: "supported" } } as api.Connections });
@@ -833,7 +833,7 @@ it("a_host_launch_lists_the_alias_the_path_the_command_line_and_every_text_that_
   await flush();
   expect(read).toHaveBeenLastCalledWith({ taskId: "task-a", host: { alias: "build-box", repo: "/srv/app" } });
   const text = screen.getByRole("dialog").textContent ?? "";
-  for (const said of ["build-box", "/srv/app/.git/tervin-worktrees/tervin-terv-1-abcd1234", "tervin-terv-1-abcd1234", "'sh' '-s'", "THE WHOLE SCRIPT", "not yet on a host you brought", ...onHost.host!.crosses]) {
+  for (const said of ["build-box", "/srv/app/.git/tervin-worktrees/tervin-terv-1-abcd1234", "tervin-terv-1-abcd1234", "'sh' '-s'", "THE WHOLE SCRIPT", "not yet with a real agent", ...onHost.host!.crosses]) {
     expect(text).toContain(said);
   }
 });
@@ -1024,7 +1024,7 @@ it("an_arena_the_host_refuses_says_why_beside_the_disabled_press", async () => {
   expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("Lane B: Choose a model before launching.");
 });
 
-// Spec 003 T026. Muse is not registered, so its profile is written in the host's shape.
+// Spec 003 T026. Its profile is written in the host's shape.
 const muse = (over: Partial<api.LaunchProfile> = {}): Partial<api.LaunchPreview> => ({
   profiles: [...preview().profiles, { id: "muse", name: "Muse Code", runtime_id: "muse", models: [{ value: "muse-spark-1.3", label: "muse-spark-1.3" }], efforts: [], models_absent: null, default_model: "muse-spark-1.3", located: { kind: "on_login_path", value: "/opt/bin/muse" }, note: null, conversational: false, lifecycle_unmet: null, permission_mode: null, ...over }],
   profile_id: "muse", model: "muse-spark-1.3",

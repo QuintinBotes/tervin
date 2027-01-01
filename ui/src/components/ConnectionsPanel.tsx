@@ -48,7 +48,7 @@ import {
 import type { SavedPane } from "../lib/session";
 import { asksFirst, byWindow, finished, otherWindows, questionsOf, type TemplateDraft } from "../lib/templates";
 import { describeError, useWorkspace } from "../lib/store";
-import { t, t as say } from "../lib/strings";
+import { t } from "../lib/strings";
 import { TemplateEditor } from "./TabTemplates";
 import { HostCopySheet } from "./HostCopy";
 import { KeptShells, KeptShellSheet } from "./KeptShells";
@@ -989,7 +989,7 @@ function LaunchConfigurations({
             <span className="min-w-0 flex-1 text-xs text-pretty text-muted-foreground">{t("connectionsPanel.nothingOpenHereCanBe")}</span>
           ) : (
             <>
-              <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("connectionsPanel.canBeSaved", { describeArrangement: describeArrangement(draft.tabs.length, draft.panes.length) })}</span>
+              <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("connectionsPanel.arrangementCanBeSaved", { panes: draft.panes.length, tabs: draft.tabs.length })}</span>
               <Button variant="outline" onClick={() => setNaming({ name: "", commands: {}, template: { kinds: {}, everyWindow: false }, others: [] })}>{t("connectionsPanel.saveThisArrangement")}</Button>
             </>
           )}
@@ -1051,7 +1051,7 @@ function ArrangementRow({
         {describeArrangement(config.tabs.length, config.panes.length)}
         {windows > 1 && ` · ${t("template.windows", { n: windows })}`}
         {asks && ` · ${t("template.asks", { names: questionsOf(config).map((q) => q.name).join(", ") })}`}
-        {commands.length > 0 && ` · ${asks ? "runs" : "types"} ${commands.join(" · ")}`}
+        {commands.length > 0 && ` · ${t(asks ? "connectionsPanel.runsCommands" : "connectionsPanel.typesCommands", { commands: commands.join(" · ") })}`}
       </span>
       {missing.map((sentence) => (
         <span key={sentence} className="text-xs text-pretty text-foreground">
@@ -1140,9 +1140,7 @@ function ArrangementEditor({
 
 /** "3 panes in 2 tabs" — the size of an arrangement, said the same way everywhere. */
 function describeArrangement(tabs: number, panes: number): string {
-  const p = `${panes} ${panes === 1 ? "pane" : "panes"}`;
-  const t = `${tabs} ${tabs === 1 ? "tab" : "tabs"}`;
-  return say("connectionsPanel.in", { p, t });
+  return t("connectionsPanel.panesInTabs", { panes, tabs });
 }
 
 function Group({

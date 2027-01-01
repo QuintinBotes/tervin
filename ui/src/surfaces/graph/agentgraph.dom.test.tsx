@@ -165,7 +165,7 @@ describe("the Agents view's head", () => {
     ]);
     expect(options[0]!.getAttribute("aria-pressed")).toBe("true");
     expect(view.container.querySelector('[data-slot="graph-canvas"]')!.getAttribute("aria-label")).toBe(
-      "1 Threads, 0 recorded handoffs",
+      "1 Thread, 0 recorded handoffs",
     );
   });
 

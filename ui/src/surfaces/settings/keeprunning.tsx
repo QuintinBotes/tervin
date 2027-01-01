@@ -43,6 +43,7 @@ export function KeepRunningGroup() {
     <Group label={t("settings.label.keepRunning")} hint={t("settings.keepRunning.hint")}>
       <div className="flex min-w-0 flex-col gap-3" data-testid="keep-running">
         <p className="m-0 text-sm">{t("settings.keepRunning.asks")}</p>
+        <p className="m-0 text-sm">{t("settings.keepRunning.claude")}</p>
         <p className="m-0 text-sm">{t("settings.keepRunning.risk")}</p>
         {profiles.map((p, at) => {
           const label = t("settings.keepRunning.switch", { name: p.name });

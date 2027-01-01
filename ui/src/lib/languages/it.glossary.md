@@ -62,3 +62,12 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | verdetto | |
 | waiting on you | in attesa di te | |
 | window | finestra | |
+| pattern | pattern | |
+| container | container | |
+| briefing | briefing | |
+| build | build | |
+| committed | committato | |
+| focused | con il focus | attivo is only for live |
+| tile | tessera | |
+| acknowledge | prendere atto | |
+| discovery | rilevazione | |

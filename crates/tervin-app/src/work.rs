@@ -42,6 +42,8 @@
 //!   module that discovers anything.
 //! - [`spec_read`], [`spec_approve`], [`question_resolve`] and [`spec_validate`]
 //!   take an id, look the row up in the board, and read the file its stored slug names.
+//! - [`spec_trace_warden`] takes an id and the path of the Warden CLI the panel drew. That
+//!   path is only compared with the one resolved here, and never opened.
 //! - [`spec_save`] takes an id and the text.
 //!
 //! [`launch_preview`] fetches Git remotes and records a host-owned preview.
@@ -366,6 +368,7 @@ use crate::pull_request::{
     CreateDraft, Created, Gh, MergeShown, Merged, PullRequestView, PullRequests,
 };
 use crate::state::AppState;
+use crate::warden::Warden;
 use block_engine::run::Gate;
 use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::{Deserialize, Serialize};
@@ -374,6 +377,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
 use tervin_core::{PermissionLevel, ThreadId, Timestamp, ToolKind, Verdict};
+use tervin_work::traceability::TestAnswer;
 use tervin_work::{
     Criterion, CycleTimes, Decision, DecisionSource, ExecutionMode, Filing, GateAnswer, GateKind,
     GateRequest, GateWaits, Isolation, MoveActor, NewCard, ProjectGate, PullRequestState, Role,
@@ -1303,6 +1307,10 @@ pub struct Trace {
     /// Absent for any other actor's Run, and where the board was not asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub findings: Option<Vec<tervin_work::KeptFinding>>,
+    /// What another hook did to the Run's command (#824), from the audit log and so outside the
+    /// seal, which covers only the intent's words that one answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rewritten: Option<String>,
 }
 
 // One history-sized page bounds assembly and rendering. This is a read ceiling, never
@@ -1428,6 +1436,7 @@ pub fn read_run_trace_in(
     Ok(Trace {
         reported: reported_timeline(&run.run, orbit_dir),
         findings: None,
+        rewritten: crate::ledger::rewrites_of(store, [&run.run]).remove(0),
         run,
         block,
         events,
@@ -2361,6 +2370,73 @@ pub async fn spec_read(state: State<'_, Arc<AppState>>, spec_id: String) -> Resu
     .await
 }
 
+/// A Spec's traceability rows with Warden's answers for the tests its criteria name.
+#[derive(Debug, Clone, Serialize)]
+pub struct WardenTrace {
+    pub rows: Vec<tervin_work::traceability::TraceRow>,
+    /// The Run that ingested an execution a row names, where it is still known: execution to Run.
+    pub runs: std::collections::BTreeMap<String, tervin_core::RunId>,
+}
+
+/// [`read_spec`]'s rows once more, with what `ask` answers for the tests the file names (spec 019
+/// US1). A spec-kit feature names none, so it is never asked about.
+pub fn read_warden_trace(
+    board: &Board,
+    store: &block_engine::Store,
+    root: &Path,
+    id: &SpecId,
+    ask: impl FnOnce(&[String]) -> std::result::Result<Vec<TestAnswer>, String>,
+) -> Result<WardenTrace> {
+    let (spec, parsed) = {
+        let _operation = spec_operation(board)?;
+        let (spec, snapshot) = open_spec(board, root, id)?;
+        (spec, snapshot.parsed())
+    };
+    let mut keys: Vec<String> = Vec::new();
+    for key in parsed.criteria.iter().filter_map(|c| c.test_name.as_ref()) {
+        if !keys.contains(key) {
+            keys.push(key.clone());
+        }
+    }
+    let answers = ask(&keys).map_err(|why| CommandError::new("warden", why))?;
+    let tasks = board
+        .tasks(&TaskFilter {
+            project_root: Some(spec.project_root.clone()),
+            spec_id: Some(spec.id.clone()),
+            ..TaskFilter::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let (rows, _) = trace_rows(board, &tasks, &parsed, &answers, "")?;
+    let runs = rows
+        .iter()
+        .filter_map(|row| row.execution_id.as_ref())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|id| Some((id.clone(), crate::warden::pipeline_run(store, root, id)?)))
+        .collect();
+    Ok(WardenTrace { rows, runs })
+}
+
+/// One Spec's rows with Warden's answers, on a press: `shown` is the CLI the panel drew, and
+/// another one now is not run. The window names a Spec and never a test key or a path.
+#[tauri::command]
+pub async fn spec_trace_warden(
+    state: State<'_, Arc<AppState>>,
+    spec_id: String,
+    shown: String,
+) -> Result<WardenTrace> {
+    let (board, store) = (state.work.clone(), state.store.clone());
+    let root = state.project_root();
+    blocking(move || {
+        let env = std::env::var_os("WARDEN_CLI");
+        let id = SpecId::from_external(spec_id);
+        read_warden_trace(&board, &store, &root, &id, |keys| {
+            Warden::found(env.as_deref(), &root, Some(&shown), crate::warden::node)?.answers(keys)
+        })
+    })
+    .await
+}
+
 /// File a Task for every line of a spec-kit feature's `tasks.md` the board holds none for.
 ///
 /// `expected_project` is checked as [`task_create`] checks it. Nothing is started: each Task
@@ -2551,10 +2627,13 @@ pub async fn question_resolve(
         )
         .await?;
         return Ok(QuestionResolved {
-            decision: DecisionView::from(&decision),
+            decision: Some(DecisionView::from(&decision)),
             spec: None,
             reread_problem: None,
         });
+    }
+    if answer.source == DecisionSource::Agent {
+        return crate::agent_questions::answer(state.inner(), &answer).await;
     }
     let (board, store) = (state.work.clone(), state.store.clone());
     let root = state.project_root();
@@ -5832,7 +5911,8 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
         })
         .map_err(|e| CommandError::new("board_unreadable", e))?;
     let task_count = tasks.len();
-    let (trace, traced) = trace_rows(board, &tasks, &parsed)?;
+    let unasked = crate::warden::unasked(std::env::var_os("WARDEN_CLI").as_deref(), root);
+    let (trace, traced) = trace_rows(board, &tasks, &parsed, &[], &unasked)?;
 
     let clashing = clashing_slugs(board, &spec, &parsed)?;
     let mut findings = findings_for(&parsed, &snapshot, &questions, &clashing);
@@ -5887,12 +5967,14 @@ fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetai
 }
 
 /// A Spec's traceability rows, and the findings read from the same inputs, so a row's `no
-/// criterion` and the finding naming it cannot disagree (spec 023 FR-005). Built from the file
-/// and the board alone: no Warden reader exists yet (019), so no row carries a test answer.
+/// criterion` and the finding naming it cannot disagree (spec 023 FR-005). `answers` are Warden's,
+/// and there are none until a person asks ([`read_warden_trace`]); `unasked` says why.
 fn trace_rows(
     board: &Board,
     tasks: &[Task],
     parsed: &block_engine::ParsedSpec,
+    answers: &[tervin_work::traceability::TestAnswer],
+    unasked: &str,
 ) -> Result<(Vec<tervin_work::traceability::TraceRow>, Vec<Finding>)> {
     let mut linked = Vec::new();
     for task in tasks {
@@ -5906,8 +5988,13 @@ fn trace_rows(
                 .map(|criterion| (task.key.clone(), criterion)),
         );
     }
-    let rows =
-        tervin_work::traceability::rows(&parsed.requirement_rows, &parsed.criteria, &linked, &[]);
+    let rows = tervin_work::traceability::rows(
+        &parsed.requirement_rows,
+        &parsed.criteria,
+        &linked,
+        answers,
+        unasked,
+    );
     Ok((
         rows,
         traceability_findings(&parsed.requirement_rows, &parsed.criteria, &linked),
@@ -6341,6 +6428,10 @@ pub struct QuestionAnswer {
     #[serde(default)]
     pub chosen_option: Option<String>,
     pub answer: String,
+    /// The labels picked, exactly as offered, for an agent's question, which can take several.
+    /// Read for that source alone, and `answer` is not.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 /// What a Resolve recorded, and the Spec read again after it.
@@ -6349,7 +6440,9 @@ pub struct QuestionAnswer {
 /// reported as a Resolve that failed, because the answer is recorded either way.
 #[derive(Debug, Clone, Serialize)]
 pub struct QuestionResolved {
-    pub decision: DecisionView,
+    /// `None` only for an agent's question asked together with others: the answer is held until
+    /// each has one, nothing was sent, and so nothing is recorded.
+    pub decision: Option<DecisionView>,
     pub spec: Option<SpecDetail>,
     pub reread_problem: Option<String>,
 }
@@ -6401,7 +6494,8 @@ pub fn resolve_question(
         DecisionSource::Orbit if request.question_ref.starts_with(crate::grill::ID_PREFIX) => {
             resolve_grill_question(board, root, request, answer)
         }
-        other @ DecisionSource::Orbit => Err(CommandError::new(
+        // Both need the running program that asked, which `question_resolve` has and this has not.
+        other @ (DecisionSource::Orbit | DecisionSource::Agent) => Err(CommandError::new(
             "source_not_built",
             format!(
                 "Answering a {} question here is not built in this build.",
@@ -6502,7 +6596,7 @@ fn resolve_spec_question(
         Err(e) => (None, Some(e.message)),
     };
     Ok(QuestionResolved {
-        decision: DecisionView::from(&decision),
+        decision: Some(DecisionView::from(&decision)),
         spec,
         reread_problem,
     })
@@ -6584,7 +6678,7 @@ fn resolve_grill_question(
         Err(e) => (None, Some(e.message)),
     };
     Ok(QuestionResolved {
-        decision: DecisionView::from(&decision),
+        decision: Some(DecisionView::from(&decision)),
         spec,
         reread_problem,
     })
@@ -9901,6 +9995,8 @@ pub fn preview_launch(
                      not carry; a Task on a host runs a CLI with a terminal interface of its own."
                         .into(),
                 );
+            } else if agent_runtime::muse::runs(&profile.runtime_id, &profile.binary) {
+                unmet = Some(crate::remote::MUSE_ANSWERS_ITSELF.into());
             } else if let Some(why) = match draft.purpose {
                 LaunchPurpose::Grill => Some("A Grill is a Thread on this Mac whose write tools Tervin refuses, and on a host Tervin refuses none. Launch the Grill on this machine."),
                 LaunchPurpose::Handoff => Some("A handoff goes from one Thread on this Mac to another. Launch it on this machine."),
@@ -10828,6 +10924,7 @@ pub fn attempt_launch<T>(
             .map(|p| p.display().to_string())
             .or_else(|| Some(prepared.profile.binary.clone()).filter(|p| !p.is_empty()));
         config.extra_args = prepared.profile.args.clone();
+        config.acp_protocol = prepared.profile.acp_protocol;
         config.offered_mcp = prepared.offered_mcp.clone();
         let mut config = config
             .with_port(Some(port))
@@ -11919,6 +12016,12 @@ pub async fn launch_prepared(
                 // a repository's route is only ever a proposal the person consented to.
                 routing_still_consented(&host.store, &prepared)?;
                 routine_may_start(&host, &prepared)?;
+                // A preview outlives a person taking version 2 back.
+                let mut config = config;
+                config.acp_protocol = crate::acp_version::still_confirmed(
+                    &host.profiles.read().profiles,
+                    &prepared.profile,
+                );
                 bridge
                     .block_on(runtime.launch(config))
                     .map(|launched| (launched, chosen))
@@ -12449,6 +12552,7 @@ mod tests {
             .clone();
         let hash = block_engine::run::spec_hash(text);
         let answer = |text: &str| QuestionAnswer {
+            labels: Vec::new(),
             expected_project: None,
             source: DecisionSource::TervinSpec,
             question_ref: question.clone(),
@@ -12731,8 +12835,8 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            74,
-            "the command scan found {commands:?}, which is not the six Spec commands, the \
+            75,
+            "the command scan found {commands:?}, which is not the seven Spec commands, the \
              five spec-kit commands, the two Launchpad commands, the three check commands, the three comment commands, the eight board Task \
              commands, the plan gate, two launch commands, two route commands, two isolation commands, four \
              verdict commands, three Role commands, two board rule commands, four Run read \

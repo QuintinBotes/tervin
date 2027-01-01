@@ -30,6 +30,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { withNodes } from "../lib/withnodes";
 import { Runs } from "@/design/tervin/Literal";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { Badge } from "./ui/badge";
@@ -166,7 +167,10 @@ export function SavedCommands() {
             {query ? (
               <>{t("savedCommands.nothingSavedMatches", { query })}</>
             ) : (
-              <>{t("savedCommands.nothingSavedYet")}{" "}<strong>{t("savedCommands.saveACommand")}</strong>{" "}{t("savedCommands.belowWritesOneWithThe")}{" "}<code className="font-mono">{"deploy {{env:staging}}"}</code>.
+              <>{withNodes(t("savedCommands.nothingYetSaveOne"), {
+                "{control}": <strong>{t("savedCommands.saveACommand")}</strong>,
+                "{example}": <code className="font-mono">{"deploy {{env:staging}}"}</code>,
+              })}
               </>
             )}
           </div>

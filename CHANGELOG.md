@@ -12,6 +12,116 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### What a real Claude Code and a real Codex showed
+
+- Codex in a pane is offered again after a restart. It never was with Codex 0.180.0, which holds one more session open than the
+  one you see (#1006). After `/new` and a message two are open, and Tervin offers neither.
+- A note that Claude Code proposes from a Thread waits for you in Diagnostics. Claude Code used to decline Tervin's form by itself,
+  so no such note was ever recorded.
+- One refusal by Tervin is one Refused row. The second one named it as a hook of yours.
+- In a narrow Thread pane the reply box no longer covers the command you are asked about.
+- A `codex exec` turn whose process ended without a word no longer reads as working.
+- The Agents page says why a runtime lists no model.
+- After Run stack-doctor, Fill a pane is offered beside what is missing and no longer beside what is ok.
+
+### Tervin can run a line in a shell kept on a host, and asks each time
+
+- With a shell that stays on a host in focus, Run works on a workflow or notebook of one step. An agent or script can ask
+  too, with `tervin ctl send-text --submit`; `list-panes` lists that shell as `kept-shell`.
+- Tervin names the machine and the folder there and asks you every time. No rule and no earlier yes answers for you.
+- A `.tervin/policy.yaml` in that folder, or above it, can refuse a line or ask about it. What it allows is not used.
+- Agree to "Read files on" that host first, once each time Tervin starts, because those rules are read there.
+- If the folder or the rules changed, or anything was typed there, before your yes, nothing is typed.
+- Tervin says that the line was typed, never that it ran: it sees neither the command nor its result there.
+- Not yet: two or more steps, triggers, and changing a file or staging there. What you or an agent types in that shell is
+  not judged. No host other than this Mac over loopback has been tried.
+
+### The quick terminal opens over a full-screen application
+
+- It did not appear there before. On macOS it no longer makes Tervin the application in front, so the keyboard goes back
+  to where it was when you put it away (#150).
+- A Spec with two notes of one kind draws both.
+
+### A local model's reasoning is no longer dropped
+
+- A model that thinks before it answers sends that apart from the answer, and Tervin threw it away without a word while saying the
+  endpoint had none. A Thread on Ollama now shows it under Show reasoning. It is never sent back to the model.
+
+### A Task on a Linux machine starts, and its end is read
+
+- An agent's CLI that is only in `~/.local/bin` there, where Claude Code's own installer puts it, is found. The preview says
+  where it is looked for (#931).
+- A run that tmux lists as ended without saying how is "ended", and its branch can be fetched. On Ubuntu 24.04 that was often
+  read as no answer.
+- "Pause the run" is refused where that machine's `pgrep` cannot find a process group, as on Alpine. It stopped nothing there.
+- A machine whose tmux is older than 3.0 is refused, with its version, before anything is made there. What you typed into such a
+  pane was dropped and nothing said so.
+
+### What each agent host has, said for each host
+
+- Settings, Agent tools has a row for Orbit whether or not a host lists it. A host that leaves it out of its list says so, and a host
+  that was not asked or gave no list says that instead, never that Orbit is missing (#828).
+- It also names the skills Codex finds in the open project, as Codex lists them, beside Muse's. Codex is started for that answer and
+  ended; no agent runs (#99).
+
+### An agent's question is a decision
+
+- A question Muse asks names its runtime on the card, and your answer is kept as a decision once Muse has accepted it: on the Spec's Decided
+  list and in the Task's next launch prompt. An answer Muse did not accept is not kept (#828).
+- A question whose agent is gone, also after a restart, says why it cannot be answered and offers no option.
+
+### What your other tools say, where you look for it
+
+- An approval for a publish or a commit says when publish-guard is installed and has no config, in publish-guard's own words, marked
+  Partial. When publish-guard says nothing, Tervin draws nothing: silence is not a clean scan (#828).
+- History, Runs draws circuit-breaker's log under a Run when the same debugging session was seen while its command ran
+  and was still open when the log was read.
+  Each entry reads "recorded by circuit-breaker". It needs a circuit-breaker whose sessions have an id (#828).
+- Unknot refuses `accept` and `approve` in the shell of any agent Tervin launched, for as long as the agent leaves
+  Tervin's marker in place. It needs an Unknot built with its pull request 658, which the 0.5.1 release does not have (#828).
+
+### Warden's answers in Tervin
+
+- **Ask Warden** on a Spec's Traceability adds what the project's Warden store holds for each named test: passing, failed with its first
+  line, quarantined, not tested, or linked to no requirement, with the execution it came from. Usage has two sections more, Coverage by requirement and
+  Flaky tests. Tervin repeats Warden's words and works out none of them (#114).
+- In the merge queue, a project that has `scripts/warden.mjs` and `.warden/requirements.yaml` gets a Warden check after its own. BLOCK, a run with
+  no tests and a suite that failed stop the Task with the reason; another WARN goes on. It runs the Vitest and Cargo suites and not the end-to-end, agent and snapshot steps, and says so.
+- It needs a built Warden command-line tool with `coverage` and `gate`. Where there is none, Tervin says where it looked, and in the queue the Task stops.
+
+### ACP 2, for an agent you choose it for
+
+- Settings, Agents has a row for each ACP agent with the protocol version it is asked for and what a session at that version showed. **Request ACP 2**
+  asks for version 2 after a sheet that says what your approvals are then worth. Version 1 stays the default and works as it did (#843).
+- Under version 2 the agent runs its own commands and writes its own files. It asks and waits, but nothing confirms that a refusal
+  stopped anything, so the approval sheet says "not confirmed", only you can say yes, and a refusal is recorded as passed on.
+- An agent that goes on after a refusal is named in a warning, and that session is no longer drawn as having a gate.
+- An ACP agent is drawn as gated by Tervin only after a session of it opened at version 1.
+- ACP 2 is not final, and no vendor's agent has been seen speaking it with Tervin. It was tested with an agent on the official SDK.
+
+### Muse Code as an agent
+
+- Settings, Agent tools offers a Muse Code profile where `muse` is installed. Its Threads ask Tervin, and one refused shell command was seen
+  to hold, on Muse Code 1.5.5. Muse can still edit files in the workspace without asking, and your saved Muse rules settle what they allow (#98).
+- **Read Muse's models** is on the Meta row under Model providers. Nothing reads them before you press it.
+- **Project files for Muse** lists each of a project's own files that Muse can load, with its SHA-256. Muse loads the project's skills,
+  rules, hooks and MCP servers only after you agree to exactly those files, and while one is changed, added or removed your answer does not count.
+  Hooks and MCP servers run with your rights, and Tervin does not ask you before they act. Seen with a real Muse 1.5.5 for `AGENTS.md`; hooks and MCP servers were not tried (#98).
+- A resumed Muse session that opens in another folder than its Thread's is ended before a prompt is sent.
+- A Board Task can run on it. A Role that may not edit is not held to that, because Muse edits files in the checkout without asking.
+- It is not offered in a container or on another machine.
+
+### Codex is offered again after a restart
+
+- A pane that had Codex open offers `codex resume` with its session after Tervin restarts, as it does for Claude Code. It is typed at the prompt only
+  when you press it, and never run. Only where exactly one session was open in that Codex: after `/new` there are two, and nothing is offered (#1006).
+
+### Another hook that changes a command
+
+- When another of your Claude Code hooks rewrites a command, the Thread, the Ledger and a Run's trace name both: what Tervin's hook
+  was shown and what the other hook put in its place, which Tervin did not assess. Where that is not known, they say so (#824).
+- Such a command is recorded as observed, also where you had approved the first one. Tervin reads this after the fact and cannot stop it.
+
 ### An internet window that stays signed in
 
 - **Open a web page and stay signed in**, in the command palette, opens a site in a window of your own that remembers you the next time. No agent can
@@ -60,6 +170,14 @@ marked superseded. Each entry below says what a person who used one of them does
   neither place until Reconnect has asked the machine. The copy here is kept, marked Moved, and not started again.
 - Both sides need the same version of Claude Code. Ignored files such as `.env` stay here. There is no move back yet; Fetch
   brings the work.
+
+### A Claude Code Thread can go on when Tervin closes
+
+- "Keep running when Tervin closes" in Settings, Agent tools is there for Claude Code profiles too, on 2.1.295 or later. It is off until you turn it
+  on, and holds for a new Thread you start in a worktree of its own (#911). It was seen with one real Claude Code for half a minute, not for hours.
+- **With Tervin closed Claude Code waits at its next tool call**, also at one your rules allow. Codex goes on inside its sandbox; Claude Code asks
+  Tervin about every call, so it gets less far. When you open Tervin the waiting calls meet your rules, and it goes on.
+- A Claude Code that has not made a tool call yet when you quit ends with Tervin, as before. `tervin agent start` still takes Codex alone.
 
 ### Start a Codex agent with Tervin closed
 
@@ -140,8 +258,8 @@ marked superseded. Each entry below says what a person who used one of them does
   space. "Stage all" could name another file.
 - It needs Git 2.15 or newer there, and says so. A repository with a split index is not read, because Git writes to it at every read.
 - The machine a sheet names is now the one a command goes to, also where your ssh config has a `Match sessiontype`.
-- Not yet: Review itself, a plain `ssh` pane, a Task on a host, and that project's `.tervin/`. No host other than this Mac over
-  loopback has been tried.
+- Not yet: Review itself, a plain `ssh` pane, a Task on a host, and that project's `.tervin/`. Tried on this Mac and on
+  Linux virtual machines on it, not over a real network.
 
 ### Tabs inside a split, and columns that scroll
 

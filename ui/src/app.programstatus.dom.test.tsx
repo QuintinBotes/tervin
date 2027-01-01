@@ -148,6 +148,31 @@ describe("a program's reported status on the pane and its tab", () => {
     expect(head(container, "pane-/split")).not.toContain(PROVENANCE);
   });
 
+  it("the_session_codex_has_open_is_saved_with_its_pane_and_taken_back_when_it_is_not_known", async () => {
+    backend();
+    const saved = vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    await mountApp();
+    const first = await splitInTwo();
+    const session = "01a2c348-1977-7d83-9e15-43e4abe913f6";
+    const kept = () => {
+      const json = saved.mock.lastCall?.[2];
+      const panes = json ? (JSON.parse(json) as { panes: { id: string; agentSession?: unknown }[] }).panes : [];
+      return panes.filter((pane) => pane.agentSession).map((pane) => [pane.id, pane.agentSession]);
+    };
+
+    await emit("pane://codex-sessions", { [FIRST_BACKEND]: session, "backend-/split": null, elsewhere: session });
+    // With no split, folder or output to save it for.
+    await vi.waitFor(() => expect(kept()).toEqual([[first, { runtimeId: "codex", sessionId: session, open: true }]]), 5000);
+
+    // A pane the host did not look at keeps what was last seen of it.
+    await emit("pane://codex-sessions", { "backend-/split": null });
+    expect(useWorkspace.getState().panes[first]?.codexSession).toBe(session);
+
+    // As after /new.
+    await emit("pane://codex-sessions", { [FIRST_BACKEND]: null, "backend-/split": null });
+    await vi.waitFor(() => expect(kept()).toEqual([]), 5000);
+  });
+
   it("an_agent_tervin_paused_is_said_on_its_pane_its_tab_and_in_its_name_until_it_goes_on", async () => {
     backend();
     const looked = vi.spyOn(api, "paneLookedAt").mockResolvedValue(undefined);

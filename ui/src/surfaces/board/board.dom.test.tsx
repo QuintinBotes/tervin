@@ -290,6 +290,13 @@ describe("a card's checks", () => {
     expect(useWorkspace.getState().notices).toContain("The Task changed.");
   });
 
+  it("offer_no_second_run_of_wardens_check_which_is_the_merge_queues", async () => {
+    const command = "node scripts/warden.mjs --suite vitest,cargo,convert,ingest --warden /w.js";
+    await open([checked("in_review", { gates: [{ ...gate("warden", "fail", "BLOCK: 1 test(s) failed"), command }] })]);
+    expect(screen.getByTestId("board-card-checks").textContent).toContain("BLOCK: 1 test(s) failed");
+    expect(screen.queryByTestId("board-run-checks")).toBeNull();
+  });
+
   it("run_again_on_a_press_and_a_refusal_is_said", async () => {
     const run = vi.spyOn(api, "taskGatesRun").mockRejectedValue({
       code: "no_checks",

@@ -777,6 +777,14 @@ impl Store {
                 SELECT RAISE(ABORT, 'the ledger is append-only: a sealed run cannot be removed');
             END;
 
+            -- Which circuit-breaker session was open while a Run went on (spec 022 T025).
+            -- Beside the ledger and outside its seal: it is what another program printed
+            -- and not part of what Tervin observed the Run do.
+            CREATE TABLE IF NOT EXISTS run_breaker_sessions (
+                run_id      TEXT PRIMARY KEY,
+                session_id  TEXT NOT NULL
+            );
+
             -- The row the ledger recorded as its last (#155). A chain cut at its tail
             -- still agrees with itself, so the end is kept beside it. One row, or none
             -- before the first append.
@@ -2929,6 +2937,36 @@ impl Store {
         Ok(None)
     }
 
+    /// The newest audit row saying another hook answered on this call (#824).
+    pub fn rewrite_of_call(&self, thread_id: &ThreadId, call_id: &str) -> Result<Option<String>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT id FROM audit
+              WHERE thread_id = ?1 AND call_id = ?2 AND phase = 'observed'
+                AND decision IN ('rewritten', 'as shown')
+              ORDER BY rowid DESC LIMIT 1",
+            params![thread_id.as_str(), call_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    /// What each of these audit rows about a rewritten call says, for those that still say it.
+    pub fn rewrites(&self, ids: &[String]) -> Result<std::collections::HashMap<String, String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, detail FROM audit
+              WHERE id IN (SELECT value FROM json_each(?1))
+                AND phase = 'observed' AND typeof(detail) = 'text'",
+        )?;
+        let rows = stmt.query_map(params![serde_json::json!(ids).to_string()], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
     /// The audit entries older than the window, for [`Store::erase_audit_rows`].
     ///
     /// Apart from the write, so no other process waits while stubs already erased are passed over.
@@ -3300,6 +3338,30 @@ impl Store {
         )
         .optional()
         .map_err(Into::into)
+    }
+
+    /// Keep which circuit-breaker session was open while `run` went on. The first word stands.
+    /// An error through [`Store::open_current`] on a database no app of this version has opened
+    /// yet, which has no such table: the caller then keeps nothing and the Run claims nothing.
+    pub fn keep_breaker_session(&self, run: &tervin_core::RunId, session: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "INSERT OR IGNORE INTO run_breaker_sessions (run_id, session_id) VALUES (?1, ?2)",
+            params![run.as_str(), session],
+        )?;
+        Ok(())
+    }
+
+    /// The circuit-breaker session kept for `run`, where one was seen while it went on.
+    pub fn breaker_session_of(&self, run: &tervin_core::RunId) -> Result<Option<String>> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT session_id FROM run_breaker_sessions WHERE run_id = ?1",
+                params![run.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     /// A bounded newest-first page, optionally restricted to a Task and Spec hash.
@@ -3698,7 +3760,9 @@ impl Store {
                       ORDER BY b2.started_at DESC LIMIT 1) AS last_status
                FROM blocks b1
                 -- Not what a set-up shell inside a pane reported (#994): `far::host_name`.
-              WHERE TRIM(command) <> '' AND instr(host, ' ') = 0",
+              WHERE TRIM(command) <> '' AND instr(host, ' ') = 0
+                -- Nor what another hook replaced: `tervin_core::events::as_asked` (#824).
+                AND instr(command, ' (as the agent asked for it; another hook ') = 0",
         );
         if project.is_some() {
             sql.push_str(" AND project = ?2");

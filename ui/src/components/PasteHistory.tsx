@@ -156,7 +156,7 @@ export function PasteHistory() {
         ) : (
           <div role="listbox" aria-label={t("pasteHistory.pasteHistoryEntries")}>
             {hits.map((text, i) => {
-              const { preview: first, detail } = summarise(text);
+              const { preview: first, lines, characters } = summarise(text);
               const preview = masked(first);
               return (
                 <CommandItem
@@ -176,7 +176,10 @@ export function PasteHistory() {
                   >
                     {preview}
                   </span>
-                  <span className="text-xs text-muted-foreground tabular-nums">{detail}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {lines > 1 && `${t("debug.counts", { n: lines })} · `}
+                    {t("count.characters", { n: characters.toLocaleString() })}
+                  </span>
                 </CommandItem>
               );
             })}

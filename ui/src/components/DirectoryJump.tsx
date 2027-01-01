@@ -199,9 +199,8 @@ export function DirectoryJump() {
                   <Badge variant="outline" title={t("directoryJump.thisDirectoryNoLongerExists")}>{t("directoryJump.goneClickToForget")}</Badge>
                 ) : (
                   // The two numbers are read together — "often, and recently" is the
-                  // ranking. Plural written out because "1 visits" is the kind of thing
-                  // a reader stops on.
-                  <span className="flex-none text-xs text-muted-foreground tabular-nums">{t("directoryJump.visits", { n: hit.visits })}{hit.visits === 1 ? "" : "s"} · {formatAge(hit.age_hours)}
+                  // ranking.
+                  <span className="flex-none text-xs text-muted-foreground tabular-nums">{t("directoryJump.visits", { n: hit.visits })} · {formatAge(hit.age_hours)}
                   </span>
                 )}
               </CommandItem>

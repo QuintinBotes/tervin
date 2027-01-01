@@ -73,7 +73,7 @@ describe("Ledger rules through the Tauri boundary", () => {
     const names = {
       "claude-code": "Claude Code", "claude-code-acp": "Claude Code (ACP)", codex: "Codex",
       gemini: "Gemini CLI", "gemini-acp": "Gemini CLI (ACP)", "copilot-acp": "Copilot (ACP)",
-      aider: "Aider", opencode: "OpenCode", "cursor-agent": "Cursor Agent", "unknown-runtime": "unknown-runtime",
+      aider: "Aider", opencode: "OpenCode", "cursor-agent": "Cursor Agent", muse: "Muse Code", "unknown-runtime": "unknown-runtime",
     };
     const hook = await load(Object.keys(names).map((runtime_id) => run({ id: runtime_id, actor: { kind: "agent", runtime_id } })));
     expect(hook.result.current.rows.map((row) => row.who.name)).toEqual(Object.values(names));

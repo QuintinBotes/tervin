@@ -1121,8 +1121,11 @@ impl PullRequests {
         let input = serde_json::json!({ "command": line(&command) });
         let (guard, cwd) = (self.publish_guard.clone(), at.display().to_string());
         let refused = blocking(move || {
-            Ok(guard()
-                .and_then(|guard| guard.check("Bash", &input, &cwd, crate::publish_guard::BUDGET)))
+            Ok(guard().and_then(|guard| {
+                guard
+                    .check("Bash", &input, &cwd, crate::publish_guard::BUDGET)
+                    .err()
+            }))
         })
         .await?;
         match refused {

@@ -14,6 +14,7 @@ import {
   parseSnapshot,
   planRestore,
   restoreClaim,
+  resumeCommand,
   heldCommandLine,
   startsAgent,
   SESSION_VERSION,
@@ -157,6 +158,37 @@ describe("buildSnapshot", () => {
       panes: [{ id: "p1", agentSession: { runtimeId: "claude-code", sessionId: "a;b" } }],
     };
     expect(parseSnapshot(JSON.stringify(written))!.panes[0]).not.toHaveProperty("agentSession");
+  });
+
+  it("names_the_session_codex_has_open_until_the_host_says_it_is_not_known", () => {
+    const id = "01a2c348-1977-7d83-9e15-43e4abe913f6";
+    const state = twoTabs();
+    // Claude Code ran in this pane before, and Codex is in front of it now.
+    state.panes.p2 = pane("p2", { threadId: "thr_1", program: "codex", codexSession: id });
+    state.threads = { thr_1: { runtimeId: "claude-code", resumeId: "0f3c9a2e" } };
+    const read = parseSnapshot(JSON.stringify(buildSnapshot(state, WHEN)))!;
+    const saved = read.panes.find((p) => p.id === "p2")!;
+    expect(saved.agentSession).toEqual({ runtimeId: "codex", sessionId: id, open: true });
+    expect(saved).not.toHaveProperty("program");
+    expect(resumeCommand(saved.agentSession!)).toBe(`codex resume ${id}`);
+
+    // A layout has no restart to come back from.
+    const layout = buildSnapshot({ ...state, threads: undefined }, WHEN);
+    expect(layout.panes.find((p) => p.id === "p2")).not.toHaveProperty("agentSession");
+
+    // After `/new` two are open, and neither is named.
+    state.panes.p2 = pane("p2", { threadId: null });
+    expect(buildSnapshot(state, WHEN).panes.find((p) => p.id === "p2")).not.toHaveProperty("agentSession");
+  });
+
+  it("writes_no_codex_command_for_a_session_that_was_not_seen_open_or_is_no_uuid", () => {
+    const id = "01a2c348-1977-7d83-9e15-43e4abe913f6";
+    expect(resumeCommand({ runtimeId: "codex", sessionId: id })).toBeNull();
+    // The file on disk is input: each passes as a short token.
+    for (const sessionId of ["last", "a.b", `${id}0`, id.replaceAll("-", "")]) {
+      expect(resumeCommand({ runtimeId: "codex", sessionId, open: true })).toBeNull();
+    }
+    expect(resumeCommand({ runtimeId: "gemini", sessionId: id, open: true })).toBeNull();
   });
 
   it("saves no program for a pane an agent was seen in, whether or not its session can be named", () => {

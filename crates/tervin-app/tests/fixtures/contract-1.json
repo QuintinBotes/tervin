@@ -230,6 +230,7 @@
     "agents[].approvals[].digest": "string",
     "agents[].approvals[].id": "string",
     "agents[].approvals[].interceptable": "boolean",
+    "agents[].approvals[].unconfirmed": "boolean",
     "agents[].approvals[].kind": "string",
     "agents[].approvals[].reason": "string",
     "agents[].approvals[].risk": "string",
@@ -287,6 +288,7 @@
     "approvals[].digest": "string",
     "approvals[].id": "string",
     "approvals[].interceptable": "boolean",
+    "approvals[].unconfirmed": "boolean",
     "approvals[].kind": "string",
     "approvals[].reason": "string",
     "approvals[].risk": "string",
@@ -702,6 +704,7 @@
   "ctl read-thread permission.requested": {
     "action": "string",
     "interceptable": "boolean",
+    "unconfirmed": "boolean",
     "request_id": "string",
     "risk": "object",
     "risk.categories": "array",
@@ -820,6 +823,11 @@
     "tool_use_id": "string"
   },
   "ctl read-thread tool.requested": {
+    "tool": "string",
+    "tool_use_id": "string"
+  },
+  "ctl read-thread tool.rewritten": {
+    "rewrite_known": "boolean",
     "tool": "string",
     "tool_use_id": "string"
   },

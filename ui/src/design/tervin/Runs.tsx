@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useMasked } from "@/lib/cover";
 import { t } from "@/lib/strings";
 import { CoveredText } from "./Covered";
-import { GATE_LABEL, gateWasEnforceable, outcomeLabel, type Trace } from "@/lib/api";
+import { blockStatusWord, GATE_LABEL, gateWasEnforceable, outcomeLabel, type Trace } from "@/lib/api";
 import type { useRuns } from "@/surfaces/runs/useRuns";
 
 type Runs = ReturnType<typeof useRuns>;
@@ -126,6 +126,7 @@ export function RunsView({
                   </div>
                   {runs.copyResult && <p className={MUTED} role="status">{runs.copyResult}</p>}
                   <RunTrace trace={runs.trace} />
+                  {runs.breaker && <Breaker breaker={runs.breaker} />}
                   {runs.checkpoints && <Checkpoints checkpoints={runs.checkpoints} />}
                   {runs.trace.run.thread_id !== null && (
                     <Replay thread={runs.trace.run.thread_id} onReplay={runs.replay} />
@@ -152,7 +153,7 @@ function Recorded({ summary, value }: { summary: string; value: unknown }) {
   return (
     <details className="text-xs">
       <summary className="cursor-default text-muted-foreground">{summary}</summary>
-      <pre className={cn(PRE, "mt-1 text-muted-foreground")}>{JSON.stringify(value, null, 2)}</pre>
+      <pre className={cn(PRE, "mt-1 text-muted-foreground")}><CoveredText text={JSON.stringify(value, null, 2)} /></pre>
     </details>
   );
 }
@@ -183,6 +184,38 @@ function Checkpoints({ checkpoints }: { checkpoints: NonNullable<Runs["checkpoin
             </li>
           ))}
         </ol>
+      )}
+    </section>
+  );
+}
+
+/**
+ * circuit-breaker's own log under a Run its session was open during (spec 022 T025). The rows are
+ * that program's record: never "observed", which is Tervin's word, and never the Run's own.
+ */
+function Breaker({ breaker }: { breaker: NonNullable<Runs["breaker"]> }) {
+  return (
+    <section
+      data-testid="run-breaker"
+      aria-label={t("runs.circuitBreakerSession")}
+      className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card px-4 py-3.5"
+    >
+      <h2 className="m-0 text-sm font-semibold">{t("runs.circuitBreakerSession")}</h2>
+      {breaker.problem ? <p role="alert" className="m-0 text-xs">{breaker.problem}</p> : (
+        <>
+          <p className={MUTED}>{t("runs.circuitBreakerSessionWasOpen")}</p>
+          {breaker.rows.length === 0 && <p className={MUTED}>{t("runs.circuitBreakerLogIsEmpty")}</p>}
+          <ol className="m-0 flex max-h-96 list-none flex-col gap-2 overflow-auto pl-0">
+            {breaker.rows.map((row) => (
+              <li key={row.key} data-testid="run-breaker-entry" className="flex flex-wrap items-baseline gap-x-2.5 text-xs">
+                <span className="rounded border px-1.5 font-mono">{row.event}</span>
+                <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]"><CoveredText text={row.text} /></span>
+                <span className="text-muted-foreground tabular-nums">{row.at}</span>
+                <span className="w-full text-muted-foreground">{t("runs.recordedByCircuitBreaker")}</span>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </section>
   );
@@ -296,6 +329,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
     >
       <h2 className="m-0 text-[15px] font-semibold">{t("runs.run2", { id: run.id })}</h2>
       <p className={PRE}>{run.intent}</p>
+      {trace.rewritten && <p data-testid="trace-rewritten" className={cn(MUTED, "[overflow-wrap:anywhere]")}><CoveredText text={trace.rewritten} /></p>}
       <p className={MUTED}>{outcomeLabel(run)} · <span>{GATE_LABEL[run.gate]}</span></p>
       <p className={MUTED}>{gateWasEnforceable(run.gate) ? t("runs.tervinCouldStopThisAction") : run.gate === "observed" ? t("runs.tervinObservedThisActionAnd") : run.gate === "unreadable" ? t("runs.thisBuildCannotReadThe") : t("runs.noGateWasAsked")}</p>
       <dl className="m-0 flex flex-col gap-1 text-xs">
@@ -342,7 +376,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
       {block ? (
         <>
           <p className={PRE}><CoveredText text={block.command} /></p>
-          <p className={MUTED}>{t("runs.blockExit", { id: block.id, status: block.status })}{" "}{block.exit_code ?? t("runs.notRecorded")} · {block.duration_ms !== null ? t("runs.ms", { durationMs: block.duration_ms }) : t("runs.durationNotRecorded")}</p>
+          <p className={MUTED}>{t("runs.blockExit", { id: block.id, status: blockStatusWord(block.status) })}{" "}{block.exit_code ?? t("runs.notRecorded")} · {block.duration_ms !== null ? t("runs.ms", { durationMs: block.duration_ms }) : t("runs.durationNotRecorded")}</p>
           <p className={MUTED}>{t("runs.storedInlineOutputOnlySpill", { totalBytes: block.output.total_bytes })}{block.output.truncated ? ` ${t("runs.outputWasTruncated")}` : ""}</p>
           <pre className={cn(PRE, "rounded-lg bg-terminal px-3 py-2 text-terminal-foreground")}><CoveredText text={inlineText(block.output.inline)} /></pre>
           <Recorded summary={t("runs.recordedBlockFields")} value={block} />
@@ -378,7 +412,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
                   <span className="text-muted-foreground">{event.ts}</span>
                 </div>
               )}
-              <p className="m-0 [overflow-wrap:anywhere]">{event.summary}</p>
+              <p className="m-0 [overflow-wrap:anywhere]"><CoveredText text={event.summary} /></p>
               {observed && (
                 <p className="m-0 inline-flex items-center gap-1.5 text-xs">
                   <Eye aria-hidden className="size-3.5 flex-none" />{t("runs.observedTervinCouldNotStop")}</p>

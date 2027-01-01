@@ -5,7 +5,8 @@
 **Status**: Approved by the owner on 2026-12-26 with the recommended answers to Q1 to Q9. Slice 1 is built, see
 [plan.md](plan.md) and [tasks.md](tasks.md); slice 2 is built for a kept shell, less what
 [its plan](../remote-read-931/plan.md) leaves out; slice 3 is built for the Board, less what
-[its plan](../remote-board-931/plan.md) leaves out; slices 4 and 5 are not.
+[its plan](../remote-board-931/plan.md) leaves out; slice 4 is built for one line at a time in a kept
+shell, less what [its plan](../host-lines-931/plan.md) leaves out; slice 5 is not.
 **Input**: issue #931: "Open a whole project on a remote machine." What cmux does is read from its shipped
 guide, not tried, and no code was copied.
 
@@ -139,6 +140,7 @@ leaves its shell running, as it does today (`tmux_cc.rs:517-535`), so there is a
   `tmux` ones (`state.rs:2190-2208`), a named pane the registry lacks is refused
   (`commands.rs:4342-4356`), and a pane with no Blocks takes no steps (`ui/src/lib/steprunner.ts:52-60`). It
   needs a test that holds it, not three accidents.
+  Since slice 4: a line is refused unless it went through FR-010, by `remote/line.rs`. A trigger is still refused.
 - **FR-010** When Tervin runs or releases a line there, it is judged on the Mac, for that machine:
   - the machine is the alias, from FR-002; the folder is the one `tmux` reports there;
   - project, worktree and home are paths **there**, compared as text. The Mac's disk is never asked about
@@ -278,11 +280,27 @@ All against the loopback `sshd` and a real `tmux`.
 | Q8 | End a kept shell after some time? | **No.** It could be a long build. The list shows each one, with End |
 | Q9 | Fix G1 now, apart from this? | **Yes.** It is about SSH panes people use today |
 
+## Tried on a second machine
+
+2026-12-31, with `crates/tervin-app/tests/real_host.rs` and a stand-in agent, on virtual machines on one Mac.
+
+- **Ubuntu 24.04.5, tmux 3.4: works.** A Task, a kept shell, the reads and the Board. An ended run often has
+  neither a status nor a signal there: that tmux can miss that its process ended, and Tervin then says so.
+- **Logout there.** `KillUserProcesses` is off. A session was still there 20 seconds after the last `ssh`
+  connection closed. That account lingers (`loginctl`: `Linger=yes`); one that does not was not tried.
+- **Alpine 3.23, tmux 3.6: worked**, on BusyBox. Its `pgrep` has no `-g`, so a launch with "Pause the run" should be refused there.
+  That refusal was tested here with a stand-in `pgrep`, and not on Alpine.
+- **tmux 2.6 and 2.9a: typing does not work.** They know no `send-keys -H` and refuse the size Tervin gives.
+  What was typed into a run's pane was dropped and nothing said so, so a start on a tmux older than 3.0 is refused
+  with its version.
+- **tmux 3.0a, 3.2a and 3.3a: not verified.** Built from source on Alpine. By hand, all three take `send-keys -H` and the
+  size. The runs of the whole test file say nothing about them: a 2.6 server that an earlier run had left still answered.
+  With that server gone, the kept-shell test passed on 3.3a. Nothing else was run on them.
+
 ## Not verified
 
 - Nothing was run. G1, G2 and G3 come from reading; none was reproduced.
-- 045 has never been seen working on a host other than loopback (045 T035 is open), so neither has any of this.
-- The oldest `tmux` this works with. Whether each distribution's logout policy ends `tmux`.
+- The oldest `tmux` this works with. Whether a distribution other than Ubuntu 24.04 ends `tmux` at logout.
 - How fast one read is over a real network, and so whether approach A is good enough for slice 2.
 - That turning forwarding off, with a connection of its own, leaves every setup able to connect: jump hosts,
   security keys and one-time codes.

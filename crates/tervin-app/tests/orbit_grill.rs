@@ -25,7 +25,8 @@ use tervin_app::work::{
 use tervin_core::{EventPayload, SpecId, TaskId, ThreadId, ThreadState};
 use tervin_work::{DecisionSource, MoveActor, SpecStatus, TaskStatus};
 
-const TIMEOUT: Duration = Duration::from_secs(60);
+/// Long enough for the one turn a real Claude takes; the peers answer at once.
+const TIMEOUT: Duration = Duration::from_secs(300);
 const REPLY: &str = include_str!("fixtures/orbit/inquisitor-reply.json");
 const REFUSED: &str = "Resolve open questions in this spec first.";
 const MATERIAL: &str = "Which cache should the reader use?";
@@ -113,7 +114,10 @@ struct Fixture {
 fn options() -> LaunchOptions {
     LaunchOptions {
         observed_termination: tervin_core::CapabilityLevel::Supported,
-        models: vec![LaunchChoice::new("m", "M")],
+        models: vec![
+            LaunchChoice::new("m", "M"),
+            LaunchChoice::new("haiku", "Haiku"),
+        ],
         ..Default::default()
     }
 }
@@ -371,6 +375,7 @@ impl Fixture {
             &self.board,
             &self.root(),
             &QuestionAnswer {
+                labels: Vec::new(),
                 source: question.source,
                 question_ref: question.id.clone(),
                 expected_project: None,
@@ -998,4 +1003,57 @@ fn a_grill_on_codex_runs_in_its_read_only_sandbox_and_each_command_it_asks_for_i
     assert_eq!(start["params"]["sandbox"], "read-only");
     let answer = got.iter().find(|m| m["id"] == 600).unwrap();
     assert_eq!(answer["result"]["decision"], "decline", "{answer}");
+}
+
+/// #824: a real Claude's Grill is read into questions for a person or assumptions, and leaves the
+/// project as it was. One turn, on its own: `TERVIN_LIVE_CLAUDE=1 cargo test -p tervin-app --test
+/// orbit_grill -- --nocapture a_real_claude_s_grill_is_read_into_questions`.
+#[test]
+fn a_real_claude_s_grill_is_read_into_questions() {
+    if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+        return;
+    }
+    let real_home = std::env::var("HOME").unwrap();
+    let Some(claude) = tervin_core::binaries::which("claude") else {
+        return;
+    };
+    let home = throwaway_home::ThrowawayHome::new();
+    std::env::set_var("HOME", home.path());
+    let Some(f) = Fixture::new() else { return };
+    let state = tervin_app::state::AppState::new().unwrap();
+    let mut prepared = f.preview("claude-code", None, LaunchPurpose::Grill);
+    assert_eq!(prepared.view.launch_unmet, None);
+    prepared.view.model = Some("haiku".into());
+    state
+        .hold_to(
+            &prepared.thread_id,
+            Default::default(),
+            f.task.clone(),
+            work::role_hold(&prepared),
+        )
+        .unwrap();
+    let runtime = agent_runtime::claude::ClaudeCodeRuntime::new()
+        .with_arbiter(state.arbiter().unwrap())
+        .with_executable(env!("CARGO_BIN_EXE_tervin").into());
+    let mut env = vec![("HOME", real_home)];
+    if let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR") {
+        env.push(("CLAUDE_CONFIG_DIR", dir));
+    }
+    let before = files(&f.root());
+    let thread = f.run(&prepared, &runtime, Some(Path::new(&claude)), &env);
+    grill::finished(&f.board, &f.store, &f.task, &thread).unwrap();
+    let (view, spec) = (f.view(), f.spec());
+    for row in &spec.questions {
+        eprintln!("RECORD question {:?}", row.text);
+    }
+    for item in &view.assumed {
+        eprintln!("RECORD assumed {:?} -> {:?}", item.question, item.option);
+    }
+    eprintln!("RECORD raw={:?} problem={:?}", view.raw, view.problem);
+    assert_eq!(files(&f.root()), before);
+    assert_eq!(view.problem, None);
+    assert!(
+        !spec.questions.is_empty() || !view.assumed.is_empty(),
+        "nothing was read back"
+    );
 }

@@ -428,6 +428,8 @@ export interface Pane {
   programStatus?: api.ProgramStatus;
   /** Tervin paused the idle agent in this pane (#1006). Not saved: it goes on before a restart. */
   agentPaused?: boolean;
+  /** The one session the Codex in this pane has open, where the host could tell (#1006). */
+  codexSession?: string;
   /**
    * A line an external tool put on this pane's header with `tervin ctl set-status`, under
    * that tool's name as the host recorded it. A claim like `programStatus`, so it changes
@@ -861,8 +863,7 @@ export function describeBroadcast(
   tabs = 1,
 ): string {
   const reachable = total - exited - starting - lost;
-  const panes = tabs > 1 ? t("store.panesInTabs", { tabs }) : "panes";
-  if (reachable === total) return t("store.broadcast", { total, panes });
+  if (reachable === total) return t(tabs > 1 ? "store.broadcastToTabs" : "store.broadcastToPanes", { total, tabs });
 
   const why: string[] = [];
   if (exited > 0) {
@@ -874,7 +875,7 @@ export function describeBroadcast(
   if (lost > 0) {
     why.push(lost === 1 ? t("store.oneHasLostItsSupervisor") : t("store.haveLostTheirSupervisor", { lost }));
   }
-  return t("store.broadcastOf", { reachable, total, panes, why: why.join(", ") });
+  return t(tabs > 1 ? "store.broadcastToSomeInTabs" : "store.broadcastToSome", { reachable, total, tabs, why: why.join(", ") });
 }
 
 /** False while a change made in another window is taken over, which that window has recorded. */
@@ -4288,6 +4289,8 @@ interface WorkspaceActions {
    */
   applyProgramStatusChange: (paneId: string, change: api.ProgramStatusChange) => void;
   setPaneAgentPaused: (paneId: string, paused: boolean) => void;
+  /** What the host found, by backend id. A pane it does not name keeps what it had. */
+  noteCodexSessions: (found: Record<string, string | null>) => void;
   /**
    * Record, or withdraw, this pane's reason for recording no command boundaries.
    *
@@ -7878,7 +7881,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // and `error` outlive the program that said them, and leaves how long to the
       // terminal; here the process that ended is the pane's own, so nothing is left in it
       // for a result to be found beside.
-      const { secureInput: _ended, progress: _stated, programStatus: _claimed, agentPaused: _p, ...rest } = pane;
+      const { secureInput: _ended, progress: _stated, programStatus: _claimed, agentPaused: _p, codexSession: _c, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
@@ -7954,7 +7957,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The restored key is consumed either way. It was a question — "is this one
       // still running?" — and by the time a session id arrives or is cleared, that
       // question has been answered by the supervisor rather than by this store.
-      const { backendId: _was, attachId: _tried, agentPaused: _p, ...rest } = pane;
+      const { backendId: _was, attachId: _tried, agentPaused: _p, codexSession: _c, ...rest } = pane;
       const next: Pane = backendId ? { ...rest, backendId } : rest;
       return { panes: { ...s.panes, [paneId]: next } };
     }),
@@ -8068,6 +8071,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => {
       const pane = s.panes[paneId];
       return pane ? { panes: { ...s.panes, [paneId]: { ...pane, agentPaused } } } : {};
+    }),
+
+  noteCodexSessions: (found) =>
+    set((s) => {
+      const changed = Object.values(s.panes).flatMap((pane) => {
+        const now = pane.backendId === undefined ? undefined : found[pane.backendId];
+        if (now === undefined || (pane.codexSession ?? null) === now) return [];
+        const { codexSession: _was, ...rest } = pane;
+        return [[pane.id, now ? { ...rest, codexSession: now } : rest] as const];
+      });
+      return changed.length > 0 ? { panes: { ...s.panes, ...Object.fromEntries(changed) } } : {};
     }),
 
   setPaneNoBlocks: (paneId, reason) =>
@@ -8421,7 +8435,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // than one per entry: a corrupt file can hold hundreds, and the rail is a
             // few rows before it stops being a rail.
             const more =
-              rejected.length > 1 ? t("store.moreWereAlsoRefused", { n: rejected.length - 1 }) : "";
+              rejected.length > 1 ? ` ${t("store.moreWereAlsoRefused", { n: rejected.length - 1 })}` : "";
             get().pushNotice(
               t("store.customPalettesLoadedRefused", { n: registered.length, first: rejected[0]!, more }),
             );
@@ -8432,7 +8446,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // would be a user opening Settings to find the terminal background they set
             // is not there and nothing anywhere saying where it went.
             const more =
-              migrated.length > 1 ? t("store.moreWereAlsoBroughtForward", { n: migrated.length - 1 }) : "";
+              migrated.length > 1 ? ` ${t("store.moreWereAlsoBroughtForward", { n: migrated.length - 1 })}` : "";
             get().pushNotice(`${migrated[0]}${more}`);
 
             // And the migration is written back, which is what makes the sentence above

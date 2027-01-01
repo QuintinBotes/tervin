@@ -80,7 +80,7 @@ automation path to `run`, `resume`, `verify` or `init`.
 
 ## Phase 6: User Story 4 - Orbit on three hosts (Priority: P3)
 
-- [ ] T030 [US4] [BLOCKED: spec 004] Settings draws Orbit's presence per host from each host's `plugin list --json` (004 US3), an absence sentence where a host omits it. 004 has a spec only. The other half is in the Orbit repository and outside this one: `plugin/hooks/hooks.json` still has two `"command": "node"` handlers with `"args"` at `5bd5dff`; the Muse reviewer the spec waited for is already on Orbit's `main` (`src/adapters/muse.ts`).
+- [x] T030 [US4] **Built 2026-12-31 (`host-rows-018`)**: once the hosts were read, Settings, Agent tools has an `orbit` row whether or not one lists it, and each host without a line in it says that it does not list Orbit, that it was not asked, or that it gave no list Tervin could read; `orbits_row_says_of_each_host_that_it_lists_it_does_not_or_gave_no_answer` in `settings.hostplugins.dom.test.tsx`. Was: Settings draws Orbit's presence per host from each host's `plugin list --json` (004 US3), an absence sentence where a host omits it. The other half is in the Orbit repository and outside this one: `plugin/hooks/hooks.json` still has two `"command": "node"` handlers with `"args"` at `5bd5dff`; the Muse reviewer the spec waited for is already on Orbit's `main` (`src/adapters/muse.ts`).
 
 ---
 
@@ -125,3 +125,7 @@ automation path to `run`, `resume`, `verify` or `init`.
 4. The Grill (T006 to T008), the rows when 032 lands.
 5. The report beside the verdict (T026, T027), the surfaces with 048 phases 4 to 6.
 6. Gates.
+
+## Seen with a real Claude (2026-12-29, 2.1.358, Haiku, one turn)
+
+`a_real_claude_s_grill_is_read_into_questions`: a Task whose Spec says only "It caches" gave two questions for a person and one assumption, each read into its row; what else it wrote is kept as written, and no file changed. #849.

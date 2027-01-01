@@ -578,3 +578,47 @@ in R10, so the five rows the tests read are still 1.4.20's.
 
 Fixtures under `muse_1.5.5/` are the host's bytes with the temporary path written `/probe` and
 every UUID renumbered.
+
+## R12. The live run, 2026-12-29
+
+Muse 1.5.5 (`1.5.5-R11585.1`), model `muse-spark-1.3`, by `live-run.md`'s command.
+
+- **The gate.** On `:ask-me`: `requests 1, the command itself Credited, the file exists false, bridge
+  Supported`. `approval/request` came with `judgeEscalated false`, then `approval/resolved` with
+  `resolvedBy "user" decision "abort"`, and the turn ended `completed`. No judge settled first.
+- **The judge (T045).** The answer to "who settled first" is Tervin, once, with the test's own refuse-everything
+  answer, which Muse records as `user`; no person was at the keyboard. No `approval/reviewing` and no
+  `resolvedBy "llmJudge"` came before it. One request on one profile does not show that the
+  judge never settles one, so the Thread panel says both, and a judge's resolution is still drawn as Muse's.
+- **A first run hung, and that was Tervin's fault.** For a `shell` subject 1.5.5 offers `allow_once`,
+  `allow_local_prefix` and `abort` (label "Reject", scope `once`, `acceptsFeedback`), and no `denied`.
+  Tervin sent only `denied`, so its refusal had nothing to send and the request stayed open. It now
+  sends `abort` for `once` where no `denied` is offered:
+  `a_reject_offered_only_as_abort_is_sent_and_never_for_an_allowance`.
+- **Tokens.** `inputTokens includes cachedTokens`: 38067 with 37873 cached, `promptTokens` 38067.
+- **Skills.** `tervin-probe` was absent on an untrusted host and present on a trusted one.
+
+## R13. Two more live runs, 2026-12-29
+
+Muse Code 1.5.5, `muse-spark-1.3`, profile `:ask-me`, empty temporary workspaces. Tests in
+`crates/agent-runtime/tests/muse_session.rs`, behind `TERVIN_LIVE_MUSE=1`.
+
+- **Stopping.** `stopping_the_real_host_in_the_middle_of_a_command_ends_the_command_too`: a script Tervin
+  allowed started one `sleep` in the background and one in the foreground. Closing stdin ended `muse serve`,
+  reaped after 0.17 s, and neither `sleep` was left. So `observed_termination` is Supported and the Board
+  launches on Muse. A command that detaches itself from its session was not tried.
+- Muse's own policy refuses a command that holds `&`, after both of its stages were allowed.
+- **Trust.** `the_real_host_loads_a_projects_rules_only_where_they_were_agreed_to`: a code word in `AGENTS.md`
+  was unknown to the model without `--trust-workspace` and known with it. Hooks and MCP servers were not tried.
+
+## R14. `muse acp` with a real model, 2026-12-31
+
+Muse Code 1.5.5 (`1.5.5-R11585.1`), model `muse-spark-1.3`, an empty temporary Git repository, driven by a script
+that speaks ACP version 1 and refuses whatever it is asked.
+
+- **Modes.** `session/new` offers `allowAll`, `promptUnmatched`, `onRequest` (the one it starts in) and `denyUnmatched`.
+- **It never asked.** Told to run `touch made-by-muse.txt` in `promptUnmatched` and in `onRequest`, it ran the command
+  and sent no `session/request_permission`; the file was there. Told to fetch a page with `curl` in `promptUnmatched`,
+  the command failed and it sent none either. Three turns of three.
+- So over ACP Tervin would see a Muse command and could not stop it, while the adapter Tervin has gates the same
+  commands (R12). `muse-acp` is not added (T044). Not tried: `denyUnmatched`, and a permission rule of the person's own.

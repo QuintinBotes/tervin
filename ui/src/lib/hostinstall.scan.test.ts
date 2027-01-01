@@ -10,7 +10,8 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
-const VERB = /\bplugins? (?:install|add|approve)\b|plugin marketplace add|plugins marketplace add/;
+// Not `\b` at the end: it ends a word before an accent, so "plugin installé" would read as the verb.
+const VERB = /\bplugins? (?:install|add|approve)(?![\p{L}\d_])|plugin marketplace add|plugins marketplace add/u;
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

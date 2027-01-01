@@ -126,7 +126,7 @@ function enforceableFor(
   const mine = pendingApprovals.filter((request) => request.thread_id === thread.id);
   // The weakest of the things waiting is what the word has to describe: one request
   // Tervin cannot intercept means the state as a whole is not a gate.
-  if (mine.length > 0) return mine.every((request) => request.interceptable);
+  if (mine.length > 0) return mine.every((request) => request.interceptable && !request.unconfirmed);
   return thread.permissions?.tervin_can_intercept ?? true;
 }
 
