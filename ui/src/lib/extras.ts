@@ -40,14 +40,17 @@ async function read(): Promise<void> {
   if (mine === asked) useExtras.setState({ now });
 }
 
-/** Switch one for the project that is drawn. The host refuses it where another is in front by now. */
-export async function switchExtra(project: string, extra: string, on: boolean): Promise<void> {
-  try {
-    await api.projectExtrasSet(project, extra, on);
-  } catch (e) {
-    useWorkspace.getState().pushNotice(describeError(e));
-  }
+/** Switch one for the project that is drawn. The host refuses it, which is false, where another is in front by now. */
+export async function switchExtra(project: string, extra: string, on: boolean): Promise<boolean> {
+  const done = await api.projectExtrasSet(project, extra, on).then(
+    () => true,
+    (e) => {
+      useWorkspace.getState().pushNotice(describeError(e));
+      return false;
+    },
+  );
   await read();
+  return done;
 }
 
 const scopeNow = () => {

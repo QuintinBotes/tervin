@@ -1489,7 +1489,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Spec 015: the connector rows are a fixed registry, never empty; no MCP server named " +
       "is one plain line saying which files were read, as a read that failed is.",
   },
-  "surfaces/settings/extras.tsx": { sites: false, because: "Four switches that are always there; with no project open it says so." },
+  "surfaces/settings/extras.tsx": { sites: false, because: "Four switches that are always there; with no project open, and with agents that have nothing, it says so." },
   "surfaces/settings/newtabs.tsx": { sites: false, because: "Four selects whose fixed choices are always there; saved layouts only add to one." },
   "surfaces/settings/notices.tsx": { sites: false, because: "A fixed set of switches, a length and two times." },
   "surfaces/settings/noticesound.tsx": {

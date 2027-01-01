@@ -1617,6 +1617,7 @@ pub fn run() -> anyhow::Result<()> {
             past_notices::notice_project_unmute,
             past_notices::notice_muted_panes,
             project_extras::project_extras_get,
+            project_extras::project_extras_agents,
             project_extras::project_extras_set,
             notice_sound::notice_sound,
             notice_sound::notice_sound_save,

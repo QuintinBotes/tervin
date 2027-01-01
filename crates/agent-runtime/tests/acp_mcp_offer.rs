@@ -79,4 +79,20 @@ async fn an_mcp_offer_reaches_the_acp_session_and_thread_unless_mcp_json_has_the
         session.shutdown_and_wait().await.unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), file);
     }
+
+    // What the project has switched off is not in what Tervin sends, and the offer still is (#1070).
+    let server = OfferedServer::new("proofmesh", "/opt/p", vec![]).unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), home.path().display().to_string());
+    config.leave_out = Some(agent_runtime::LeaveOut {
+        servers: agent_runtime::Servers::AllBut(vec![]),
+        ..Default::default()
+    });
+    config.offered_mcp = Some(server.clone());
+    let session = runtime.launch(config).await.unwrap().session;
+    let received = std::fs::read(home.path().join("received.json")).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Vec<Value>>(&received).unwrap(),
+        [server.acp_entry()]
+    );
+    session.shutdown_and_wait().await.unwrap();
 }

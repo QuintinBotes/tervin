@@ -67,7 +67,7 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * and `tab_templates.rs` #982's three, beside what an answer may be. `pane_move.rs` holds #980's eight, beside
  * the one table that decides whose a moving pane is. `web_links.rs` and `opened_links.rs` hold #1003's four,
  * `past_notices.rs` #1011's six, beside the list and the mutes they read, and `notice_sound.rs` its four.
- * `project_extras.rs` holds #1070's two, beside the one answer to whose switches a folder has.
+ * `project_extras.rs` holds #1070's three, beside the one answer to whose switches a folder has.
  * `web_page.rs` holds #1017's one, beside what it refuses to fetch.
  * `runs_in.rs` holds #1010's one, beside what it reads and what it will not run.
  * `mcp_servers.rs` holds #1018's eleven, beside the one writer of `mcp.json`.

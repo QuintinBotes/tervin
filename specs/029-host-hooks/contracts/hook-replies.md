@@ -14,7 +14,7 @@ The authority for every sentence, note, test and doc that says what Tervin regis
 | `TaskCompleted` | from 2.1.325 | never | never | The runtime ignores `onFailure` here (R13); a refusal (after spec 001) holds only while Tervin answers. |
 | `WorktreeCreate`, `WorktreeRemove` | not until Q1 and Q7 | never | never | BLOCKED on the worktree registry. |
 
-Below 2.1.325 the settings file is `PreToolUse` alone, byte-identical to the reviewed shape for that version.
+Below 2.1.325 the settings file is `PreToolUse` and, since #1070, `SessionStart`, otherwise byte-identical to the reviewed shape for that version.
 
 ## Replies, per event
 

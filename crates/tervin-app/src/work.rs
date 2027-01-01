@@ -10970,6 +10970,12 @@ pub fn attempt_launch<T>(
             });
             config = iso::wrap(config, plan);
         }
+        let config = crate::project_extras::agents::without_now(
+            ledger,
+            config,
+            &prepared.profile.runtime_id,
+            &worktree.cwd,
+        );
         // The checkout is the base commit, not the tree the preview read, and the last read
         // before the agent starts: a project folder of a named skill there, or a folder gone
         // since, is refused here rather than named (review D-2, D-4).

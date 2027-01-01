@@ -177,15 +177,20 @@ fn version_at_least(version: &str, since: (u64, u64, u64)) -> bool {
     }
 }
 
+/// What Claude Code runs before it names its session, and so before any tool call: the one sign that
+/// it read the settings file the gate is in (#1070). It is asked nothing.
+const SESSION_START: &str = "SessionStart";
+
 /// The Claude Code events Tervin's one handler is registered on, from
 /// [`FULL_REGISTRATION_SINCE`].
 ///
 /// One list, read by [`hook_settings`], by the client's check and by the fired set, so the
-/// three cannot disagree. `PreToolUse` comes first because below that release it is
-/// registered alone, as the first element. `WorktreeCreate` and `WorktreeRemove` wait on
+/// three cannot disagree. `PreToolUse` and `SessionStart` come first because below that release
+/// they are registered alone. `WorktreeCreate` and `WorktreeRemove` wait on
 /// the worktree registry (plan Q1 and Q7).
 pub const REGISTERED_EVENTS: &[&str] = &[
     "PreToolUse",
+    SESSION_START,
     "PermissionRequest",
     "SubagentStart",
     "SubagentStop",
@@ -201,13 +206,14 @@ pub const REGISTERED_EVENTS: &[&str] = &[
 pub const FULL_REGISTRATION_SINCE: (u64, u64, u64) = (2, 1, 325);
 
 /// The events a launch registers, given the launched binary's `--version` answer: every
-/// one of [`REGISTERED_EVENTS`] from [`FULL_REGISTRATION_SINCE`], and `PreToolUse` alone
-/// below it or when the version could not be read.
+/// one of [`REGISTERED_EVENTS`] from [`FULL_REGISTRATION_SINCE`], and `PreToolUse` with the
+/// sign that the file was read below it or when the version could not be read. A release that does
+/// not take `SessionStart` drops the file, and its session is stopped for that.
 pub fn registered_events(version: Option<&str>) -> &'static [&'static str] {
     if version.is_some_and(|v| version_at_least(v, FULL_REGISTRATION_SINCE)) {
         REGISTERED_EVENTS
     } else {
-        &REGISTERED_EVENTS[..1]
+        &REGISTERED_EVENTS[..2]
     }
 }
 
@@ -303,9 +309,9 @@ fn failure_exit(event: &str) -> i32 {
 
 /// The settings Tervin passes with `--settings`.
 ///
-/// Only hooks. Nothing else is set, so this cannot change a model, a tool
-/// allowlist, or anything else the user configured — the file exists to add a gate
-/// and to do nothing else.
+/// Only hooks, so this cannot change a model, a tool allowlist, or anything else the user
+/// configured. What the project has switched off is the one thing that goes beside them
+/// ([`start_gate_with`]): one file, so one check shows that both were read.
 pub fn hook_settings(
     executable: &Path,
     socket: &Path,
@@ -361,30 +367,29 @@ fn held_hook_settings(executable: &Path, socket: &Path, held: &HeldBy, events: &
     settings
 }
 
-/// Write the settings file for one session and return its path.
-///
-/// Named by thread id so concurrent Threads cannot collide, and written with
-/// owner-only permissions because it names the socket that answers for Tervin.
-pub fn write_hook_settings(
-    dir: &Path,
-    thread_id: &ThreadId,
-    executable: &Path,
-    socket: &Path,
-    fails_closed: bool,
-    events: &[&str],
-) -> std::io::Result<PathBuf> {
-    let settings = hook_settings(executable, socket, fails_closed, events);
-    write_settings(dir, thread_id, &settings)
-}
+/// What goes beside the hooks: [`crate::LeaveOut::claude_settings`].
+pub(super) type Settings = serde_json::Map<String, Value>;
 
 fn settings_path(dir: &Path, thread_id: &ThreadId) -> PathBuf {
     dir.join(format!("hooks-{thread_id}.json"))
 }
 
-fn write_settings(dir: &Path, thread_id: &ThreadId, settings: &Value) -> std::io::Result<PathBuf> {
+/// Write the settings file for one session, its hooks and what goes `beside` them, and return its
+/// path.
+///
+/// Named by thread id so concurrent Threads cannot collide, and written with
+/// owner-only permissions because it names the socket that answers for Tervin.
+fn write_settings(
+    dir: &Path,
+    thread_id: &ThreadId,
+    hooks: Value,
+    beside: &Settings,
+) -> std::io::Result<PathBuf> {
     tervin_core::paths::create_private_dir(dir)?;
     let path = settings_path(dir, thread_id);
-    let body = serde_json::to_string_pretty(settings)
+    let mut settings = beside.clone();
+    settings.extend(hooks.as_object().cloned().unwrap_or_default());
+    let body = serde_json::to_string_pretty(&settings)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     std::fs::write(&path, body)?;
     set_owner_only(&path)?;
@@ -481,6 +486,11 @@ impl HookGate {
     /// only that one is asked anything.
     pub fn confirmed(&self) -> bool {
         self.fired.lock().contains("PreToolUse")
+    }
+
+    /// Whether any event Tervin registered has come: Claude Code read the settings file.
+    pub(super) fn was_read(&self) -> bool {
+        !self.fired.lock().is_empty()
     }
 
     /// The agent whose hooks `tervin` is the client of.
@@ -778,9 +788,23 @@ pub async fn start_gate(
     fails_closed: bool,
     events: &'static [&'static str],
 ) -> std::io::Result<HookGate> {
+    let beside = Settings::new();
+    let registers = (fails_closed, events);
+    start_gate_with(dir, thread_id, executable, handler, registers, &beside).await
+}
+
+/// [`start_gate`] with what the project has switched off in the same file.
+pub(super) async fn start_gate_with(
+    dir: &Path,
+    thread_id: &ThreadId,
+    executable: &Path,
+    handler: Arc<dyn HookHandler>,
+    (fails_closed, events): (bool, &'static [&'static str]),
+    beside: &Settings,
+) -> std::io::Result<HookGate> {
     let bound = bind(dir, thread_id)?;
-    let socket = bound.0.clone();
-    let settings = write_hook_settings(dir, thread_id, executable, &socket, fails_closed, events)?;
+    let settings = hook_settings(executable, &bound.0, fails_closed, events);
+    let settings = write_settings(dir, thread_id, settings, beside)?;
     let saved = SavedGate {
         events: events.iter().map(|e| e.to_string()).collect(),
         ..SavedGate::default()
@@ -797,10 +821,11 @@ pub(super) async fn start_held_gate(
     held: &HeldBy,
     handler: Arc<dyn HookHandler>,
     events: &'static [&'static str],
+    beside: &Settings,
 ) -> std::io::Result<HookGate> {
     let bound = bind(dir, thread_id)?;
     let settings = held_hook_settings(executable, &bound.0, held, events);
-    let settings = write_settings(dir, thread_id, &settings)?;
+    let settings = write_settings(dir, thread_id, settings, beside)?;
     let saved = SavedGate {
         events: events.iter().map(|e| e.to_string()).collect(),
         ..SavedGate::default()
@@ -1049,6 +1074,10 @@ async fn serve_one(
         "TaskCompleted" => {
             fire();
             handler.task_completed(&request).await
+        }
+        SESSION_START => {
+            fire();
+            HookDecision::NoObjection
         }
         "SubagentStart" | "SubagentStop" | "Stop" => {
             fire();
@@ -1747,7 +1776,7 @@ mod tests {
     use super::*;
 
     /// The file a runtime older than [`FULL_REGISTRATION_SINCE`] gets.
-    const PRE_TOOL_USE_ONLY: &[&str] = &["PreToolUse"];
+    const GATE_ONLY: &[&str] = &["PreToolUse", "SessionStart"];
 
     fn request(tool: &str, input: Value) -> HookRequest {
         HookRequest {
@@ -1785,7 +1814,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             Path::new("/run/h.sock"),
             false,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         );
         let keys: Vec<&String> = settings.as_object().unwrap().keys().collect();
         assert_eq!(keys, vec!["hooks"], "settings must contain only hooks");
@@ -1876,7 +1905,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
             false,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .expect("gate did not start");
@@ -1920,7 +1949,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
             false,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .unwrap();
@@ -1986,7 +2015,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             Path::new("/run/h.sock"),
             true,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         );
         let handler = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
         assert_eq!(handler["onFailure"], json!("block"));
@@ -2009,7 +2038,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             Path::new("/run/h.sock"),
             false,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         );
         let handler = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
         assert!(handler.get("onFailure").is_none(), "{handler}");
@@ -2042,7 +2071,7 @@ mod tests {
             &exe,
             Arc::new(DenyBash),
             true,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .expect("gate did not start");
@@ -2098,7 +2127,7 @@ mod tests {
                 Path::new("/Apps/Tervin"),
                 Arc::new(Marker),
                 false,
-                PRE_TOOL_USE_ONLY,
+                GATE_ONLY,
             )
             .await
             .unwrap();
@@ -2125,7 +2154,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
             false,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .unwrap();
@@ -2170,7 +2199,7 @@ mod tests {
             &exe,
             Arc::new(DenyBash),
             false,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .expect("gate did not start");
@@ -2680,7 +2709,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             arbiter_gate_handler(&thread_id),
             false,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .expect("the gate should start");
@@ -2760,7 +2789,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             handler,
             true,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .unwrap();
@@ -2798,7 +2827,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             handler,
             true,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .unwrap();
@@ -2869,7 +2898,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             arbiter_gate_handler(&thread_id),
             false,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .unwrap();
@@ -3003,8 +3032,8 @@ mod tests {
         // Never 2 off `PreToolUse`: on `Stop` and `SubagentStop` it would keep the model
         // working, and on `TaskCompleted` it would refuse a completion.
         let mut cases: Vec<(&str, &str)> = vec![
-            ("SessionStart", PROTOCOL_ERROR),
-            ("SessionStart", DENY),
+            ("SessionEnd", PROTOCOL_ERROR),
+            ("SessionEnd", DENY),
             ("", NO_OBJECTION),
             ("", PROTOCOL_ERROR),
         ];
@@ -3376,7 +3405,9 @@ mod tests {
         // and a registered tool event whose payload failed validation.
         for payload in [
             stdin_for(""),
-            recorded("SessionStart"),
+            recorded_with("SessionStart", |v| {
+                v["hook_event_name"] = json!("SessionEnd")
+            }),
             recorded_with("PreToolUse", |v| v["tool_name"] = json!("")),
             recorded_with("PermissionRequest", |v| v["tool_input"] = json!("ls")),
         ] {
@@ -3388,7 +3419,7 @@ mod tests {
             "an invalid PreToolUse is not proof of the gate"
         );
 
-        for event in ["SubagentStop", "PreToolUse"] {
+        for event in ["SessionStart", "SubagentStop", "PreToolUse"] {
             run_client_capturing(&socket, &recorded(event).to_string()).await;
         }
         let events = gate.hook_events();
@@ -3399,6 +3430,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 ("PreToolUse", true),
+                ("SessionStart", true),
                 ("PermissionRequest", false),
                 ("SubagentStart", false),
                 ("SubagentStop", true),
@@ -3468,7 +3500,9 @@ mod tests {
     #[tokio::test]
     async fn an_unregistered_event_is_silent_and_kept_unclassified() {
         let (_dir, gate, arbiter, observed) = refusing_gate().await;
-        let payload = recorded("SessionStart");
+        let payload = recorded_with("SessionStart", |v| {
+            v["hook_event_name"] = json!("SessionEnd")
+        });
         let (code, out, err) = run_client_capturing(gate.socket_path(), &payload.to_string()).await;
         assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
         assert_eq!(arbiter.asked(), 0);
@@ -3579,7 +3613,7 @@ mod tests {
     }
 
     #[test]
-    fn a_version_below_full_registration_gets_the_pre_tool_use_file() {
+    fn a_version_below_full_registration_gets_the_gate_and_the_sign_it_was_read() {
         for version in [
             Some("2.1.324"),
             Some("2.1.300"),
@@ -3587,10 +3621,9 @@ mod tests {
             Some("not a version"),
             None,
         ] {
-            assert_eq!(registered_events(version), PRE_TOOL_USE_ONLY, "{version:?}");
+            assert_eq!(registered_events(version), GATE_ONLY, "{version:?}");
         }
-        // Byte for byte the reviewed shape for each version: the file a runtime below the
-        // full registration has always been given.
+        // Byte for byte the reviewed shape for each version.
         for (version, fails) in [("2.1.300", true), ("2.1.294", false)] {
             assert_eq!(fails_closed(version), fails);
             let mut handler = json!({
@@ -3600,6 +3633,7 @@ mod tests {
                 "timeout": hook_timeout_secs(fails),
                 "statusMessage": "Checking Tervin Rules",
             });
+            let start = handler.clone();
             if fails {
                 handler["onFailure"] = json!("block");
             }
@@ -3610,7 +3644,10 @@ mod tests {
                     fails,
                     registered_events(Some(version)),
                 ),
-                json!({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [handler]}]}}),
+                json!({"hooks": {
+                    "PreToolUse": [{"matcher": "*", "hooks": [handler]}],
+                    "SessionStart": [{"hooks": [start]}],
+                }}),
                 "{version}"
             );
         }
@@ -3646,7 +3683,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             Arc::new(Dropped(parking_lot::Mutex::new(Some(tx)))),
             true,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .unwrap();
@@ -3706,7 +3743,7 @@ mod tests {
                 Path::new("/Apps/Tervin"),
                 Arc::new(Unanswering(parking_lot::Mutex::new(Some(tx)))),
                 fails_closed,
-                PRE_TOOL_USE_ONLY,
+                GATE_ONLY,
             )
             .await
             .unwrap();
@@ -3779,7 +3816,7 @@ mod tests {
             Path::new("/Apps/Tervin"),
             Arc::new(Reported(parking_lot::Mutex::new(Some(tx)))),
             false,
-            PRE_TOOL_USE_ONLY,
+            GATE_ONLY,
         )
         .await
         .unwrap();

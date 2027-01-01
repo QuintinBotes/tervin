@@ -30,6 +30,7 @@ use crate::commands::{
 };
 use crate::grill::{raw_rows, too_long, unfenced, GrillView, RawRow, MAX_MESSAGE};
 use crate::orbit::{parse_reply, InquisitorQuestion, QuestionOption, Recommendation, SafeDefault};
+use crate::project_extras::agents;
 use crate::state::{AppState, RoleHold};
 use crate::work::judge::JudgeProfile;
 use crate::work::{grill_tools, launch_error, project_key, TaskCard, CODEX, PROCESS_UNCONFIRMED};
@@ -546,6 +547,8 @@ pub async fn start(state: &AppState, id: &str) -> Result<StartedClarify> {
     // `extra_args` stays empty: one of the profile's can add a prompt or resume a session, and the
     // sheet would show neither.
     let config = config.with_agent_marker(&profile.runtime_id);
+    let root = Path::new(&project);
+    let config = agents::without(&state.store, config, &profile.runtime_id, root).await;
 
     let hold = RoleHold {
         id: "clarify".into(),

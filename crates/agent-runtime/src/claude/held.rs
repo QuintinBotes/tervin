@@ -150,6 +150,16 @@ impl Held {
         self.link.agent.clone()
     }
 
+    /// End the agent now. Its holder gives it seconds, in which it can go on with what it is at.
+    pub(super) fn kill(&self) {
+        let agent = &self.link.agent;
+        if agent.now() == hold::Now::Running {
+            // SAFETY: a signal to the process just read to be the one that was started.
+            unsafe { libc::kill(agent.pid as libc::pid_t, libc::SIGKILL) };
+        }
+        self.link.stop();
+    }
+
     /// Kept by a request's task until the last word on it is said.
     pub(super) async fn asking(&self) -> OwnedRwLockReadGuard<()> {
         self.asking.clone().read_owned().await
@@ -280,9 +290,7 @@ async fn read_lines(mut lines: Lines, reading: Reading) -> ReadTo {
                     MOST_LINE / (1024 * 1024)
                 ),
             ),
-            Some(Said::Err(said)) => (said.lines())
-                .filter(|line| !line.trim().is_empty())
-                .for_each(|line| shared.warn(Severity::Warning, line.into())),
+            Some(Said::Err(said)) => (said.lines()).for_each(|line| shared.heard_on_stderr(line)),
             Some(Said::CaughtUp) => {
                 for asked in open(shared) {
                     reading.ask(asked).await;

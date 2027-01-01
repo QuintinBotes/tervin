@@ -2561,8 +2561,8 @@ steprunner, and `hostinstall.scan.test.ts` holds that no other file names a host
 
 ### The hook client is the same binary
 
-Tervin's hook (on `PreToolUse`, and from Claude Code 2.1.325 on five more events registered beside
-it, of which four have been observed firing and `TaskCompleted` has not) is Tervin itself, invoked as `tervin --tervin-hook <socket>`, and
+Tervin's hook (on `PreToolUse`, and with `SessionStart` to show that its file was read, and from Claude Code 2.1.325 on five more events registered beside
+them, of which four have been observed firing and `TaskCompleted` has not) is Tervin itself, invoked as `tervin --tervin-hook <socket>`, and
 `main()` checks for the flag before any window or database opens. This avoids a second artefact to
 install and makes the hook's path exact: `std::env::current_exe()` rather than a `PATH` lookup that
 might resolve to something else. `--tervin-daemon` is dispatched beside it;
@@ -5005,7 +5005,7 @@ It asks only when something runs or cannot be judged (#1025). Idle is what a she
 itself, and for a kept terminal the supervisor must also see the shell in front, because a hook can be late. The
 unsaved files are each window's own list, with notebooks and specs in it (`components/drafts.ts`): paths, never text.
 
-**`project_extras.rs` is the one answer to which of Tervin's own screens a project has (#1070).** One row a project in
+**`project_extras.rs` is the one answer to which extras a project has: Tervin's own screens, and what its agents load (#1070).** One row a project in
 `kv`, never in the project's files, since a repository could otherwise switch something on by being cloned. `folder` says
 whose row a directory has, for every reader and writer: the outermost repository, a linked worktree's main checkout only
 where that checkout's own record names the worktree back, and nothing for home and above. Nothing is inherited from a
@@ -5014,6 +5014,14 @@ with its rows and its marker in one transaction; until then everything is on. `l
 window, and its `isOff` is the one predicate for the sidebar, More, the palette and the chords. What waits on a person does
 not ask it. A hidden Agents or Review is not mounted to read Orbit's questions or the Tasks in review, so the shell reads
 them for the waiting slot.
+
+`project_extras/agents.rs` turns the row into one launch's `LeaveOut`, and every place that makes a `LaunchConfig`
+asks it. A plain project asks the host for its plugins at each launch, which took 0.2 s with Claude Code and 0.5 s with
+Codex, and keeps no list. `agent-runtime/src/leave_out.rs` writes it, for Claude Code into the file with Tervin's hooks.
+Claude Code drops that whole file, without a word, for one value of the wrong type, and then runs commands nobody
+checked. So only names of letters, digits, `-` and `_` are written, and each session must show that it read the file:
+`Shared::has_its_gate` ends one that names itself or acts before Tervin's `SessionStart` hook was heard. A Codex that
+does not start with its overrides is an error and never `exec`.
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and

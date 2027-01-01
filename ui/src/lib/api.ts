@@ -1866,6 +1866,30 @@ export interface ProjectExtras {
 }
 
 export const projectExtrasGet = () => invoke<ProjectExtras>("project_extras_get");
+/** Something an agent could load here. */
+export interface AgentSwitch {
+  id: string;
+  name: string;
+  /** The marketplace a plugin is from. */
+  from: string | null;
+  /** What is asked for when Tervin starts the agent. */
+  on: boolean;
+  /** Why it has no switch: it is always kept, or a start cannot carry its name. */
+  fixed: "kept" | "name" | null;
+  /** Whether the last start had it. Null where that is not known. */
+  seen: boolean | null;
+}
+
+export interface AgentSwitches {
+  host: "claude" | "codex" | "tervin";
+  kind: "plugin" | "mcp" | "skill";
+  rows: AgentSwitch[];
+  /** Why the list is not whole. */
+  problem: string | null;
+}
+
+/** What the agents Tervin starts could have in the project in front. Runs each agent's own list. */
+export const projectExtrasAgents = () => invoke<AgentSwitches[]>("project_extras_agents");
 /** Refused where `project`, the folder that was drawn, is not the one in front any more. */
 export const projectExtrasSet = (project: string, extra: string, on: boolean) =>
   invoke<ProjectExtras>("project_extras_set", { project, extra, on });

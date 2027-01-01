@@ -426,6 +426,45 @@ async fn a_binary_that_never_answers_initialize_falls_back_to_exec_and_says_obse
     let _ = launched.session.shutdown_and_wait().await;
 }
 
+/// `exec` asks Tervin nothing, so a Codex that will not start with what it was told to leave out is
+/// no Thread at all (#1070). One with nothing left out falls back as before.
+#[tokio::test]
+async fn a_codex_that_will_not_start_with_what_is_switched_off_is_not_run_ungated() {
+    let Some(peer) = Peer::new() else { return };
+    let home = peer.dir.path().join("codex-home");
+    std::fs::create_dir(&home).unwrap();
+    for (plugins, starts) in [(vec!["pdf@openai".to_string()], false), (vec![], true)] {
+        let mut config = peer.config("mute");
+        let home = home.display().to_string();
+        config.env.push(("CODEX_HOME".into(), home));
+        config.leave_out = Some(agent_runtime::LeaveOut {
+            plugins,
+            ..Default::default()
+        });
+        let runtime = CodexRuntime::new();
+        let launched = tokio::time::timeout(TIMEOUT, runtime.launch(config)).await;
+        let launched = launched.unwrap();
+        let ran = || peer.log_lines().iter().any(|l| l.contains("EXEC"));
+        match launched {
+            Ok(mut launched) => {
+                assert!(starts, "it ran with what could not be left out");
+                drain(&mut launched).await;
+                assert!(ran());
+                let _ = launched.session.shutdown_and_wait().await;
+            }
+            Err(e) => {
+                assert!(!starts, "{e}");
+                let said = format!("{e}");
+                assert!(
+                    said.contains("did not start with what this project"),
+                    "{said}"
+                );
+                assert!(!ran(), "it reached exec");
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_thread_takes_its_second_prompt_in_the_same_child() {
     let Some(peer) = Peer::new() else { return };

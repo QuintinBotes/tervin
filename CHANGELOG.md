@@ -20,7 +20,16 @@ marked superseded. Each entry below says what a person who used one of them does
 - It still opens when something on it waits for you. Orbit's questions and Tasks in Review are then listed under Waiting on
   you, which they were not before.
 - With the message box off, letters from other agents and held prompts are still shown, and a held prompt is still sent.
-- It switches screens only. Plugins, skills, MCP servers and outside services are as they were.
+- Agents that Tervin starts there get none of your plugins, MCP servers or Codex skills until you switch them on, on the
+  same page. publish-guard, circuit-breaker and Tervin's own servers always stay.
+- It does not reach an agent you start in a terminal, one in a container, Orbit or a partner. Outside services are as
+  they were.
+
+### A Claude Code that did not load Tervin's checks is stopped
+
+- Claude Code ignores a whole settings file with one wrong value in it, and says nothing. It then ran commands with
+  nobody checking them. Every start now has to show that it read Tervin's file, or it is ended and the Thread says why.
+- This also stops a Claude Code whose own settings have `disableAllHooks`.
 
 ### What a real Claude Code and a real Codex showed
 

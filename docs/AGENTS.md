@@ -1359,9 +1359,35 @@ hook could race an approval the bridge is still holding. The subagent events let
 say a subagent started as soon as either the hook or the stream does, and only once. Fail-closed
 is claimed for `PreToolUse` alone: the runtime ignores `onFailure` on `Stop`, `SubagentStop`
 and `TaskCompleted`, so a completion refusal holds only while Tervin answers. The Thread panel draws each registered event as "registered, not
-consulted yet" until a call for it reaches Tervin, and "fired" after. An older release gets the
-`PreToolUse` hook alone, because a settings file the runtime rejects is discarded without a
-word, and it would take the gate with it.
+consulted yet" until a call for it reaches Tervin, and "fired" after. An older release gets
+`PreToolUse` and `SessionStart` alone, because a settings file the runtime rejects is discarded
+without a word, and it would take the gate with it.
+
+**Tervin checks at every start that the file was read.** Claude Code runs `SessionStart` before it
+names its session, and Tervin's own hook is on it. Where nothing was heard from that hook by then,
+Claude Code is ended at once and the Thread says why: its own settings have `disableAllHooks`, or it
+did not take Tervin's file. Until #1070 such a session went on with nothing checked.
+
+### What a project leaves out
+
+Settings, This project lists the plugins, MCP servers and Codex skills an agent could have here, each
+with a switch (#1070). A project that began as a plain terminal leaves out all that is not switched
+on. Tervin says it in the one launch and writes no settings file of Claude Code's or Codex's:
+
+| | Claude Code | Codex | Other agents |
+|---|---|---|---|
+| A plugin | `enabledPlugins` in the file with Tervin's hooks | `-c plugins.<name>@<marketplace>.enabled=false` | No |
+| An MCP server | `deniedMcpServers`, or in a plain project `allowedMcpServers` | `-c mcp_servers.<name>.enabled=false` | Not sent to it |
+| One skill | No | `-c skills.config=[...]`, your own entries kept | No |
+
+- publish-guard, circuit-breaker and Tervin's own servers are never left out.
+- In a plain project Claude Code also goes without the servers of its plugins and of claude.ai, because
+  they have names its setting does not take.
+- The Thread says so where Claude Code loaded something that was off, and where a list could not be read.
+- A Codex that will not start with something left out does not start. It is not run with `codex exec`,
+  which asks Tervin nothing.
+- Nothing is left out of an agent you start in a terminal, one in a container or on another machine,
+  Orbit, or a partner.
 
 The `can_use_tool` bridge does answer `allow`, and the two are different acts. A hook runs
 before anything else, so a hook's `allow` would skip the prompt the runtime would otherwise

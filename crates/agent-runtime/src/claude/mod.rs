@@ -409,6 +409,12 @@ struct Shared {
     /// lock, as a prompt is put on the timeline, so neither goes out beside the other.
     compacting: AtomicBool,
     stderr_read: tokio::sync::Notify,
+    /// What this launch was asked to leave out, until Claude Code says what it loaded.
+    leave_out: Mutex<Option<crate::LeaveOut>>,
+    /// The server Tervin offers this session by name, which is never left out.
+    offered: Option<String>,
+    /// Tervin's settings file names MCP servers, so Claude Code calls Tervin enterprise policy.
+    names_servers: bool,
 }
 
 impl Shared {
@@ -433,6 +439,9 @@ impl Shared {
             halt: tokio::sync::Notify::new(),
             compacting: false.into(),
             stderr_read: tokio::sync::Notify::new(),
+            leave_out: Mutex::default(),
+            offered: None,
+            names_servers: false,
         }
     }
 
@@ -450,13 +459,85 @@ impl Shared {
 
     /// End a session that was to be a copy and is not one.
     fn no_copy(&self, why: &str) {
+        self.stop_at_once(|n| n.no_copy(why));
+    }
+
+    /// End a session with no grace: it is doing what it was not to do.
+    fn stop_at_once(&self, say: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>) {
         self.running.store(false, Ordering::SeqCst);
         self.end_asks();
         self.publish(|n| {
             self.over.store(true, Ordering::SeqCst);
-            n.no_copy(why)
+            say(n)
         });
         self.halt.notify_one();
+        if let Some(held) = &self.held {
+            held.kill();
+        }
+    }
+
+    /// Whether Claude Code has shown that it read the settings file Tervin's gate is in, looked at
+    /// as it names its session and again as it does anything (#1070). One wrong value, or hooks
+    /// turned off in the person's own settings, and it goes on with no gate and says nothing. A
+    /// session that did is ended here.
+    fn has_its_gate(&self, value: &Value) -> bool {
+        let text = |at: &str| value.pointer(at).and_then(Value::as_str);
+        let init = text("/type") == Some("system") && text("/subtype") == Some("init");
+        let acts = text("/type") == Some("assistant")
+            || (text("/type") == Some("control_request")
+                && text("/request/subtype") == Some("can_use_tool"));
+        if !(init || acts) || self.gate.get().is_none_or(hooks::HookGate::was_read) {
+            return true;
+        }
+        self.stop_at_once(Normalizer::no_gate);
+        false
+    }
+
+    /// Say what the project has off and Claude Code says it loaded all the same.
+    fn check_left_out(&self, init: &Value) {
+        let Some(leave) = self.leave_out.lock().take() else {
+            return;
+        };
+        let named = |key: &str| -> Vec<&str> {
+            let list = init.get(key).and_then(Value::as_array);
+            (list.into_iter().flatten())
+                .filter_map(|one| one.get("name").and_then(Value::as_str))
+                .collect()
+        };
+        let plugins: Vec<&str> = (named("plugins").into_iter())
+            .filter(|name| leave.names_plugin(name))
+            .collect();
+        if !plugins.is_empty() {
+            self.warn(
+                tervin_core::events::Severity::Warning,
+                format!(
+                    "This project has a plugin of this name off, and Claude Code says it loaded \
+                     one: {}. It gives no marketplace, so it can be another plugin of that name.",
+                    plugins.join(", ")
+                ),
+            );
+        }
+        let servers: Vec<&str> = (named("mcp_servers").into_iter())
+            .filter(|name| leave.has_off(name, self.offered.as_deref()))
+            .collect();
+        if !servers.is_empty() {
+            self.warn(
+                tervin_core::events::Severity::Warning,
+                format!(
+                    "This project has an MCP server off that Claude Code loaded: {}.",
+                    servers.join(", ")
+                ),
+            );
+        }
+    }
+
+    /// Keep a line of the runtime's stderr, which is about the runtime and not the person's code.
+    fn heard_on_stderr(&self, line: &str) {
+        // The switches did that, and it is no fault.
+        let ours = self.names_servers && line.contains("blocked by enterprise policy");
+        if !line.trim().is_empty() && !ours {
+            self.warn(tervin_core::events::Severity::Warning, line.into());
+        }
     }
 
     /// Look at a line of a copy's stream; `false` where it shows the session is no copy, which has
@@ -909,6 +990,17 @@ impl ClaudeCodeRuntime {
             return (None, notes);
         };
         let handler = self.gate_handler(config, arbiter, calls, observe, fails_closed);
+        let offered = config.offered_mcp.as_ref().map(|s| s.name.as_str());
+        let (beside, unsaid) = (config.leave_out.as_ref())
+            .map(|leave| leave.claude_settings(offered))
+            .unwrap_or_default();
+        notes.extend(
+            config
+                .leave_out
+                .iter()
+                .flat_map(|leave| leave.notes.clone()),
+        );
+        notes.extend(unsaid);
         let started = match hold {
             Some(hold) => {
                 let held = held::held_by(hold);
@@ -916,16 +1008,17 @@ impl ClaudeCodeRuntime {
                 let handler = Arc::new(handler.holding_on());
                 let thread = &config.thread_id;
                 let program = &hold.tervin;
-                hooks::start_held_gate(dir, thread, program, &held, handler, registered).await
+                hooks::start_held_gate(dir, thread, program, &held, handler, registered, &beside)
+                    .await
             }
             None => {
-                hooks::start_gate(
+                hooks::start_gate_with(
                     &tervin_core::paths::socket_dir(),
                     &config.thread_id,
                     &executable,
                     Arc::new(handler),
-                    fails_closed,
-                    registered,
+                    (fails_closed, registered),
+                    &beside,
                 )
                 .await
             }
@@ -1217,6 +1310,18 @@ impl ClaudeCodeRuntime {
                     .to_string(),
             });
         }
+        // What is left out goes in the gate's file, so with no gate nothing is.
+        let leave_out = config.leave_out.clone().filter(|_| gate.is_some());
+        if let (None, Some(_)) = (&leave_out, &config.leave_out) {
+            gate_notes.push(format!(
+                "What this project has switched off is not left out of this session: {}.",
+                if contained {
+                    "Tervin writes no settings file for an agent in a container"
+                } else {
+                    "it goes in the file with Tervin's gate, and there is no gate"
+                }
+            ));
+        }
         let mut args =
             self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()))?;
         let forks = fork.is_some();
@@ -1260,6 +1365,11 @@ impl ClaudeCodeRuntime {
             gate: gate.map(std::sync::OnceLock::from).unwrap_or_default(),
             contained,
             fork: Mutex::new(fork),
+            names_servers: leave_out
+                .as_ref()
+                .is_some_and(crate::LeaveOut::names_servers),
+            offered: config.offered_mcp.as_ref().map(|s| s.name.clone()),
+            leave_out: Mutex::new(leave_out),
             ..Shared::new(calls, self.fork_seen.clone())
         });
 
@@ -1412,20 +1522,12 @@ fn read_child(
         })
     };
 
-    // stderr is diagnostics about the runtime, not about the user's code.
     {
         let shared = shared.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stderr).lines();
             while let Ok(Some(line)) = lines.next_line().await {
-                if line.trim().is_empty() {
-                    continue;
-                }
-                shared.diagnostics.lock().push(RuntimeDiagnostic {
-                    severity: tervin_core::events::Severity::Warning,
-                    message: line,
-                    at: tervin_core::now(),
-                });
+                shared.heard_on_stderr(&line);
             }
             shared.stderr_read.notify_one();
         });
@@ -2124,6 +2226,9 @@ impl Reading {
             );
             return true;
         };
+        if !shared.has_its_gate(&value) {
+            return false;
+        }
 
         match value.get("type").and_then(Value::as_str) {
             Some("control_response") => {
@@ -2174,6 +2279,9 @@ impl Reading {
             _ => {
                 if !shared.is_still_a_copy(&value).await {
                     return false;
+                }
+                if value.get("subtype").and_then(Value::as_str) == Some("init") {
+                    shared.check_left_out(&value);
                 }
                 // Looked at under the normalizer's lock, which the end is announced under.
                 shared.publish(|n| {
@@ -2731,6 +2839,9 @@ cat > /dev/null
             r#"#!/bin/sh
 case "$*" in *--version*) echo '2.1.358 (Claude Code)'; exit 0 ;; esac
 printf '%s\n' "$@" > "$FAKE_LOG"
+for settings; do :; done
+sock=$(sed -n 's/.*"\(.*\.sock\)".*/\1/p' "$settings" | head -1)
+echo '{"hook_event_name":"SessionStart"}' | nc -U "$sock" > /dev/null
 read line
 id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
 printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s"}}\n' "$id"

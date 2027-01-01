@@ -1,4 +1,4 @@
-//! Which of Tervin's extras are on for a project (#1070).
+//! Which extras are on for a project: Tervin's own screens, and what its agents load (#1070).
 //!
 //! A project nobody has used in Tervin opens as a plain terminal, and one used before keeps
 //! everything. One row a project, in the settings table and never in the project's own files: a
@@ -13,6 +13,8 @@ use std::sync::Arc;
 use block_engine::Store;
 use serde::{Deserialize, Serialize};
 
+pub mod agents;
+
 use crate::commands::{blocking, CommandError, Result};
 use crate::state::{carries_no_intent, enclosing_project, AppState};
 
@@ -26,8 +28,8 @@ const SINCE: &str = "project.extras.since";
 /// Told to every window when a switch moved.
 const EVENT: &str = "project://extras";
 
-/// What can be switched. Terminal and Settings are not here, and nor is anything that holds an
-/// agent back, so no write can name one and a row that names one anyway switches nothing.
+/// The screens that can be switched; [`agents::can_switch`] has the rest. Terminal and Settings are
+/// not here, and nor is anything that holds an agent back, so no write can name one and a row that names one anyway switches nothing.
 const SCREENS: [&str; 4] = [
     "screen:board",
     "screen:agents",
@@ -190,7 +192,7 @@ const TRIES: usize = 8;
 
 /// Switch one extra of the project in front. `shown` is the folder the person was looking at.
 pub fn set(store: &Store, root: &Path, shown: &str, extra: &str, on: bool) -> Result<Extras> {
-    if !SCREENS.contains(&extra) {
+    if !SCREENS.contains(&extra) && !agents::can_switch(extra) {
         return Err(CommandError::new(
             "project_extra_unknown",
             format!("{extra} cannot be switched. Nothing was changed."),
@@ -279,6 +281,22 @@ type App<'a> = tauri::State<'a, Arc<AppState>>;
 pub async fn project_extras_get(state: App<'_>) -> Result<Extras> {
     let state = Arc::clone(&state);
     blocking(move || Ok(of(&state.store, &state.project_root()))).await
+}
+
+/// What the agents Tervin starts could have in the project in front, and what is off of it. Asks
+/// each agent's own program, so it is the page's to call and nobody else's.
+#[tauri::command]
+pub async fn project_extras_agents(state: App<'_>) -> Result<Vec<agents::AgentGroup>> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let profiles = state.profiles.read().profiles.clone();
+        Ok(agents::listed(
+            &state.store,
+            &state.project_root(),
+            &profiles,
+        ))
+    })
+    .await
 }
 
 /// Switch one extra on or off for the project in front. `project` is the folder the person was

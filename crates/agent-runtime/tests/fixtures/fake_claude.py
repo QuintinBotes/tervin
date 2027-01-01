@@ -5,9 +5,14 @@ A line `{"call": id, "command": text}` is one tool call: announced, put to the `
 run only where the hook exits 0. `{"hook": payload}` runs the hook registered for that event, and
 `{"exit": code}` ends it. A `can_use_tool` marked `"mute"` is given no result, and the mode `plan` is
 answered a second late.
+
+As 2.1.358 does, it runs the `SessionStart` hook before its `init`, and drops a whole settings file for
+one value it does not take, without a word: then a call runs and no hook is asked. `FAKE_NO_HOOKS` is
+`disableAllHooks` in the person's own settings, and `FAKE_INIT` is added to its `init`.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -22,7 +27,18 @@ at = lambda name: os.path.join(HERE, name)
 value = lambda flag: sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else None
 with open(at("argv"), "w") as f:
     json.dump(sys.argv[1:], f)
-HOOKS = json.load(open(value("--settings")))["hooks"] if value("--settings") else {}
+
+
+def taken(settings):
+    plugins = settings.get("enabledPlugins", {})
+    servers = [s for key in ("allowedMcpServers", "deniedMcpServers") for s in settings.get(key, [])]
+    return all(type(on) is bool for on in plugins.values()) and all(
+        list(s) == ["serverName"] and re.fullmatch("[A-Za-z0-9_-]+", s["serverName"]) for s in servers
+    )
+
+
+SETTINGS = json.load(open(value("--settings"))) if value("--settings") else {}
+HOOKS = SETTINGS.get("hooks", {}) if taken(SETTINGS) and "FAKE_NO_HOOKS" not in os.environ else {}
 SESSION = value("--session-id") or "0fab0071-8d62-467b-bebd-7b9136eab7b4"
 lock = threading.Lock()
 
@@ -52,9 +68,25 @@ def result(call, failed, text):
     say({"type": "user", "message": {"role": "user", "content": [block]}})
 
 
+def opened():
+    """What a first prompt brings about, before anything else is done with it."""
+    if "SessionStart" in HOOKS:
+        handler = HOOKS["SessionStart"][0]["hooks"][0]
+        payload = json.dumps({"hook_event_name": "SessionStart", "source": "startup"})
+        subprocess.run([handler["command"], *handler["args"]], input=payload, text=True, capture_output=True)
+    if "allowedMcpServers" in SETTINGS:
+        print("1 MCP server was blocked by enterprise policy: other", file=sys.stderr, flush=True)
+    extra = json.loads(os.environ.get("FAKE_INIT", "{}"))
+    say({"type": "system", "subtype": "init", "session_id": SESSION, "model": "a-model", "cwd": os.getcwd(), **extra})
+    ready.set()
+
+
 def tool(call, command):
     use = {"type": "tool_use", "id": call, "name": "Bash", "input": {"command": command}}
     say({"type": "assistant", "message": {"id": "m" + call, "role": "assistant", "content": [use]}})
+    if not HOOKS:
+        subprocess.run(command, shell=True)
+        return result(call, False, "")
     ran = hook(
         {
             "hook_event_name": "PreToolUse",
@@ -77,6 +109,7 @@ def start(run, *args):
 
 def scripted():
     n = 1
+    ready.wait()
     while True:
         if not os.path.exists(at(f"say-{n}")):
             time.sleep(0.01)
@@ -97,7 +130,7 @@ def scripted():
         n += 1
 
 
-asked, running = {}, []
+asked, running, ready = {}, [], threading.Event()
 threading.Thread(target=scripted, daemon=True).start()
 for line in sys.stdin:
     message = json.loads(line)
@@ -108,7 +141,7 @@ for line in sys.stdin:
         response = {"type": "control_response", "response": answer}
         threading.Timer(late, say, [response]).start() if late else say(response)
     elif message["type"] == "user":
-        say({"type": "system", "subtype": "init", "session_id": SESSION, "model": "a-model", "cwd": os.getcwd()})
+        opened()
     elif message["type"] == "control_response":
         response = message["response"]
         request = asked.pop(response["request_id"])

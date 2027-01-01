@@ -560,6 +560,26 @@ async fn start(
     };
     // Before anything is spawned, so an attachment Codex is not sent refuses the launch.
     let first = first_turn(&config)?;
+    // After a profile's own arguments, and before the spawn: an error here starts nothing.
+    let mut leaves_out = false;
+    if let Some(mut leave) = config.leave_out.take() {
+        if config.container.is_some() {
+            const WHY: &str =
+                "What this project has switched off is not left out of this session: \
+                               Tervin does not know what Codex has in a container.";
+            leave.notes = vec![WHY.into()];
+        } else {
+            let (args, unsaid) = leave.codex_args(&config).map_err(|why| {
+                let source = std::io::Error::other(why);
+                let runtime = "codex".into();
+                RuntimeError::Launch { runtime, source }
+            })?;
+            leaves_out = !args.is_empty();
+            config.extra_args.extend(args);
+            leave.notes.extend(unsaid);
+        }
+        config.leave_out = Some(leave);
+    }
     if let Some(server) = &config.offered_mcp {
         config.extra_args.extend(server.codex_args());
     }
@@ -594,6 +614,17 @@ async fn start(
         .await?
         {
             super::app_server::Opened::Session(launched) => return Ok(launched),
+            // What was asked of it may be what stopped it, and `exec` asks Tervin nothing (#1070).
+            super::app_server::Opened::Unavailable(why) if leaves_out => {
+                return Err(RuntimeError::Launch {
+                    runtime: "codex".into(),
+                    source: std::io::Error::other(format!(
+                        "Codex did not start with what this project has switched off left out \
+                         ({why}). Tervin did not start it another way, because then nothing it \
+                         does would be asked about. See This project in Settings"
+                    )),
+                })
+            }
             super::app_server::Opened::Unavailable(why) => fell_back = Some(why),
         }
     }
@@ -658,6 +689,13 @@ async fn start(
         stopped: AtomicBool::new(false),
     });
 
+    for message in config.leave_out.into_iter().flat_map(|leave| leave.notes) {
+        session.state.lock().diagnostics.push(RuntimeDiagnostic {
+            severity: tervin_core::events::Severity::Warning,
+            message,
+            at: tervin_core::now(),
+        });
+    }
     if let Some(why) = fell_back {
         session.state.lock().diagnostics.push(RuntimeDiagnostic {
             severity: tervin_core::events::Severity::Warning,

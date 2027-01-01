@@ -371,20 +371,30 @@ fn read_host(host: Host, located: Located, limit: Duration, project: Option<&Pat
 /// Its input stays open until it has answered: 0.180.0 drops a request still open when the input
 /// ends, so [`list`]'s run-to-the-end does not fit it.
 fn codex_skills(binary: &Path, project: &Path, limit: Duration) -> HostSkills {
-    let none = |said: String| HostSkills {
-        names: Vec::new(),
-        said: vec![said],
-    };
+    let list = codex_skills_answer(std::process::Command::new(binary), project, limit);
+    let unread = || NO_SKILLS.to_string();
+    list.and_then(|result| codex_skill_list(&result, project).ok_or_else(unread))
+        .unwrap_or_else(|said| HostSkills {
+            names: Vec::new(),
+            said: vec![said],
+        })
+}
+
+const NO_SKILLS: &str = "`codex app-server` gave no skill list Tervin can read";
+
+/// Codex's answer to `skills/list`, from `command`, which is Codex and no arguments yet.
+fn codex_skills_answer(
+    mut command: std::process::Command,
+    project: &Path,
+    limit: Duration,
+) -> Result<serde_json::Value, String> {
     let timed_out = || {
-        none(format!(
+        Err(format!(
             "`codex app-server` did not answer in {} s",
             limit.as_secs()
         ))
     };
-    let unread = || none("`codex app-server` gave no skill list Tervin can read".to_string());
-
     let deadline = Instant::now() + limit;
-    let mut command = std::process::Command::new(binary);
     command
         .args(CODEX_APP_SERVER)
         .stdin(std::process::Stdio::piped())
@@ -392,7 +402,7 @@ fn codex_skills(binary: &Path, project: &Path, limit: Duration) -> HostSkills {
         .stderr(std::process::Stdio::null());
     let mut child = match binaries::spawn_whole(&mut command, limit) {
         Some(Ok(child)) => child,
-        Some(Err(e)) => return none(format!("`codex app-server` could not be started: {e}")),
+        Some(Err(e)) => return Err(format!("`codex app-server` could not be started: {e}")),
         None => return timed_out(),
     };
     let answer = child.stdin.take().zip(child.stdout.take()).map(|pipes| {
@@ -402,11 +412,77 @@ fn codex_skills(binary: &Path, project: &Path, limit: Duration) -> HostSkills {
     binaries::end_whole(&mut child);
     match answer {
         Some(Ok(message)) => match message["error"]["message"].as_str() {
-            Some(why) => none(format!("`codex app-server` failed: {why}")),
-            None => codex_skill_list(&message["result"], project).unwrap_or_else(unread),
+            Some(why) => Err(format!("`codex app-server` failed: {why}")),
+            None => Ok(message["result"].clone()),
         },
         Some(Err(std::sync::mpsc::RecvTimeoutError::Timeout)) => timed_out(),
-        _ => unread(),
+        _ => Err(NO_SKILLS.into()),
+    }
+}
+
+/// One profile's host, as a launch in `cwd` would find it: its program, its accounts' folders.
+pub struct Installed<'a> {
+    pub host: Host,
+    pub program: &'a str,
+    pub env: &'a [(String, String)],
+    pub cwd: &'a Path,
+    pub limit: Duration,
+}
+
+impl Installed<'_> {
+    fn command(&self) -> std::process::Command {
+        let mut command = std::process::Command::new(self.program);
+        command.current_dir(self.cwd);
+        for (key, value) in self.env {
+            // Empty is removed, as `agent_runtime::runtime::apply_env` has it.
+            match value.is_empty() {
+                true => command.env_remove(key),
+                false => command.env(key, value),
+            };
+        }
+        command
+    }
+
+    /// The plugins it has on, each as `name@marketplace`, or why there is no list. Starts no server.
+    pub fn plugins(&self) -> Result<Vec<String>, String> {
+        let doc =
+            run_list(self.command(), self.host.list_args(), self.limit).map_err(|answer| {
+                match answer {
+                    HostAnswer::Failed { reason } | HostAnswer::Unproven { reason } => reason,
+                    _ => format!("it did not answer in {} s", self.limit.as_secs()),
+                }
+            })?;
+        let listed = match self.host {
+            Host::Claude => claude_plugins(&doc, &[]),
+            Host::Codex => codex_plugins(&doc),
+            Host::Muse => muse_plugins(&doc, &[]),
+        };
+        let listed = listed.ok_or("it printed a list Tervin cannot read")?;
+        Ok((listed.into_iter())
+            .filter(|(_, cell)| cell.enabled)
+            .filter_map(|(name, cell)| Some(format!("{name}@{}", cell.marketplace?)))
+            .collect())
+    }
+
+    /// Codex's skills that are on, by name. Not a plugin's, which goes with its plugin.
+    pub fn skills(&self) -> Result<Vec<String>, String> {
+        let result = codex_skills_answer(self.command(), self.cwd, self.limit)?;
+        let here = self.cwd.to_string_lossy();
+        let mut all = result["data"].as_array().into_iter().flatten();
+        let skills = all
+            .find(|entry| entry["cwd"].as_str() == Some(&*here))
+            .and_then(|entry| entry["skills"].as_array())
+            .ok_or(NO_SKILLS)?;
+        let mut names = Vec::new();
+        for skill in skills {
+            let name = skill["name"].as_str().ok_or(NO_SKILLS)?;
+            if skill["enabled"].as_bool() == Some(true) && !name.contains(':') {
+                names.push(name.to_string());
+            }
+        }
+        names.sort();
+        names.dedup();
+        Ok(names)
     }
 }
 
@@ -514,7 +590,14 @@ fn codex_skill_list(result: &serde_json::Value, project: &Path) -> Option<HostSk
 
 /// Run one list command and parse its JSON, or say why there is no list.
 fn list(binary: &Path, args: &[&str], limit: Duration) -> Result<serde_json::Value, HostAnswer> {
-    let mut command = std::process::Command::new(binary);
+    run_list(std::process::Command::new(binary), args, limit)
+}
+
+fn run_list(
+    mut command: std::process::Command,
+    args: &[&str],
+    limit: Duration,
+) -> Result<serde_json::Value, HostAnswer> {
     let (no_update, on) = agent_runtime::muse::NO_AUTO_UPDATE;
     command
         .args(args)

@@ -876,6 +876,10 @@ pub async fn open(
         raws: Mutex::new(Some(raws_rx)),
     };
 
+    for note in config.leave_out.iter().flat_map(|leave| &leave.notes) {
+        shared.note(Severity::Warning, note);
+    }
+
     // --- handshake: the only part whose failure falls back --------------------------
     let init = shared
         .request(
