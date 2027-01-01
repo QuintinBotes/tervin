@@ -805,18 +805,17 @@ pub(crate) fn none_leased(
     board: &tervin_work::Store,
     folder: &str,
 ) -> Result<TaskHold, String> {
-    let busy = "Tervin may be leasing an SCF run now, so SCF was left on. Try again in a moment.";
     let switching = TaskId::from_external(SWITCH_LOCK.to_string());
-    let switching = hold_task_alone(board, &switching, "switching SCF").map_err(|_| busy)?;
+    let switching = hold_task_alone(board, &switching, "switching SCF").map_err(|_| {
+        "Tervin may be leasing an SCF run now, so SCF was left on. Try again in a moment."
+    })?;
     if let Some(_free) = hold_if_free(board, &TaskId::from_external(LOCK.to_string())) {
         settle_left(store);
         return Ok(switching);
     }
+    // A lease is kept before its taker lets the lock above go, so what is kept now is all there is.
     let mut held: Vec<(String, Lease)> = leases(store).into_iter().collect();
     held.retain(|(_, l)| matches!(l.state, LeaseState::Held | LeaseState::Sending));
-    if held.is_empty() {
-        return Err(busy.into());
-    }
     for (id, lease) in held {
         let task = board.task(&TaskId::from_external(id)).ok().flatten();
         let of = task.and_then(|t| crate::project_extras::folder(Path::new(&t.project_root)));
@@ -1298,9 +1297,9 @@ impl Host<'_> {
                 .to_string()
         })?;
         settle_left(self.store);
-        // Until this returns SCF cannot be switched off, and after that the lease is kept.
+        // Until the lease is kept, which is what then holds SCF on.
         let switching = TaskId::from_external(SWITCH_LOCK.to_string());
-        let _switching = hold_task_alone(self.board, &switching, "taking an SCF lease")
+        let switching = hold_task_alone(self.board, &switching, "taking an SCF lease")
             .map_err(|_| "SCF is being switched on or off. Nothing was sent. Try again.")?;
         let now = self.read_run(&may, &url, run_id, &secret).await;
         let now = now.map_err(|(_, why)| format!("{why} Nothing was leased."))?;
@@ -1456,6 +1455,7 @@ impl Host<'_> {
             over: Notify::new(),
             flushing: tokio::sync::Mutex::new(()),
         });
+        drop(switching);
         changed();
         let mut words = format!("SCF leased this run to Tervin as {}.", card.task.key);
         // After the renewals began: a fetch is as long as the remote makes it.
