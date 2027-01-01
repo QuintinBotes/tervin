@@ -79,6 +79,7 @@ use std::io::{Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 use tervin_core::PaneId;
@@ -192,6 +193,8 @@ pub struct DaemonClient {
     sinks: Mutex<HashMap<PaneId, Sink>>,
     /// The attaches whose replay has not ended, by pane, and so never two for one.
     attaching: Mutex<HashMap<PaneId, Attaching>>,
+    /// Whether the daemon has said it takes [`ControlMessage::Hold`].
+    holds: AtomicBool,
     /// Who to tell when this connection ends, if anybody asked to be told.
     ///
     /// Its own lock rather than a field of `Replies`, because it is run outside every
@@ -318,6 +321,7 @@ impl DaemonClient {
             answered: Condvar::new(),
             sinks: Mutex::new(HashMap::new()),
             attaching: Mutex::new(HashMap::new()),
+            holds: AtomicBool::new(false),
             watcher: Mutex::new(None),
         });
 
@@ -469,6 +473,21 @@ impl DaemonClient {
             cols,
             rows,
         })
+    }
+
+    /// Make a pane's program wait for one more [`LEASE`](crate::hold::LEASE), or let it go on.
+    ///
+    /// False where it was not asked: the pane is not this client's, the connection has ended, or
+    /// the daemon is from before it could, and then the program is not waiting.
+    pub fn hold(&self, pane_id: &PaneId, on: bool) -> bool {
+        self.holds.load(Ordering::Relaxed)
+            && self.usable(pane_id).is_ok()
+            && self
+                .send_control(&ControlMessage::Hold {
+                    pane_id: pane_id.clone(),
+                    on,
+                })
+                .is_ok()
     }
 
     /// Terminate a pane's child.
@@ -775,6 +794,9 @@ impl DaemonClient {
             }
             Message::Control(control) => {
                 if let ControlMessage::Panes { panes } = &control {
+                    if panes.iter().any(|pane| pane.holds) {
+                        self.holds.store(true, Ordering::Relaxed);
+                    }
                     self.begin_feeding(panes);
                 }
                 self.answer(control);

@@ -261,6 +261,7 @@ fn open_pane(client: &mut RawClient, pane_id: &PaneId, script: &str) {
             secure_input: false,
             size: Some((80, 24)),
             watchers: Some(1),
+            holds: true,
         }],
         "a spawn is answered with the pane it opened"
     );
@@ -291,6 +292,7 @@ fn attach_pane(client: &mut RawClient, pane_id: &PaneId) {
             secure_input: false,
             size: Some((80, 24)),
             watchers: panes[0].watchers,
+            holds: true,
         }],
         "an attach to a live pane is answered with that pane"
     );
@@ -441,6 +443,7 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
             secure_input: false,
             size: Some((80, 24)),
             watchers: Some(0),
+            holds: true,
         }],
         "the daemon lost track of a pane it is still running"
     );
@@ -458,6 +461,7 @@ fn a_client_that_disconnects_does_not_kill_the_pane() {
             secure_input: false,
             size: Some((80, 24)),
             watchers: Some(1),
+            holds: true,
         }]
     );
 
@@ -512,6 +516,7 @@ fn closing_a_pane_ends_the_child_and_a_later_attach_is_told_why_it_is_gone() {
             secure_input: false,
             size: None,
             watchers: None,
+            holds: true,
         }]
     );
     match client.expect_control() {
@@ -641,10 +646,9 @@ fn a_client_that_stops_reading_is_told_it_lost_output_instead_of_being_shown_a_p
     let pane = PaneId::from("pane_flood");
     open_pane(&mut client, &pane, "cat /dev/zero");
 
-    // Slower than a pane writing at memory speed, which is the whole point: the
-    // daemon's queue fills, and the question is what it does then.
-    client.read_piece = 4 * 1024;
-    client.dawdle = Duration::from_millis(2);
+    // Nothing is read at all, for longer than the panes behind it are made to wait (#1073). One
+    // that is only slow is waited for: `a_client_slower_than_its_pane_is_waited_for`.
+    std::thread::sleep(terminal_core::hold::LEASE + Duration::from_secs(1));
 
     let controls = client.drain_to_end();
     let last = controls
@@ -652,11 +656,82 @@ fn a_client_that_stops_reading_is_told_it_lost_output_instead_of_being_shown_a_p
         .unwrap_or_else(|| panic!("the daemon hung up without saying anything"));
     match last {
         ControlMessage::Refused { reason, .. } => assert!(
-            reason.contains("behind"),
+            reason.contains("the output it had not read is gone"),
             "the client was disconnected without being told it had lost output: {reason}"
         ),
         other => panic!("expected a refusal explaining the disconnect, got {other:?}"),
     }
+}
+
+/// Everything `client` is sent of `pane`, up to its exit.
+fn output_until_exit(client: &mut RawClient, pane: &PaneId) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut output = Vec::new();
+    loop {
+        match client.next_message(deadline) {
+            Some(Message::Chunk(chunk)) => output.extend(chunk.bytes),
+            Some(Message::Control(ControlMessage::Exited { pane_id, .. })) if pane_id == *pane => {
+                return output
+            }
+            Some(Message::Control(ControlMessage::Refused { reason, .. })) => panic!("{reason}"),
+            Some(_) => {}
+            None => panic!("no exit came after {} bytes", output.len()),
+        }
+    }
+}
+
+#[test]
+fn a_client_slower_than_its_pane_is_waited_for() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+
+    // Three times what is queued for a connection, read at a few MB a second.
+    let pane = PaneId::from("pane_fast");
+    open_pane(&mut client, &pane, "seq -f %.0f 1 3000000");
+    client.read_piece = 16 * 1024;
+    client.dawdle = Duration::from_millis(1);
+
+    let output = output_until_exit(&mut client, &pane);
+    let whole: String = (1..=3_000_000).map(|n| format!("{n}\r\n")).collect();
+    assert!(
+        output == whole.as_bytes(),
+        "{} bytes arrived of {}, or not in order",
+        output.len(),
+        whole.len()
+    );
+}
+
+#[test]
+fn a_connection_that_ends_lets_go_of_the_panes_it_held() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+    let mut holder = RawClient::connect(&socket);
+    holder.handshake();
+    let pane = PaneId::from("pane_held");
+    open_pane(&mut holder, &pane, "read go; seq 1 200000; echo over");
+    let mut other = RawClient::connect(&socket);
+    other.handshake();
+    attach_pane(&mut other, &pane);
+
+    holder.send(&ControlMessage::Hold {
+        pane_id: pane.clone(),
+        on: true,
+    });
+    // Answered after the hold is taken, because one connection's messages are read in order.
+    holder.send(&ControlMessage::List);
+    holder.expect_panes();
+    holder.send_input(&pane, b"\n");
+    std::thread::sleep(Duration::from_millis(500));
+    drop(holder);
+
+    let left = Instant::now();
+    let output = output_until_exit(&mut other, &pane);
+    assert!(left.elapsed() < terminal_core::hold::LEASE / 2);
+    assert!(output.ends_with(b"over\r\n"));
 }
 
 #[test]

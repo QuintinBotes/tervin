@@ -22,7 +22,7 @@ impl TerminalRegistry {
 
     /// Hold every insert and reap back, so a test can choose which comes first.
     #[cfg(test)]
-    pub(crate) fn hold(
+    pub(crate) fn hold_back(
         &self,
     ) -> parking_lot::RwLockReadGuard<'_, HashMap<PaneId, Arc<PtySession>>> {
         self.sessions.read()
@@ -53,6 +53,15 @@ impl TerminalRegistry {
         self.get(pane_id)
             .ok_or_else(|| PtyError::NotRunning(pane_id.clone()))?
             .resize(cols, rows)
+    }
+
+    /// Hold a pane's output for `who`, or let it go. False where there is no such pane.
+    pub fn hold(&self, pane_id: &PaneId, who: u64, on: bool) -> bool {
+        let session = self.get(pane_id);
+        if let Some(session) = &session {
+            session.hold().set(who, on);
+        }
+        session.is_some()
     }
 
     /// Terminate and forget a session.

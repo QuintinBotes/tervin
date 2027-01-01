@@ -163,6 +163,10 @@ fn every_control_message_survives_the_socket_unchanged() {
             cols: 80,
             rows: 24,
         },
+        ControlMessage::Hold {
+            pane_id: pane.clone(),
+            on: true,
+        },
         ControlMessage::Close {
             pane_id: pane.clone(),
         },
@@ -180,6 +184,7 @@ fn every_control_message_survives_the_socket_unchanged() {
                     secure_input: false,
                     size: Some((120, 40)),
                     watchers: Some(2),
+                    holds: true,
                 },
                 PaneStatus {
                     pane_id: PaneId::from("pane_second"),
@@ -188,6 +193,7 @@ fn every_control_message_survives_the_socket_unchanged() {
                     secure_input: false,
                     size: None,
                     watchers: None,
+                    holds: true,
                 },
             ],
         },

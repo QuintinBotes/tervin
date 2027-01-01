@@ -28,6 +28,7 @@ use terminal_core::PtyEvent;
 use tervin_core::PaneId;
 
 use crate::commands::{CommandError, Result};
+use crate::output_flow::{OutputFlow, Wait};
 use crate::state::AppState;
 
 /// What a target window is told, and it alone: a parcel is waiting, under this number.
@@ -41,8 +42,9 @@ pub const HOLD_LIMIT: Duration = Duration::from_secs(15);
 /// several seconds, and nothing is held yet while it is waited for.
 const WINDOW_WAIT: Duration = Duration::from_secs(20);
 
-/// Output held for one pane before it goes back where it came from. About a second of the
-/// fastest output a PTY gives, and a memory cost a machine running this many panes can carry.
+/// Output held for one pane before it goes back where it came from. Reached only where the
+/// program cannot be made to wait (see [`crate::output_flow`]): about a second of the fastest
+/// output a PTY gives, and a memory cost a machine running this many panes can carry.
 const MAX_HELD: usize = 64 * 1024 * 1024;
 
 type Process = Arc<dyn Fn(&Channel<InvokeResponseBody>, PtyEvent) + Send + Sync>;
@@ -54,6 +56,8 @@ pub struct Route {
     typed: Mutex<Option<Vec<Vec<u8>>>>,
     /// False until a reattached pane's replay is over: see `commands::pane_sink`.
     live: Arc<AtomicBool>,
+    /// What its window has still to draw, counting what is held here.
+    flow: OutputFlow,
     process: Process,
 }
 
@@ -78,9 +82,11 @@ impl Route {
     pub fn new(
         to: Channel<InvokeResponseBody>,
         live: Arc<AtomicBool>,
+        wait: Wait,
         process: impl Fn(&Channel<InvokeResponseBody>, PtyEvent) + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
+            flow: OutputFlow::new(to.id(), wait),
             out: Mutex::new(Out {
                 to,
                 stream: Stream::default(),
@@ -98,6 +104,9 @@ impl Route {
         // Never held: the gates that keep a password out of a save read this now.
         if matches!(event, PtyEvent::SecureInput { .. }) {
             return (self.process)(&out.to, event);
+        }
+        if let PtyEvent::Chunk(chunk) = &event {
+            self.flow.sent(&chunk.pane_id, chunk.bytes.len());
         }
         if let Hold::Yes {
             events,
@@ -170,6 +179,11 @@ impl Route {
         {
             let mut out = self.out.lock();
             if let Some(to) = to {
+                let waiting = match &out.hold {
+                    Hold::Yes { bytes, .. } => *bytes,
+                    _ => 0,
+                };
+                self.flow.moved(pane, to.id(), waiting);
                 out.to = to;
             }
             if let Hold::Yes { events, .. } = std::mem::replace(&mut out.hold, Hold::No) {
@@ -320,6 +334,21 @@ impl Moves {
 
     fn route_of(&self, pane: &PaneId) -> Option<Arc<Route>> {
         self.routes.lock().get(pane).cloned()
+    }
+
+    /// A window has parsed `total` bytes of what came on `channel`. One nothing here sends to is
+    /// of a pane that closed, went or came back since.
+    pub fn parsed(&self, channel: u32, total: u64) {
+        let found = {
+            let routes = self.routes.lock();
+            let mut routes = routes.iter();
+            routes
+                .find(|(_, route)| route.flow.is_for(channel))
+                .map(|(pane, route)| (pane.clone(), Arc::clone(route)))
+        };
+        if let Some((pane, route)) = found {
+            route.flow.parsed(&pane, channel, total);
+        }
     }
 
     /// Whether `pane` is on its way to another window, so what is known of its prompt is old.
