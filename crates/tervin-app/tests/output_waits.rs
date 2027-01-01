@@ -156,6 +156,8 @@ struct Page {
     /// What it parsed, for a test that prints little.
     text: Mutex<Vec<u8>>,
     counting: Mutex<Counting>,
+    /// The exit has arrived, and has been read behind everything before it.
+    told: AtomicBool,
     exited: AtomicBool,
     over: AtomicBool,
 }
@@ -178,6 +180,9 @@ impl Page {
                 page.arrived.fetch_add(bytes.len() as u64, Ordering::SeqCst);
                 let waiting = waiting + bytes.len() as u64;
                 page.most_waiting.fetch_max(waiting, Ordering::SeqCst);
+            }
+            if let InvokeResponseBody::Json(_) = &body {
+                page.told.store(true, Ordering::SeqCst);
             }
             page.queue.lock().unwrap().push_back(body);
             Ok(())
@@ -220,11 +225,14 @@ impl Page {
         String::from_utf8_lossy(&self.text.lock().unwrap()).contains(what)
     }
 
-    /// Whether nothing more arrives though the program has more to print.
+    /// Whether nothing more arrives though the program has more to print and xterm would take it.
     fn stands_still(&self) -> bool {
         let before = self.arrived.load(Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(400));
-        before > WAITS_ABOVE && before == self.arrived.load(Ordering::SeqCst)
+        before > WAITS_ABOVE
+            && before == self.arrived.load(Ordering::SeqCst)
+            && self.refused.load(Ordering::SeqCst) == 0
+            && !self.told.load(Ordering::SeqCst)
     }
 }
 
