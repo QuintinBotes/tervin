@@ -94,8 +94,21 @@ fn unread(why: &str) -> Option<LeaveOut> {
     })
 }
 
+/// Whether an agent in `project` is to go without this one.
+pub fn is_off(store: &Store, project: &Path, extra: &str) -> bool {
+    let Some(folder) = folder(project) else {
+        return false;
+    };
+    let (_, row, _) = standing(store, &folder);
+    row.except.iter().any(|one| one == extra) == (row.base == Base::All)
+}
+
 fn off(store: &Store, config: &LaunchConfig, runtime: &str, project: &Path) -> Option<LeaveOut> {
     let folder = folder(project)?;
+    if runtime == CLAUDE {
+        // What an earlier start had says nothing of this one, which can end before it says anything.
+        SEEN.lock().remove(&folder);
+    }
     let (_, row, readable) = standing(store, &folder);
     if !readable {
         return unread("they are not in a form this build knows");
@@ -132,6 +145,7 @@ fn off(store: &Store, config: &LaunchConfig, runtime: &str, project: &Path) -> O
         host: asked,
         program: &program,
         env: &config.env,
+        args: &config.extra_args,
         cwd: Path::new(&config.cwd),
         limit: LAUNCH_LIST,
     };
@@ -248,12 +262,13 @@ pub fn listed(store: &Store, root: &Path, profiles: &[AgentProfile]) -> Vec<Agen
         }
         let asked: Vec<(Listed, Listed)> = std::thread::scope(|scope| {
             let running: Vec<_> = (installs.iter())
-                .map(|(binary, env)| {
+                .map(|(binary, env, args)| {
                     scope.spawn(move || {
                         both(&Installed {
                             host: host_named(host).unwrap_or(Host::Claude),
                             program: &agent_runtime::path::spawn_name_for(binary, env),
                             env,
+                            args,
                             cwd: root,
                             limit: HOST_LIST_TIMEOUT,
                         })
@@ -267,9 +282,9 @@ pub fn listed(store: &Store, root: &Path, profiles: &[AgentProfile]) -> Vec<Agen
         });
         let (plugins, skills): (Vec<Listed>, Vec<Listed>) = asked.into_iter().unzip();
         let servers = (installs.iter())
-            .map(|(_, env)| match host {
+            .map(|(_, env, args)| match host {
                 "claude" => claude_servers(env, root),
-                _ => CodexConfig::read(env, root)
+                _ => CodexConfig::read(env, args, root)
                     .map(|read| read.servers.into_iter().map(|one| one.name).collect()),
             })
             .collect();
@@ -288,15 +303,29 @@ pub fn listed(store: &Store, root: &Path, profiles: &[AgentProfile]) -> Vec<Agen
     groups
 }
 
+/// A program, its variables and its arguments.
+type Install = (String, Vec<(String, String)>, Vec<String>);
+
 /// The separate installations the profiles of one runtime start, an account each.
-fn installs(profiles: &[AgentProfile], runtime: &str) -> Vec<(String, Vec<(String, String)>)> {
+fn installs(profiles: &[AgentProfile], runtime: &str) -> Vec<Install> {
     let mut seen = BTreeSet::new();
     (profiles.iter())
         .filter(|profile| profile.runtime_id == runtime)
-        .map(|profile| (profile.binary.clone(), profile.resolved_env()))
-        .filter(|(binary, env)| {
+        .map(|profile| {
+            (
+                profile.binary.clone(),
+                profile.resolved_env(),
+                profile.args.clone(),
+            )
+        })
+        .filter(|(binary, env, args)| {
             let of = |name: &str| env.iter().find(|(key, _)| key == name).cloned();
-            seen.insert((binary.clone(), of("CLAUDE_CONFIG_DIR"), of("CODEX_HOME")))
+            seen.insert((
+                binary.clone(),
+                of("CLAUDE_CONFIG_DIR"),
+                of("CODEX_HOME"),
+                args.clone(),
+            ))
         })
         .collect()
 }
@@ -616,6 +645,20 @@ esac
         let servers = group(&row, "claude", "mcp", vec![Err("no".into())], None);
         assert_eq!(servers.rows[0].name, "gone");
         assert_eq!(servers.problem.as_deref(), Some("no"));
+    }
+
+    /// A start that ends before it says anything is no evidence for the one before it.
+    #[test]
+    fn what_the_last_start_had_is_forgotten_as_the_next_begins() {
+        let place = Place::new();
+        place.row(r#"{"v":1,"base":"all","except":[]}"#);
+        let folder = folder(&place.root).unwrap();
+        SEEN.lock().insert(folder.clone(), Seen::default());
+        let config = || LaunchConfig::new(tervin_core::ThreadId::new(), "/");
+        without_now(&place.store, config(), CODEX, &place.root);
+        assert!(SEEN.lock().contains_key(&folder));
+        without_now(&place.store, config(), CLAUDE, &place.root);
+        assert!(!SEEN.lock().contains_key(&folder));
     }
 
     /// Claude Code's own file is read where the profile keeps it, and for this project alone.

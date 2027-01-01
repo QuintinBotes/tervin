@@ -44,7 +44,7 @@ import glob, json, os, re, sys
 args = sys.argv[1:]
 if '--version' in args:
     print('VERSION (Claude Code)'); sys.exit(0)
-if args[:2] == ['auth', 'status']:
+if args[:2] in (['auth', 'status'], ['plugin', 'list']):
     sys.exit(0)
 config = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude')
 def option(name):

@@ -131,7 +131,8 @@ impl World {
         let peer = path("peer.py").display().to_string();
         std::fs::write(
             path("codex"),
-            format!("#!/bin/sh\nexec {python} {peer} \"$@\"\n"),
+            // What a project leaves out is asked of it first, and that starts no agent.
+            format!("#!/bin/sh\ncase \"$*\" in *remote_plugin*) exit 1 ;; esac\nexec {python} {peer} \"$@\"\n"),
         )
         .unwrap();
         std::fs::set_permissions(path("codex"), std::fs::Permissions::from_mode(0o755)).unwrap();

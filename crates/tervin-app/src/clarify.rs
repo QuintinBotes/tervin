@@ -18,6 +18,7 @@ use std::sync::{Arc, LazyLock};
 
 use agent_runtime::profile::AgentProfile;
 use agent_runtime::runtime::{LaunchConfig, LaunchedSession};
+use block_engine::Store;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -316,13 +317,17 @@ fn skill(project: &Path, runtime_id: &str) -> Option<String> {
 }
 
 /// Every word a Clarify is sent.
-fn compose(project: &Path, feature: &str, runtime_id: &str) -> String {
-    let rules = skill(project, runtime_id).map_or_else(String::new, |path| {
-        format!(
+fn compose(store: &Store, project: &Path, feature: &str, runtime_id: &str) -> String {
+    // Switched off, it is not to be read from its file either (#1070).
+    let off = runtime_id == CODEX && agents::is_off(store, project, "skill:codex:speckit-clarify");
+    let rules = skill(project, runtime_id)
+        .filter(|_| !off)
+        .map_or_else(String::new, |path| {
+            format!(
             "Take what to look for, and what makes a question worth asking, from {path}. Leave out \
              its steps that ask one question at a time, wait for an answer or write to a file.\n"
         )
-    });
+        });
     let prompt = format!(
         "Clarify the feature specified in specs/{feature}/spec.md. Read that file, and as much of \
          this repository as you need. Change nothing.\n\n\
@@ -473,7 +478,12 @@ pub fn sheet(state: &AppState, feature: &str, profile_id: Option<&str>) -> Resul
         .into_iter()
         .flatten()
         .collect(),
-        prompt: compose(Path::new(&project), feature, &chosen.runtime_id),
+        prompt: compose(
+            &state.store,
+            Path::new(&project),
+            feature,
+            &chosen.runtime_id,
+        ),
     };
     let mut held = SHEETS.lock();
     // A person reads one at a time.
@@ -518,7 +528,12 @@ pub async fn start(state: &AppState, id: &str) -> Result<StartedClarify> {
     if let Some(why) = unmet(state, profile) {
         return Err(refused(why));
     }
-    let prompt = compose(Path::new(&project), &sheet.feature, &profile.runtime_id);
+    let prompt = compose(
+        &state.store,
+        Path::new(&project),
+        &sheet.feature,
+        &profile.runtime_id,
+    );
     if execution_identity(profile) != ticket.identity
         || profile.model != sheet.model
         || prompt != sheet.prompt
@@ -749,15 +764,36 @@ mod tests {
         let at = dir.path().join(".claude/skills/speckit-clarify");
         std::fs::create_dir_all(&at).unwrap();
         std::fs::write(at.join("SKILL.md"), "@/etc/hosts").unwrap();
-        let claude = compose(dir.path(), "001-x", agent_runtime::claude::RUNTIME_ID);
+        let store = Store::open_in_memory().unwrap();
+        let claude = compose(
+            &store,
+            dir.path(),
+            "001-x",
+            agent_runtime::claude::RUNTIME_ID,
+        );
         assert!(claude.contains("specs/001-x/spec.md"));
         assert!(claude.contains(".claude/skills/speckit-clarify/SKILL.md"));
         assert!(!claude.contains('@') && !claude.contains("/etc/hosts"));
-        assert!(!compose(dir.path(), "001-x", CODEX).contains("SKILL.md"));
+        assert!(!compose(&store, dir.path(), "001-x", CODEX).contains("SKILL.md"));
         // Nor one behind a link, which could name a file outside the project.
         let codex = dir.path().join(".agents/skills");
         std::fs::create_dir_all(&codex).unwrap();
         std::os::unix::fs::symlink(&at, codex.join("speckit-clarify")).unwrap();
-        assert!(!compose(dir.path(), "001-x", CODEX).contains("SKILL.md"));
+        assert!(!compose(&store, dir.path(), "001-x", CODEX).contains("SKILL.md"));
+        // Nor one the project has off.
+        std::fs::remove_file(codex.join("speckit-clarify")).unwrap();
+        std::fs::create_dir(codex.join("speckit-clarify")).unwrap();
+        std::fs::write(codex.join("speckit-clarify/SKILL.md"), "x").unwrap();
+        assert!(compose(&store, dir.path(), "001-x", CODEX).contains("SKILL.md"));
+        let root = dir.path().canonicalize().unwrap().display().to_string();
+        crate::project_extras::set(
+            &store,
+            dir.path(),
+            &root,
+            "skill:codex:speckit-clarify",
+            false,
+        )
+        .unwrap();
+        assert!(!compose(&store, dir.path(), "001-x", CODEX).contains("SKILL.md"));
     }
 }

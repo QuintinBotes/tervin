@@ -488,9 +488,11 @@ impl HookGate {
         self.fired.lock().contains("PreToolUse")
     }
 
-    /// Whether any event Tervin registered has come: Claude Code read the settings file.
+    /// Whether Claude Code showed at its start that it read the settings file. Only `SessionStart`
+    /// shows it: any other event can come from a hook of a later moment. A session an earlier build
+    /// started was given no such hook, so nothing is to be read from its absence.
     pub(super) fn was_read(&self) -> bool {
-        !self.fired.lock().is_empty()
+        self.fired.lock().contains(SESSION_START) || !self.events.iter().any(|e| e == SESSION_START)
     }
 
     /// The agent whose hooks `tervin` is the client of.
@@ -3420,8 +3422,14 @@ mod tests {
             "an invalid PreToolUse is not proof of the gate"
         );
 
-        for event in ["SessionStart", "SubagentStop", "PreToolUse"] {
+        // Only the start shows that the settings file was read at the start (#1070).
+        for (event, read) in [
+            ("SubagentStop", false),
+            ("PreToolUse", false),
+            ("SessionStart", true),
+        ] {
             run_client_capturing(&socket, &recorded(event).to_string()).await;
+            assert_eq!(gate.was_read(), read, "after {event}");
         }
         let events = gate.hook_events();
         assert_eq!(

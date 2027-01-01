@@ -399,9 +399,10 @@ pub async fn start(state: &AppState, id: &str) -> Result<StartedJudge> {
         .map(String::from)
         .to_vec();
     let config = config.with_agent_marker(&profile.runtime_id);
-    // The directory it runs in is its own, and in no project.
-    let root = state.project_root();
-    let config = agents::without(&state.store, config, &profile.runtime_id, &root).await;
+    // The directory it runs in is its own, and in no project. Not the one in front, which can be
+    // another by now.
+    let root = Path::new(&ticket.project);
+    let config = agents::without(&state.store, config, &profile.runtime_id, root).await;
 
     let hold = RoleHold {
         id: "arena-judge".into(),

@@ -637,12 +637,8 @@ async fn a_claude_whose_hook_is_never_heard_from_is_stopped_and_the_thread_says_
         };
         assert!(reason.contains("without Tervin's hook"), "{reason}");
         assert_eq!(*recoverable, Some(false));
-        // Killed and not asked to end, which a holder gives it three seconds for.
-        let begun = Instant::now();
-        agent_runtime::runtime::AgentSession::shutdown_and_wait(&*launched.session)
-            .await
-            .unwrap();
-        assert!(begun.elapsed() < Duration::from_secs(2));
+        // Gone with nobody having asked it to end: it runs what it finds here as long as it is there.
+        sleep(Duration::from_millis(300)).await;
         std::fs::write(
             peer.path("say-1"),
             json!({ "call": "x", "command": "touch ran" }).to_string(),
@@ -650,6 +646,11 @@ async fn a_claude_whose_hook_is_never_heard_from_is_stopped_and_the_thread_says_
         .unwrap();
         sleep(Duration::from_millis(300)).await;
         assert!(!peer.path("ran").exists(), "it was still at work");
+        let begun = Instant::now();
+        agent_runtime::runtime::AgentSession::shutdown_and_wait(&*launched.session)
+            .await
+            .unwrap();
+        assert!(begun.elapsed() < Duration::from_secs(2));
         assert!(launched
             .session
             .send_input("go on".into(), vec![])

@@ -157,7 +157,7 @@ impl LeaveOut {
             set(format!("plugins.{id}.enabled=false"));
         }
         let offered = config.offered_mcp.as_ref().map(|s| s.name.as_str());
-        let own = CodexConfig::read(&config.env, Path::new(&config.cwd))?;
+        let own = CodexConfig::read(&config.env, &config.extra_args, Path::new(&config.cwd))?;
         let (off, not): (Vec<_>, Vec<_>) = (own.servers.iter())
             .filter(|server| self.has_off(&server.name, offered))
             .partition(|server| is_plain(&server.name));
@@ -238,9 +238,9 @@ fn variable(env: &[(String, String)], name: &str) -> Option<PathBuf> {
 }
 
 impl CodexConfig {
-    /// Read for a launch with `env` in `cwd`: the profile's own `CODEX_HOME`, then each
-    /// `.codex/config.toml` from `cwd` up to the repository it is in.
-    pub fn read(env: &[(String, String)], cwd: &Path) -> Result<Self, String> {
+    /// Read for a launch with `env` and `args` in `cwd`: the profile's own `CODEX_HOME` and
+    /// arguments, then each `.codex/config.toml` from `cwd` up to the repository it is in.
+    pub fn read(env: &[(String, String)], args: &[String], cwd: &Path) -> Result<Self, String> {
         let home = || {
             Some(
                 variable(env, "HOME")
@@ -269,6 +269,21 @@ impl CodexConfig {
                         tervin_core::paths::abbreviate(path)
                     ))
                 }
+            }
+        }
+        // Before a project's files: a server defined here is there whether those are read or not, and
+        // a second transport for it is one Codex refuses to start with.
+        for arg in args {
+            let Some((_, rest)) = arg.split_once("mcp_servers.") else {
+                continue;
+            };
+            let name = rest.split(['.', '=']).next().unwrap_or_default();
+            if is_plain(name) && !read.servers.iter().any(|known| known.name == name) {
+                read.servers.push(CodexServer {
+                    name: name.into(),
+                    remote: false,
+                    may_be_unread: false,
+                });
             }
         }
         let root = cwd.ancestors().position(|dir| dir.join(".git").exists());
@@ -472,6 +487,23 @@ mod tests {
                 "skills.config=[{ enabled = false, name = \"b\" }]",
             ]
         );
+    }
+
+    /// A second transport for it is one Codex refuses to start with.
+    #[test]
+    fn a_server_the_profiles_arguments_define_is_left_out_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = codex(&dir, "");
+        config.extra_args = names(&["-c", "mcp_servers.mine.command=\"m\""]);
+        let own = dir.path().join("repo/.codex");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("config.toml"), "[mcp_servers.mine]\nurl=\"u\"\n").unwrap();
+        let plain = LeaveOut {
+            servers: Servers::AllBut(vec![]),
+            ..LeaveOut::default()
+        };
+        let (args, _) = plain.codex_args(&config).unwrap();
+        assert_eq!(args, ["-c", "mcp_servers.mine.enabled=false"]);
     }
 
     #[test]

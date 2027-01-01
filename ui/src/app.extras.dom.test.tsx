@@ -400,6 +400,20 @@ describe("Settings, This project", () => {
     expect(ask).toHaveBeenCalledOnce();
   });
 
+  it("draws_what_another_window_switched", async () => {
+    const tell = events();
+    useExtras.setState({ now: without() });
+    host();
+    const ask = vi.spyOn(api, "projectExtrasAgents").mockResolvedValue([group({})]);
+    render(<ExtrasSection />);
+    await screen.findByTestId("extras-claude-plugin");
+    ask.mockResolvedValue([group({ rows: [row({ on: false })] })]);
+    await tell(api.PROJECT_EXTRAS_EVENT);
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: "orbit", hidden: true }).getAttribute("aria-checked")).toBe("false"),
+    );
+  });
+
   it("says_why_there_is_no_list", async () => {
     useExtras.setState({ now: without() });
     vi.spyOn(api, "projectExtrasAgents").mockRejectedValue(new Error("the reader stopped"));

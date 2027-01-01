@@ -1,5 +1,5 @@
 /** Settings, This project: which of Tervin's own screens it has, and what its agents load (#1070). */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SURFACES } from "@/App";
 import * as api from "../../lib/api";
 import { switchExtra, useExtras } from "../../lib/extras";
@@ -42,18 +42,30 @@ export function ExtrasSection() {
 function AgentExtras({ project }: { project: string }) {
   const [groups, setGroups] = useState<api.AgentSwitches[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // Only the newest answer is drawn: one asked for before a switch would draw it back.
+  const asked = useRef(0);
   useEffect(() => {
-    let drawn = true;
-    api.projectExtrasAgents().then(
-      (read) => drawn && setGroups(read),
-      (e) => drawn && setFailed(describeError(e)),
-    );
-    return () => void (drawn = false);
+    const read = () => {
+      const mine = ++asked.current;
+      api.projectExtrasAgents().then(
+        (all) => {
+          if (mine !== asked.current) return;
+          setGroups(all);
+          setFailed(null);
+        },
+        (e) => void (mine === asked.current && setFailed(describeError(e))),
+      );
+    };
+    read();
+    // Another window can have switched one.
+    const heard = api.on(api.PROJECT_EXTRAS_EVENT, read);
+    return () => void heard.then((stop) => stop());
   }, []);
 
   const change = async (id: string, on: boolean) => {
+    asked.current++;
     if (!(await switchExtra(project, id, on))) return;
-    // Not read again: that starts each agent's program once more for one answer that is known.
+    // Drawn at once: the list that follows waits for each agent's program.
     const changed = (row: api.AgentSwitch) => (row.id === id ? { ...row, on } : row);
     setGroups((all) => all && all.map((group) => ({ ...group, rows: group.rows.map(changed) })));
   };

@@ -425,6 +425,8 @@ pub struct Installed<'a> {
     pub host: Host,
     pub program: &'a str,
     pub env: &'a [(String, String)],
+    /// The profile's own. What they turn on for Codex is there at the launch, so the list needs it.
+    pub args: &'a [String],
     pub cwd: &'a Path,
     pub limit: Duration,
 }
@@ -433,6 +435,9 @@ impl Installed<'_> {
     fn command(&self) -> std::process::Command {
         let mut command = std::process::Command::new(self.program);
         command.current_dir(self.cwd);
+        if self.host == Host::Codex {
+            command.args(codex_settings(self.args));
+        }
         for (key, value) in self.env {
             // Empty is removed, as `agent_runtime::runtime::apply_env` has it.
             match value.is_empty() {
@@ -484,6 +489,28 @@ impl Installed<'_> {
         names.dedup();
         Ok(names)
     }
+}
+
+/// The arguments among `args` that set something in Codex's configuration, which each of its
+/// commands takes. Any other could start something.
+fn codex_settings(args: &[String]) -> Vec<&String> {
+    let mut kept = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-c" | "--config" | "--enable" | "--disable" => {
+                kept.extend([Some(arg), args.next()].into_iter().flatten());
+            }
+            one if ["--config=", "--enable=", "--disable=", "-c"]
+                .iter()
+                .any(|f| one.starts_with(f)) =>
+            {
+                kept.push(arg);
+            }
+            _ => {}
+        }
+    }
+    kept
 }
 
 /// Without the remote catalogue, for the reason [`Host::list_args`] gives.
@@ -957,4 +984,38 @@ fn skill_names(install: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::codex_settings;
+
+    /// What a profile turns on for Codex is on at the launch, and a list without it would miss it.
+    #[test]
+    fn a_list_is_asked_with_what_the_profile_sets_and_nothing_else_of_it() {
+        let args = [
+            "-c",
+            "plugins.x@m.enabled=true",
+            "--model",
+            "m",
+            "resume",
+            "--enable=plugins",
+            "-cmodel=\"o\"",
+            "--disable",
+            "apps",
+            "a prompt",
+        ]
+        .map(String::from);
+        assert_eq!(
+            codex_settings(&args),
+            [
+                "-c",
+                "plugins.x@m.enabled=true",
+                "--enable=plugins",
+                "-cmodel=\"o\"",
+                "--disable",
+                "apps",
+            ]
+        );
+    }
 }

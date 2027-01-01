@@ -5020,7 +5020,8 @@ asks it. A plain project asks the host for its plugins at each launch, which too
 Codex, and keeps no list. `agent-runtime/src/leave_out.rs` writes it, for Claude Code into the file with Tervin's hooks.
 Claude Code drops that whole file, without a word, for one value of the wrong type, and then runs commands nobody
 checked. So only names of letters, digits, `-` and `_` are written, and each session must show that it read the file:
-`Shared::has_its_gate` ends one that names itself or acts before Tervin's `SessionStart` hook was heard. A Codex that
+`Shared::has_its_gate` ends one that names itself or acts before Tervin's `SessionStart` hook was heard, and a
+launch whose gate could not be made starts nothing. A Codex that
 does not start with its overrides is an error and never `exec`.
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window

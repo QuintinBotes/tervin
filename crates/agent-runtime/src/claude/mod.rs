@@ -983,8 +983,8 @@ impl ClaudeCodeRuntime {
         };
         let Some(executable) = self.executable.clone() else {
             notes.push(
-                "Tervin could not determine its own path, so Tervin Rules cannot gate this \
-                 session's actions. They are still shown and classified."
+                "Tervin could not determine its own path, so nothing could check what the agent \
+                 does."
                     .to_string(),
             );
             return (None, notes);
@@ -1027,10 +1027,8 @@ impl ClaudeCodeRuntime {
         match started {
             Ok(gate) => (Some(gate), notes),
             Err(e) => {
-                // Say so. The user would otherwise believe actions are being gated.
                 notes.push(format!(
-                    "Tervin Rules could not be installed as a gate for this session ({e}). \
-                     Actions are shown and classified, but not blocked."
+                    "Tervin Rules could not be installed as a gate for this session ({e})."
                 ));
                 (None, notes)
             }
@@ -1296,6 +1294,13 @@ impl ClaudeCodeRuntime {
                     "a Role that holds fewer than all six kinds of tool here: {why} Its hook is \
                      what holds the Role's tools. Launch it under another Role, or another way."
                 ),
+            });
+        }
+        // Anything else goes on only where its gate is there to be heard from (#1070).
+        if gate.is_none() && !contained && self.arbiter.is_some() {
+            return Err(RuntimeError::Launch {
+                runtime: "Claude Code".into(),
+                source: std::io::Error::other(gate_notes.join(" ")),
             });
         }
         if gate.is_some() && !fails_closed {
@@ -2891,6 +2896,30 @@ cat > /dev/null
         assert!(!seen.contains(&"tool.rewritten"));
     }
 
+    /// With no gate there is no hook to hear from, so nothing is started (#1070).
+    #[tokio::test]
+    async fn a_launch_whose_gate_could_not_be_made_starts_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("claude");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\ncase \"$*\" in *--version*) echo '2.1.358 (Claude Code)'; exit 0 ;; esac\n\
+             touch started\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = LaunchConfig::new(ThreadId::new(), dir.path().to_string_lossy());
+        config.binary = Some(program.to_string_lossy().into_owned());
+        let mut runtime = gating_runtime();
+        runtime.executable = None;
+        let Err(why) = runtime.launch(config).await else {
+            panic!("it was started");
+        };
+        assert!(why.to_string().contains("nothing could check"), "{why}");
+        assert!(!dir.path().join("started").exists());
+    }
+
     /// What the launch was given, and nothing where the process may use another (#521).
     #[tokio::test]
     async fn a_launch_tells_the_arbiter_the_config_folder_it_was_given_or_none() {
@@ -2924,8 +2953,7 @@ cat > /dev/null
                 .env
                 .extend(home.map(|home: &str| ("HOME".into(), home.into())));
             let told = Told::default();
-            let mut runtime = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Hears(told.clone())));
-            runtime.executable = None;
+            let runtime = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Hears(told.clone())));
             let launched = runtime.launch(config).await.unwrap();
             assert_eq!(*told.lock(), [expected], "{isolation:?} {set}");
             launched.session.shutdown().await.unwrap();
@@ -3700,7 +3728,7 @@ HELP",
             .await;
         assert!(gate.is_none());
         assert!(
-            notes.iter().any(|n| n.contains("cannot gate")),
+            notes.iter().any(|n| n.contains("nothing could check")),
             "the user must be told the gate is absent: {notes:?}"
         );
     }
