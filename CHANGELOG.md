@@ -47,6 +47,7 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - Very fast output is no longer lost. Above 16 MiB not drawn yet, the program in that pane waits until the pane has caught
   up, as in other terminals; typing, Ctrl-C and every other pane go on (#1073).
+- A program that scrolls fast is drawn about a third faster, and no longer slower with every command the pane has run (#335).
 - A tmux pane cannot be made to wait, and neither can any terminal while the process that keeps terminals running is still one from
   before this. Where output is lost there, Tervin now says so. Nothing has to be closed for it: that process ends by itself five
   minutes after Tervin is closed with no terminal left in it, and the next launch starts a new one.

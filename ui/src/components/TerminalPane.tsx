@@ -5918,9 +5918,21 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       });
     };
 
+    /**
+     * Once for everything that moves in one turn. xterm fires `onScroll` for every line it scrolls,
+     * and the header is looked up among every command of the pane: done at each line it was a
+     * third of the time a scrolling program took, and more with every command run. A microtask
+     * comes after the slice xterm was parsing, and before the frame that draws it.
+     */
+    let moved = false;
     const viewportMoved = () => {
-      recomputeSticky();
-      scheduleBehind();
+      if (moved) return;
+      moved = true;
+      queueMicrotask(() => {
+        moved = false;
+        recomputeSticky();
+        if (!handles.disposed) scheduleBehind();
+      });
     };
 
     // `onScroll` is the whole of scrolling since xterm.js 6.0.0, and it was not before.

@@ -2454,6 +2454,52 @@ coloured text; `docs/DESIGN.md`, "The one picture", has where WebGL does not.
 **What this does not cover**: Tervin's own window and the Blocks in it, a quiet machine, battery use, and
 Chromium.
 
+## Against Ghostty and Terminal.app (#335)
+
+Taken on 1 January 2027 on a MacBook Pro with an M5 Max and 64 GB, macOS 27.3.1, on mains, load average 5 to 8.
+Ghostty 1.4.0, Apple's Terminal as it comes with that macOS, and Tervin at the commit that adds this section. Each
+at 151 by 32 with an empty shell, 8 MiB a round, the median of three rounds.
+
+**Milliseconds to process a MiB of output, lower is better.** `scripts/terminal-drain.py` sends the text and asks
+where the cursor is, which is answered only once all of it is processed. The texts are vtebench's (`ead8003`), but
+for the first. vtebench's own clock was not used: it times the writes, and Tervin takes up to 16 MiB before it has a
+program wait, so its medians put Tervin level with Ghostty when it is not.
+
+| Text | Tervin | Ghostty | Terminal.app |
+|---|---|---|---|
+| Build log lines, 105 characters | 16 | 3 | 25 |
+| dense_cells | 14 | 4 | 23 |
+| medium_cells | 51 | 4 | 40 |
+| sync_medium_cells | 51 | 4 | 40 |
+| unicode | 97 | 3 | 93 |
+| scrolling | 103 | 12 | 92 |
+| scrolling_fullscreen | 130 | 8 | 72 |
+| scrolling_bottom_region | 89 | 9 | 76 |
+| scrolling_bottom_small_region | 89 | 9 | 76 |
+| scrolling_top_region | 125 | 9 | 76 |
+| scrolling_top_small_region | 88 | 9 | 76 |
+
+**Ghostty is 4 to 33 times faster on every row, and that is the renderer choice**: it is native code, and Tervin is
+xterm.js in a web view. What it means in use: Tervin takes a build log at some 60 MB a second, where the lines are
+what a build prints. The scrolling rows send lines of one character, half a million to the MiB. Nothing was found
+that a person would wait for, so none of these rows has an issue of its own.
+
+**What Tervin adds to xterm.** Taking it found one thing: the header that names the command above was looked up at
+every scrolled line, among every command of the pane. It is now done once a batch, which took the six scrolling rows
+from 156, 213, 130, 131, 176 and 130 ms to what stands above
+(`the_header_is_looked_up_once_for_a_batch_of_output_and_not_at_every_line`).
+
+**Memory for one pane with 10,000 lines**, as `footprint` counts it, twenty seconds after the last line: Tervin
+213 MB over its five processes (141 of them the page), Ghostty 82 MB in one.
+
+What this does not cover:
+
+- **The screen was locked.** Tervin's row is the e2e build, whose page counts as visible and draws; whether the
+  other two drew is not known, and if they did not it flatters them.
+- **The time from a key to its glyph was not measured**, in any of the three. It takes a screen recording, and none
+  was made.
+- **Memory with 10 and 30 panes was not taken**, nor Terminal.app's.
+
 ## A process that holds an agent (#911)
 
 What keeping a Codex Thread when Tervin closes costs. Taken on 28 December 2026 on an M5 Max with 64 GB and macOS

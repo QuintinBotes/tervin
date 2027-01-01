@@ -37,6 +37,13 @@ import {
 } from "./app.harness";
 import { useWorkspace } from "./lib/store";
 import { fromItsShell } from "./signedmarks.harness";
+import { stickyCommandFor } from "./lib/sticky";
+
+vi.mock("./lib/sticky", async (original) => {
+  const real = await original<typeof import("./lib/sticky")>();
+  return { ...real, stickyCommandFor: vi.fn(real.stickyCommandFor) };
+});
+const realSticky = (await vi.importActual<typeof import("./lib/sticky")>("./lib/sticky")).stickyCommandFor;
 
 /** The id `pty_spawn` hands back, which is not the id the UI made for the pane. */
 const BACKEND_PANE = "backend-pane-1";
@@ -216,6 +223,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.mocked(stickyCommandFor).mockImplementation(realSticky);
   resetWorkspace();
 });
 
@@ -251,6 +259,18 @@ describe("moving between commands in a pane that records them", () => {
     pressKey(paneInput(container), "ArrowUp", { meta: true });
     await settle();
     expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^cargo build/);
+  });
+
+  it("the_header_is_looked_up_once_for_a_batch_of_output_and_not_at_every_line", async () => {
+    backend();
+    const { container } = await mountApp();
+    await paneReady();
+    await run("cargo build");
+    vi.mocked(stickyCommandFor).mockClear();
+    await output(Array.from({ length: 2_000 }, (_, i) => `line ${i}\r\n`).join(""));
+    expect(header(container)).toBe("cargo build");
+    // xterm may cut the batch into slices, and each may look once. At every line it was 2,000.
+    expect(vi.mocked(stickyCommandFor).mock.calls.length).toBeLessThan(100);
   });
 
   it("command_up_moves_focus_from_the_grid_to_the_newest_card_and_escape_returns", async () => {
