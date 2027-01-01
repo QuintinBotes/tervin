@@ -14,7 +14,7 @@
  * is the only thing that outlives one.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chooseRenderer,
   clearRendererAttempt,
@@ -89,6 +89,26 @@ describe("choosing a renderer", () => {
 
     expect(chooseRenderer()).toEqual({ mode: "webgl", reason: null });
     expect(rendererFellBack()).toBeNull();
+  });
+
+  it("a_hidden_page_that_was_quit_before_it_was_seen_is_not_read_as_a_crash", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    markRendererAttempt("webgl");
+    // While the renderer is built the mark stands, because that can take the page down hidden or not.
+    expect(localStorage.getItem(ATTEMPT)).not.toBeNull();
+    await new Promise((done) => setTimeout(done));
+    expect(localStorage.getItem(ATTEMPT)).toBeNull();
+
+    // Shown: the frame that is drawn now can be the one it dies of.
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(localStorage.getItem(ATTEMPT)).toContain("webgl");
+    clearRendererAttempt();
+
+    // Painted once, so nothing is marked again by hiding and showing.
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(localStorage.getItem(ATTEMPT)).toBeNull();
+    hidden.mockRestore();
   });
 
   it("stays on the safe renderer afterwards rather than re-testing the one that crashed", () => {
