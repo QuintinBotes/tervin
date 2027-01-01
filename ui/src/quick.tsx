@@ -25,6 +25,9 @@ import { CopyCovered } from "./design/tervin/CopyCovered";
 import { applyTheme, rereadSetting, useWorkspace, type Pane } from "./lib/store";
 import { followLanguage, speakFirst, useSpokenTag } from "./lib/language";
 import * as api from "./lib/api";
+import { keepZeroTimersPrompt } from "./terminal/hiddentimers";
+
+keepZeroTimersPrompt();
 
 /** Best-effort: without the host's answer the window hides, and the question is there on its return. */
 const keepWhileAsking = (asking: boolean) => void api.quickTerminalHold(asking).catch(() => {});

@@ -1132,6 +1132,12 @@ connection holds them too.
   long it lasts (`a_window_that_answers_and_draws_nothing_is_sent_nothing_more`). One silent for half a minute
   is taken for gone, and its program runs on until it is heard
   (`a_program_whose_window_never_says_what_it_read_goes_on_and_ends`).
+- **A hidden page goes on parsing.** xterm parses in slices with a `setTimeout` of no delay between them, which
+  WebKit holds back for seconds in a page whose window is covered or whose Mac is locked. That page still
+  answers, so its program would wait on it for minutes. `ui/src/terminal/hiddentimers.ts` makes such a timer a
+  message while the page is hidden, and a message is not held back. The e2e build keeps its page visible, so
+  only a release build behind a locked screen shows this
+  (`output_is_parsed_to_its_end_while_the_page_is_hidden_and_its_timers_are_held_back` stands in for it).
 - **`PaneStatus.holds` says a daemon can**, so the protocol took no step and no live pane has to end for
   this. An older one is never sent the message, which it would hang up on, and its panes, new ones too, do not wait
   (`a_daemon_from_before_this_keeps_working_and_is_never_asked_to_hold`).

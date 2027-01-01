@@ -18,9 +18,9 @@ use crate::state::AppState;
 
 /// Unparsed bytes above which a pane's program is made to wait.
 ///
-/// A window that is hidden or minimised parses in short slices on timers WebKit slows down, so
-/// what may wait here is what a build can print unseen without stopping: 16 MiB is some 170,000
-/// lines of 100 characters, more than an ordinary build writes. And it is a third of what xterm
+/// 16 MiB is some 170,000 lines of 100 characters, more than an ordinary build writes, so one never
+/// waits. A hidden window goes on parsing (`ui/src/terminal/hiddentimers.ts`): its timers, which
+/// WebKit holds back, would keep a program waiting for minutes. And it is a third of what xterm
 /// takes, because what was read before the wait took effect comes on top: the 2 MiB the daemon
 /// queues before it has the pane wait too, and the reads and the one batch its pump had in hand.
 pub const WAITS_ABOVE: u64 = 16 * 1024 * 1024;

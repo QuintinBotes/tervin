@@ -40,6 +40,9 @@ import {
 import { onFileDrag, uiLog } from "./lib/api";
 import { sayNotSent } from "./lib/notsent";
 import { speakFirst } from "./lib/language";
+import { keepZeroTimersPrompt } from "./terminal/hiddentimers";
+
+keepZeroTimersPrompt();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root is missing from index.html");
