@@ -331,7 +331,8 @@ function BoardTasks({
         <DialogContent
           aria-modal="true"
           showCloseButton={false}
-          finalFocus={cameFrom ? () => cameFrom : undefined}
+          // A removal's own focus request is waiting, and the dialog would answer after it.
+          finalFocus={board.focus ? false : cameFrom ? () => cameFrom : undefined}
           className="w-[440px] max-w-[92vw] sm:max-w-[92vw]"
         >
           <DialogHeader>
