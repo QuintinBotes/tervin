@@ -429,10 +429,14 @@ which leaves the run in SCF untouched.
 goal, the requirements, the change, what was verified, the risks and earlier decisions, with SCF's
 whole answer as raw JSON. The buttons are the answers SCF offers and no others, and there is no
 Approve where SCF says it does not have the details. One press sends one answer. Tervin reads the
-gate again first and sends nothing if it is not what you were shown; a change in SCF in the moment
-between that read and the answer is not caught, because SCF takes no condition with a decision. If no
+gate again first and sends nothing if it is not what you were shown. It also sends which version you read,
+so SCF refuses the answer if the approval changed in the moment between; Tervin then sends nothing more and asks
+you to read it again. An older SCF cannot refuse that, and Tervin says so above the buttons. If no
 answer comes back, it says the answer was sent and SCF's reply was not seen. SCF records the decision
 and enforces it on the gates it enforces; on the others Tervin says that it holds nothing.
+
+Where SCF would not take your answer, its reason is shown and there are no buttons. The votes SCF has are
+listed, each with whether SCF counted it. An older SCF says neither, and Tervin says that it does not know.
 
 It takes a **deciding token**, which is a second one: SCF gives no token both powers. In a browser
 signed in to SCF, create a personal token that may decide, for the surface `tervin`
@@ -442,8 +446,10 @@ another server. Do not put it in a variable: every agent in a pane would have it
 
 **Starting a run.** Start in SCF, in a Task's menu, opens a sheet with all that is sent: the Task's
 title, text and acceptance criteria, and `owner/name` from the project's `origin` remote. SCF runs its
-gates on a task on its own board, and a token that starts runs may not make one, so you pick the SCF
-task there. The card then names the run as SCF's; the Task's state does not move. Until SCF's gates
+gates on a task on its own board. Name none and SCF makes one from that text, in the oldest project of its
+workspace; or pick the SCF task the run is for. A Task you started before has its SCF task filled in, so a
+second start does not make a second one. SCF refuses a start with no task if it is an older SCF, if the token belongs
+to no person, or if it has no project, and Tervin says which to do. The card then names the run as SCF's; the Task's state does not move. Until SCF's gates
 pass the run has no events to follow. The token in the variable needs to be one that may start runs
 (`{"name": "tervin", "surface": "tervin", "start_runs": true}`), which also reads.
 
@@ -453,7 +459,9 @@ runners for the workspace. The token in the variable must be one that may also r
 `{"name": "tervin runner", "surface": "tervin", "start_runs": true, "register_runners": true}`. Then,
 under Board, SCF, Run:
 
-1. Press **Register** once for each server.
+1. Press **Register** once for each server. **List my runners in SCF** shows every runner you registered, from
+   any machine, and removes one. SCF fails a run that a removed runner holds and does not say whether it holds
+   one, so Tervin removes none while it holds a run itself.
 2. Paste the id of a run that has not started and press **Look at this run**. Tervin offers it only
    where SCF says it is on one repository and the open project has that repository as a remote.
 3. Press **Lease it and file a Task**. SCF leases a run once, and Tervin holds one at a time.

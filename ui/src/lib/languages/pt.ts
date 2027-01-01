@@ -455,8 +455,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Objetivo",
   "scf.start.description": "Descrição",
   "scf.start.criteria": "Critérios de aceitação",
-  "scf.start.needsTask":
-    "O SCF executa os seus gates numa tarefa do seu próprio board, e um token que inicia Runs não a pode criar. Escolher a tarefa SCF a que esta Run se destina; se não houver nenhuma, criá-la primeiro no SCF. O seu id também é enviado.",
   "scf.start.readBoard": "Ler o board do SCF",
   "scf.start.pick": "Tarefas no board do SCF",
   "scf.start.taskId": "Id da tarefa SCF",

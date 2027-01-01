@@ -607,7 +607,10 @@ through `scf::request`, which sends it once: a success read in part, a server er
 connection is `Unseen` and never repeated, because the request may have been carried out. What was on
 the screen is named by a digest; the host reads the gate, or composes the Task's text, again at the
 press and sends nothing where the digest differs. A digest is good for one press, and nothing is sent
-for a gate or a Task that has a request on its way already. A success counts only where it names the
+for a gate or a Task that has a request on its way already. A decision also carries the `revision` of that second
+read, which SCF compares again (#1071); an SCF that names none gets none. A start may leave the SCF task out, and the
+link keeps the one SCF made. What an older SCF does not say (who may decide, whether a vote counted) is drawn as
+unsaid. A success counts only where it names the
 approval, or carries a run's id. The deciding
 token is the one credential Tervin takes from a paste. It is in `Desk`, in memory, for one server: a
 variable would hand it to every agent in a pane, and an agent could then approve its own gate. The
@@ -675,7 +678,8 @@ the run that was shown, and only where SCF's board task for it names one reposit
 open project is. The lease becomes a Task: SCF's text is its body, the launch sheet shows it, the
 worktree starts at SCF's commit, and only a person's launch carries it. The lease token is in `Runner`,
 in memory, and dies with the process; a `flock`ed file (`scf-lease`) allows one lease over every
-window and tells a lease whose window closed from one that is held. What is kept is a `scf.lease.` row
+window and tells a lease whose window closed from one that is held. Removing a runner takes that same file while it is
+sent, whichever runner it is: SCF voids the lease of a removed one and names no lease in its list (#1071). What is kept is a `scf.lease.` row
 in `kv` with the last words said of it, and a lease that ends any other way than by a result is "lease
 lost", never a failed Task. `Live::take` names every field of an event that is sent: a tool's name and
 kind, a decision, counts. An event is `gated` only for a decision Tervin's arbiter made or a call the

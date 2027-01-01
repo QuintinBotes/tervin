@@ -28,6 +28,15 @@ marked superseded. Each entry below says what a person who used one of them does
 - In every project, what happened on another computer is no longer posted to Slack, because Tervin cannot tell its project.
 - It does not reach an agent you start in a terminal, one in a container, Orbit or a partner.
 
+### Start an SCF run from any Task, and safer approvals
+
+- Start in SCF no longer needs a task on SCF's board first: name none and SCF makes one (#1071). You can still pick one.
+- An answer to an SCF approval says which version you read. If it changed in that moment, SCF refuses it, and Tervin sends
+  nothing more and asks you to read it again.
+- An approval shows its votes and which of them SCF counted, and why SCF would not take yours.
+- Board, SCF, Run lists the runners you registered in SCF and removes one, but never while Tervin holds a run.
+- An older SCF has none of this. It still works as before, and Tervin says what that SCF does not tell it.
+
 ### A Claude Code that did not load Tervin's checks is stopped
 
 - Claude Code ignores a whole settings file with one wrong value in it, and says nothing. It then ran commands with

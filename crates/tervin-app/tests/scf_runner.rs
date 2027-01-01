@@ -1,6 +1,6 @@
 //! Tervin as SCF's local runner (#328): registering, one lease and its ends, the events and the
 //! result, against a hand-written HTTP/1.1 server on `127.0.0.1` shaped as SCF's `runner.py`,
-//! `agent.py` and `board.py` answer at `30de54b0f`, real git repositories, and a scripted local
+//! `agent.py` and `board.py` answer at `30de54b0f`, and listing and removing at `ef043a9cd`, real git repositories, and a scripted local
 //! agent over a real pipe. Nothing here reaches a real SCF server or a paid agent.
 
 #[path = "support/scf_server.rs"]
@@ -69,6 +69,8 @@ struct Scf {
     run: Value,
     task: Value,
     register: Act,
+    list: Act,
+    remove: Act,
     lease: Act,
     renew: Act,
     events: Act,
@@ -94,12 +96,23 @@ impl Scf {
                 201,
                 json!({"id": RUNNER, "name": "Tervin", "observed_by": "external-runner:7777"}),
             ),
+            list: Act::Json(
+                200,
+                json!([listed(OTHER, "Tervin"), listed(RUNNER, "Tervin")]),
+            ),
+            remove: nothing(),
             lease: Act::Json(200, leased(base_commit)),
             renew: Act::Json(200, json!({ "expires_at": soon(300) })),
             events: nothing(),
             result: nothing(),
         }))
     }
+}
+
+const OTHER: &str = "66666666-2222-4333-8444-555555555555";
+
+fn listed(id: &str, name: &str) -> Value {
+    json!({"id": id, "name": name, "observed_by": format!("external-runner:{id}")})
 }
 
 fn leased(base_commit: &str) -> Value {
@@ -119,6 +132,8 @@ fn answering(scf: &Arc<Mutex<Scf>>) -> Server {
         let scf = scf.lock().unwrap();
         let path = line.split(' ').nth(1).unwrap();
         match path.rsplit('/').next().unwrap() {
+            "registrations" if line.starts_with("GET ") => scf.list.clone(),
+            _ if line.starts_with("DELETE /runner/registrations/") => scf.remove.clone(),
             "registrations" => scf.register.clone(),
             "leases" => scf.lease.clone(),
             "renew" => scf.renew.clone(),
@@ -409,6 +424,149 @@ async fn a_runner_scf_no_longer_knows_is_forgotten_so_it_can_be_registered_again
         taken.sent.words
     );
     assert_eq!(window.host().state().unwrap().registered, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn runners_are_listed_and_one_is_removed_by_a_press() {
+    let window = Window::new();
+    window.register().await;
+    let host = window.host();
+    let list = host.runners().await.unwrap();
+    let seen: Vec<_> = list
+        .runners
+        .iter()
+        .map(|r| (r.id.as_str(), r.here))
+        .collect();
+    assert_eq!(seen, [(OTHER, false), (RUNNER, true)]);
+
+    // One that was not listed, or not as shown, is not removed.
+    assert!(host.remove_runner(TASK, &list.digest).await.is_err());
+    assert!(host.remove_runner(OTHER, "x").await.is_err());
+    assert!(host.remove_runner("../leases", &list.digest).await.is_err());
+    let removals = || {
+        let seen = window.server.seen().into_iter();
+        seen.filter(|s| s.line.starts_with("DELETE "))
+            .collect::<Vec<_>>()
+    };
+    assert!(removals().is_empty());
+
+    let (one, two) = tokio::join!(
+        host.remove_runner(OTHER, &list.digest),
+        host.remove_runner(OTHER, &list.digest)
+    );
+    assert!(one.is_ok() != two.is_ok(), "{one:?} {two:?}");
+    assert_eq!(one.or(two).unwrap().state, SentState::Recorded);
+    let sent = removals();
+    assert_eq!(sent.len(), 1, "two presses are one request");
+    assert_eq!(
+        sent[0].line,
+        format!("DELETE /runner/registrations/{OTHER} HTTP/1.1")
+    );
+    assert!(sent[0].head.contains(&format!("Bearer {START}")));
+    assert_eq!(sent[0].body, "");
+    assert!(host.state().unwrap().registered.is_some(), "this one stays");
+
+    // The same list still removes the next, which is this Tervin's and is forgotten here.
+    let sent = host.remove_runner(RUNNER, &list.digest).await.unwrap();
+    assert!(sent.words.contains("register again"), "{}", sent.words);
+    assert!(host.state().unwrap().registered.is_none());
+    let rows = window.intents();
+    for what in [
+        "list SCF runners at ",
+        &format!("remove SCF runner {OTHER} at "),
+    ] {
+        assert!(
+            rows.iter().any(|(intent, _)| intent.starts_with(what)),
+            "{rows:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_registration_is_forgotten_only_where_scf_says_the_runner_is_gone() {
+    let window = Window::new();
+    window.register().await;
+    let host = window.host();
+    for (answer, state, kept) in [
+        (detail(404, "Not Found"), SentState::Refused, true),
+        (detail(403, "missing permission"), SentState::Refused, true),
+        (detail(500, "down"), SentState::Unseen, true),
+        (Act::Json(200, json!({})), SentState::Unseen, true),
+        (detail(404, "runner not found"), SentState::Refused, false),
+    ] {
+        window.scf.lock().unwrap().remove = answer;
+        let list = host.runners().await.unwrap();
+        let sent = host.remove_runner(RUNNER, &list.digest).await.unwrap();
+        assert_eq!(sent.state, state, "{}", sent.words);
+        assert_eq!(
+            host.state().unwrap().registered.is_some(),
+            kept,
+            "{}",
+            sent.words
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_scf_that_lists_no_runners_is_said_to_be_that() {
+    let window = Window::new();
+    for (answer, said) in [
+        (
+            detail(405, "Method Not Allowed"),
+            "older than its list of runners",
+        ),
+        (detail(404, "Not Found"), "not switched on in this SCF"),
+        (
+            Act::Json(200, json!({"runners": []})),
+            "not answer with a list",
+        ),
+        (
+            Act::Json(200, json!([{"id": "x", "name": "y"}])),
+            "not answer with a list",
+        ),
+    ] {
+        window.scf.lock().unwrap().list = answer;
+        let why = window.host().runners().await.unwrap_err();
+        assert!(why.contains(said), "{why}");
+    }
+    window.scf.lock().unwrap().list = Act::Json(200, json!([]));
+    assert!(window.host().runners().await.unwrap().runners.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_runner_is_removed_while_tervin_holds_a_run() {
+    let window = Window::new();
+    let task = window.take().await;
+    let list = window.host().runners().await.unwrap();
+    for runner in [RUNNER, OTHER] {
+        let why = window.host().remove_runner(runner, &list.digest).await;
+        let why = why.unwrap_err();
+        assert!(why.contains("Tervin holds an SCF run"), "{why}");
+    }
+    let removed = |w: &Window| {
+        w.server
+            .seen()
+            .iter()
+            .any(|s| s.line.starts_with("DELETE "))
+    };
+    assert!(!removed(&window));
+    assert_eq!(window.lease(&task).state, LeaseState::Held);
+
+    // Given back, it may go; and while a removal is out, nothing is leased.
+    let sheet = window.host().result_sheet(&task).unwrap();
+    window.host().give_back(&task, &sheet.digest).await.unwrap();
+    window.scf.lock().unwrap().remove = Act::Slow(Duration::from_millis(400), Box::new(nothing()));
+    let list = window.host().runners().await.unwrap();
+    let sheet = window.host().look(RUN).await.unwrap();
+    let host = window.host();
+    let lease = async {
+        window.until("the removal is out", removed).await;
+        host.lease(RUN, &sheet.digest).await
+    };
+    let (gone, leased) = tokio::join!(host.remove_runner(RUNNER, &list.digest), lease);
+    assert_eq!(gone.unwrap().state, SentState::Recorded);
+    assert!(leased.is_err());
+    assert_eq!(window.asked("/leases").len(), 1, "the first one's only");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1711,6 +1869,8 @@ fn nothing_but_the_window_registers_leases_or_sends() {
             "scf_lease_",
             "scf_result_",
             "scf_runner_register",
+            "scf_runner_list",
+            "scf_runner_remove",
         ] {
             assert!(!text.contains(word), "{name} names {word}");
         }
@@ -1760,6 +1920,7 @@ async fn a_runner_asks_scf_nothing_for_a_project_it_is_off_for() {
         .unwrap();
     let sheet = window.host().look(RUN).await.unwrap();
     let shown = window.host().state().unwrap().digest;
+    let list = window.host().runners().await.unwrap();
     window.switch(&window.root, false).unwrap();
     let before = window.server.seen().len();
     let refused = [
@@ -1767,6 +1928,12 @@ async fn a_runner_asks_scf_nothing_for_a_project_it_is_off_for() {
         window.host().look(RUN).await.err(),
         window.host().lease(RUN, &sheet.digest).await.err(),
         window.host().ask(&task).await.err(),
+        window.host().runners().await.err(),
+        window
+            .host()
+            .remove_runner(RUNNER, &list.digest)
+            .await
+            .err(),
     ];
     for why in refused {
         let why = why.expect("SCF was asked");

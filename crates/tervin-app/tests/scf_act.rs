@@ -1,7 +1,7 @@
 //! Acting on SCF from Tervin (spec 042 US4): the one bounded request, an approval answered and a
 //! run started, against a hand-written HTTP/1.1 server on `127.0.0.1` that records each
 //! request's line, headers and body. The answers are shaped as SCF's `approvals.py` and
-//! `agent.py` write them at `30de54b0f`. Nothing here reaches a real SCF server.
+//! `agent.py` write them at `30de54b0f`, and for what #1071 added at `ef043a9cd`. Nothing here reaches a real SCF server.
 
 #[path = "support/scf_server.rs"]
 mod scf_server;
@@ -185,6 +185,9 @@ struct Gate {
     enforceable: bool,
     cannot_decide: Value,
     context: Arc<Mutex<Value>>,
+    /// What the approval itself has more of than an older SCF's.
+    more: Value,
+    votes: Act,
     decision: Act,
 }
 
@@ -201,6 +204,8 @@ fn gate() -> Gate {
             "details_missing": null,
             "available_actions": ["approve", "reject", "request_changes", "escalate"],
         }))),
+        more: json!({}),
+        votes: Act::Json(200, json!([])),
         decision: Act::Json(200, resolved("approved")),
     }
 }
@@ -221,14 +226,23 @@ impl Gate {
             if path.ends_with("/decision") {
                 return gate.decision.clone();
             }
+            if path.ends_with("/decisions") {
+                return gate.votes.clone();
+            }
             if path.ends_with("/context") {
                 return Act::Json(200, gate.context.lock().unwrap().clone());
             }
             if path.starts_with("/approvals?") {
                 let mut row = row;
-                row["cannot_decide"] = gate.cannot_decide.clone();
+                // Not a word of it, where the test says so.
+                if gate.cannot_decide != "unsaid" {
+                    row["cannot_decide"] = gate.cannot_decide.clone();
+                }
                 return Act::Json(200, json!([row]));
             }
+            let mut row = row;
+            let more = gate.more.as_object().unwrap().clone();
+            row.as_object_mut().unwrap().extend(more);
             Act::Json(200, row)
         })
     }
@@ -295,7 +309,7 @@ impl Window {
 
 fn decisions(server: &Server) -> Vec<Seen> {
     let seen = server.seen().into_iter();
-    seen.filter(|s| s.line.contains("/decision")).collect()
+    seen.filter(|s| s.line.contains("/decision ")).collect()
 }
 
 #[tokio::test]
@@ -356,6 +370,130 @@ async fn an_approval_that_changed_since_it_was_shown_is_not_sent() {
     let last = w.rows().pop().unwrap();
     assert!(last.0.ends_with("(not sent)"), "{}", last.0);
     assert_eq!(last.1, Outcome::Failed);
+}
+
+#[tokio::test]
+async fn the_revision_that_was_read_goes_with_the_answer_and_a_change_scf_caught_is_sent_once() {
+    let mut gate = gate();
+    let revision = "a".repeat(64);
+    gate.context.lock().unwrap()["revision"] = json!(revision);
+    gate.decision = detail_of(
+        "approval_changed: what this approval shows is not what was decided on; read it again",
+    );
+    let server = gate.serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    let sent = w.press("approve", None, &read.digest).await.unwrap();
+    assert_eq!(sent.state, SentState::Refused);
+    assert!(
+        sent.words.starts_with(
+            "Refused. This approval changed in SCF after you read it, so SCF recorded no answer. \
+             Read it again before you answer."
+        ),
+        "{}",
+        sent.words
+    );
+    let body: Value = serde_json::from_str(&decisions(&server)[0].body).unwrap();
+    assert_eq!(body["revision"], json!(revision));
+    // The press is spent: what was read answers nothing more, until it is read again.
+    assert!(w.press("approve", None, &read.digest).await.is_err());
+    assert_eq!(decisions(&server).len(), 1);
+    let read = w.open().await.unwrap();
+    w.press("approve", None, &read.digest).await.unwrap();
+    assert_eq!(decisions(&server).len(), 2);
+}
+
+fn detail_of(words: &str) -> Act {
+    Act::Json(409, json!({ "detail": words }))
+}
+
+#[tokio::test]
+async fn who_may_decide_is_read_from_the_approval_then_the_list_and_is_unsaid_where_neither_says() {
+    // `null` and a sentence are the two things SCF says; nothing and anything else are neither.
+    let none = json!({});
+    for (on_it, in_list, why, unsaid) in [
+        (
+            json!({"cannot_decide": "It is yours."}),
+            Value::Null,
+            Some("It is yours."),
+            false,
+        ),
+        (
+            json!({"cannot_decide": null}),
+            json!("The list."),
+            None,
+            false,
+        ),
+        (none.clone(), json!("The list."), Some("The list."), false),
+        (none.clone(), Value::Null, None, false),
+        (none, json!("unsaid"), None, true),
+        (json!({"cannot_decide": true}), Value::Null, None, true),
+    ] {
+        let lists = on_it == json!({});
+        let server = Gate {
+            more: on_it.clone(),
+            cannot_decide: in_list.clone(),
+            ..gate()
+        }
+        .serve();
+        let w = Window::on(&server);
+        let read = w.open().await.unwrap();
+        assert_eq!(
+            (read.cannot_decide.as_deref(), read.decider_unsaid),
+            (why, unsaid),
+            "{on_it} {in_list}"
+        );
+        assert_eq!(read.actions.is_empty(), why.is_some());
+        let asked = server.seen().iter().any(|s| s.line.contains("/approvals?"));
+        assert_eq!(
+            asked, lists,
+            "the list is asked only where the approval does not say"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_vote_is_said_to_count_only_where_scf_says_so() {
+    let vote = |more: Value| {
+        let mut vote = json!({"id": FACT, "approval_request_id": GATE, "approver_user_id": TASK,
+                              "decision": "approve", "note": format!("echo {DECIDE}")});
+        vote.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        vote
+    };
+    let votes = json!([
+        vote(json!({"counted": true})),
+        vote(json!({"counted": false})),
+        vote(json!({}))
+    ]);
+    let server = Gate {
+        votes: Act::Json(200, votes),
+        ..gate()
+    }
+    .serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    let counted: Vec<_> = read.votes.iter().map(|v| v.get("counted")).collect();
+    assert_eq!(counted, [Some(&json!(true)), Some(&json!(false)), None]);
+    assert_eq!(read.votes[0]["note"], "echo <token>");
+    assert_eq!(read.votes_unread, None);
+
+    // Not read is not "none", and it takes no answer away.
+    let mut other = vote(json!({}));
+    other["approval_request_id"] = json!(FACT);
+    for votes in [
+        Act::Json(404, json!({"detail": "Not Found"})),
+        Act::Json(200, json!({"votes": []})),
+        Act::Json(200, json!([other])),
+    ] {
+        let server = Gate { votes, ..gate() }.serve();
+        let w = Window::on(&server);
+        let read = w.open().await.unwrap();
+        assert!(read.votes.is_empty() && read.votes_unread.is_some());
+        let sent = w.press("approve", None, &read.digest).await.unwrap();
+        assert_eq!(sent.state, SentState::Recorded);
+    }
 }
 
 #[tokio::test]
@@ -689,6 +827,15 @@ impl Window {
     }
 
     async fn start(&self, card: &work::TaskCard, shown: &str) -> Result<Sent, String> {
+        self.start_for(card, Some(TASK), shown).await
+    }
+
+    async fn start_for(
+        &self,
+        card: &work::TaskCard,
+        named: Option<&str>,
+        shown: &str,
+    ) -> Result<Sent, String> {
         let (task, criteria) = (&card.task, &card.criteria);
         scf::start(
             &self.store,
@@ -697,7 +844,7 @@ impl Window {
             task,
             criteria,
             REMOTE,
-            TASK,
+            named,
             shown,
             env,
             no_login,
@@ -769,6 +916,83 @@ async fn what_the_start_sheet_shows_is_the_body_that_is_sent_and_nothing_else_is
 }
 
 #[tokio::test]
+async fn a_start_that_names_no_scf_task_sends_none_and_keeps_the_one_scf_made() {
+    let answers = [
+        Act::Json(
+            202,
+            json!({"run_id": RUN, "workflow_run_id": GATE, "task_id": TASK}),
+        ),
+        Act::Json(202, json!({"run_id": RUN, "task_id": null})),
+        Act::Raw(String::new()),
+        Act::Json(202, json!({"run_id": RUN, "task_id": "queued"})),
+    ];
+    let server = serve(move |_, before| answers[before].clone());
+    let w = Window::on(&server);
+    let mut sent = Vec::new();
+    let mut tasks = Vec::new();
+    for _ in 0..4 {
+        let card = a_card("Every call goes through it.");
+        let sheet = w.sheet(&card).unwrap();
+        sent.push(w.start_for(&card, None, &sheet.digest).await.unwrap());
+        tasks.push(w.link(&card).unwrap().scf_task_id);
+        let seen = server.seen().pop().unwrap();
+        let body: Value = serde_json::from_str(&seen.body).unwrap();
+        assert_eq!(body, sheet.body, "the sheet's text and no task");
+    }
+    assert_eq!(tasks, [Some(TASK.to_string()), None, None, None]);
+    assert!(sent[0]
+        .words
+        .contains(&format!("Its task on SCF's board is {TASK}.")));
+    assert!(sent[1].words.contains("SCF named no task for it."));
+    for unseen in &sent[2..] {
+        assert_eq!(unseen.state, SentState::Unseen);
+        assert!(unseen.words.contains("Look on SCF's board"), "{unseen:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_refusals_of_a_start_with_no_task_are_said_in_plain_words() {
+    let scfs = [
+        "governed_run_requires_task: create one with POST /board/tasks and send its id as task_id",
+        "workspace 1 has no project to attach this to; create a project first, or supply an explicit project_id",
+        "governed_run_active",
+    ];
+    let plain = [
+        "Refused. This SCF makes no task for the run: it is an older one, or the token belongs to no person.",
+        "Refused. SCF has no project to make the run's task in.",
+        "Refused. SCF answered HTTP 409: governed_run_active",
+    ];
+    let server = serve(move |_, before| Act::Json(409, json!({ "detail": scfs[before] })));
+    let w = Window::on(&server);
+    for (scfs, plain) in scfs.iter().zip(plain) {
+        let card = a_card("");
+        let sheet = w.sheet(&card).unwrap();
+        let sent = w.start_for(&card, None, &sheet.digest).await.unwrap();
+        assert_eq!(sent.state, SentState::Refused);
+        assert!(sent.words.starts_with(plain), "{}", sent.words);
+        assert!(
+            sent.words.ends_with(scfs),
+            "SCF's own are kept: {}",
+            sent.words
+        );
+        assert!(w.link(&card).is_none(), "nothing was started");
+    }
+    assert_eq!(server.seen().len(), 3, "none is sent again");
+}
+
+#[test]
+fn a_link_kept_before_a_start_could_name_no_task_is_still_read() {
+    let store = block_engine::Store::open_in_memory().unwrap();
+    let kept = json!({"server": "https://scf.test", "scf_task_id": TASK, "run_id": RUN,
+                      "workflow_run_id": null, "at": "2026-12-24T09:00:00Z"});
+    store.kv_set("scf.run.tk-1", &kept.to_string()).unwrap();
+    assert_eq!(
+        scf::links(&store)["tk-1"].scf_task_id.as_deref(),
+        Some(TASK)
+    );
+}
+
+#[tokio::test]
 async fn a_task_edited_since_the_sheet_was_read_is_not_sent() {
     let server = serve(|_, _| Act::Json(202, json!({"run_id": RUN})));
     let w = Window::on(&server);
@@ -785,7 +1009,7 @@ async fn a_task_edited_since_the_sheet_was_read_is_not_sent() {
         &card.task,
         &card.criteria,
         REMOTE,
-        "../approvals",
+        Some("../approvals"),
         "x",
         env,
         no_login,
@@ -1082,7 +1306,7 @@ async fn a_start_switched_off_while_its_token_is_read_is_not_sent() {
         &card.task,
         &card.criteria,
         REMOTE,
-        TASK,
+        None,
         &sheet.digest,
         |_| None,
         login,

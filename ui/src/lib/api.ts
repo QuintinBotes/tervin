@@ -2782,6 +2782,12 @@ export interface ScfApproval {
   context: Record<string, unknown>;
   /** Why SCF would refuse this token's answer, in SCF's words. */
   cannot_decide: string | null;
+  /** SCF said neither that this token may answer nor that it may not. */
+  decider_unsaid: boolean;
+  /** SCF's votes, whole. An older SCF gives none a `counted`. */
+  votes: Array<Record<string, unknown>>;
+  /** Why the votes could not be read, which is not the same as none. */
+  votes_unread: string | null;
   /** Whether a deciding token was held for the read. */
   held: boolean;
   actions: ScfAction[];
@@ -2946,14 +2952,14 @@ export const mcpChoiceFound = (name: string, source: string) =>
 export const mcpRegistryRead = (address: string, words: string) =>
   invoke<McpRegistryPage>("mcp_registry_read", { address, words });
 
-/** One press, two or three reads of SCF, one Ledger row. */
+/** One press, three or four reads of SCF, one Ledger row. */
 export const scfApproval = (id: string) => invoke<ScfApproval>("scf_approval", { id });
 
 /** One person's press: at most one decision sent. `shown` is the digest of the read on screen. */
 export const scfDecide = (id: string, action: ScfAction, note: string | null, shown: string) =>
   invoke<ScfSent>("scf_decide", { id, action, note, shown });
 
-/** What Start in SCF would send for one Task, whole but for the SCF task the person names. */
+/** What Start in SCF would send for one Task, whole but for an SCF task the person may name. */
 export interface ScfStartSheet {
   server: string;
   body: {
@@ -2969,7 +2975,8 @@ export interface ScfStartSheet {
 /** What SCF was last asked to run for one Task. */
 export interface ScfLink {
   server: string;
-  scf_task_id: string;
+  /** The one the person named, or the one SCF made where they named none. */
+  scf_task_id: string | null;
   /** The last run SCF said it accepted, and null where it has said so of none. */
   run_id: string | null;
   workflow_run_id: string | null;
@@ -2982,8 +2989,11 @@ export interface ScfLink {
 export const scfStartSheet = (taskId: string) =>
   invoke<ScfStartSheet>("scf_start_sheet", { taskId });
 
-/** One person's press: one request, and only of the sheet whose digest is handed back. */
-export const scfStart = (taskId: string, scfTaskId: string, shown: string) =>
+/**
+ * One person's press: one request, and only of the sheet whose digest is handed back. With no SCF
+ * task named, SCF makes one.
+ */
+export const scfStart = (taskId: string, scfTaskId: string | null, shown: string) =>
   invoke<ScfSent>("scf_start", { taskId, scfTaskId, shown });
 
 /** Tervin as a runner of the saved SCF server (#328), before anything is pressed. */
@@ -3046,6 +3056,20 @@ export interface ScfResultSheet {
 export const scfRunnerState = () => invoke<ScfRunnerState>("scf_runner_state");
 
 export const scfRunnerRegister = (shown: string) => invoke<ScfSent>("scf_runner_register", { shown });
+
+/** The runners SCF has for this token's person. `here` is the one this Tervin registered. */
+export interface ScfRunnerList {
+  server: string;
+  runners: Array<{ id: string; name: string; observed_by: string; here: boolean }>;
+  digest: string;
+}
+
+/** One press, one read of SCF. */
+export const scfRunnerList = () => invoke<ScfRunnerList>("scf_runner_list");
+
+/** One person's press: a runner that was listed is removed, which ends a run it holds. */
+export const scfRunnerRemove = (runnerId: string, shown: string) =>
+  invoke<ScfSent>("scf_runner_remove", { runnerId, shown });
 
 /** Reads one run and its board task. Nothing is leased. */
 export const scfLeaseLook = (runId: string) => invoke<ScfLeaseSheet>("scf_lease_look", { runId });

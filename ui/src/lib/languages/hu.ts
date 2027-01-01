@@ -447,8 +447,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Célkitűzés",
   "scf.start.description": "Leírás",
   "scf.start.criteria": "Elfogadási kritériumok",
-  "scf.start.needsTask":
-    "Az SCF a kapuit a saját boardján lévő taskon futtatja, és a futást indító token nem biztos, hogy hozhat létre ilyet. Válaszd ki azt az SCF-taskot, amelyhez ez a futás tartozik; ha nincs ilyen, előbb hozd létre az SCF-ben. Az azonosítója is elmegy.",
   "scf.start.readBoard": "SCF boardjának beolvasása",
   "scf.start.pick": "Taskok az SCF boardján",
   "scf.start.taskId": "SCF-task azonosítója",

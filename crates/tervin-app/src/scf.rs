@@ -987,6 +987,13 @@ pub struct Approval {
     pub context: Value,
     /// Why SCF would refuse this token's answer, in SCF's words.
     pub cannot_decide: Option<String>,
+    /// SCF said neither that this token may answer nor that it may not, as an older one does not.
+    pub decider_unsaid: bool,
+    /// SCF's votes on it, whole. Not in the digest: they are not what is decided on, and a read
+    /// of them that fails takes no answer away.
+    pub votes: Vec<Value>,
+    /// Why the votes could not be read, which is not the same as none.
+    pub votes_unread: Option<String>,
     /// Whether a deciding token was held for the read.
     pub held: bool,
     /// The answers offered: SCF's `available_actions`, without Approve where SCF says the
@@ -1071,8 +1078,12 @@ async fn read_gate(
         ));
     }
     let pending = approval["status"] == "pending";
-    // SCF says who may decide only in its list, for the token that asks.
-    let cannot_decide = if held && pending {
+    // SCF says who may decide for the token that asks, and an older one only in its list.
+    let said = if !(held && pending) {
+        Some(Value::Null)
+    } else if let Some(said) = approval.get("cannot_decide") {
+        Some(said.clone())
+    } else {
         let mut path = "/approvals?status=pending".to_string();
         for name in ["gate_type", "project_id"] {
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -1086,11 +1097,14 @@ async fn read_gate(
             .as_array()
             .and_then(|rows| rows.iter().find(|row| named(row, "id")));
         match row {
-            Some(row) => word(row, "cannot_decide"),
+            Some(row) => row.get("cannot_decide").cloned(),
             None => Some("SCF's list of pending approvals did not name this one.".into()),
         }
-    } else {
-        None
+    };
+    let (cannot_decide, decider_unsaid) = match said {
+        Some(Value::String(why)) => (Some(why), false),
+        Some(Value::Null) => (None, false),
+        _ => (None, true),
     };
     let offered = context["available_actions"].as_array();
     let missing = !context["details_missing"].is_null();
@@ -1110,9 +1124,31 @@ async fn read_gate(
         approval,
         context,
         cannot_decide,
+        decider_unsaid,
+        votes: Vec::new(),
+        votes_unread: None,
         held,
         actions,
     })
+}
+
+/// SCF's votes on one approval, or why they could not be read.
+async fn read_votes(
+    base: &str,
+    id: &str,
+    token: &str,
+    secrets: &[&str],
+) -> Result<Vec<Value>, String> {
+    let path = format!("/approvals/{id}/decisions");
+    let said = get(Feature::Scf, base, &path, token, secrets).await;
+    let about = |vote: &Value| {
+        let of = vote["approval_request_id"].as_str();
+        of.is_some_and(|of| of.eq_ignore_ascii_case(id))
+    };
+    match said.map_err(|(_, why)| why)? {
+        Value::Array(votes) if votes.iter().all(about) => Ok(votes),
+        _ => Err("SCF did not answer with this approval's votes.".into()),
+    }
 }
 
 /// Read one approval for a person to look at: with the deciding token where one is held, and
@@ -1137,7 +1173,17 @@ pub async fn approval(
     may.now()?;
     let secrets = [using.as_str(), start.as_deref().unwrap_or_default()];
     let started_at = tervin_core::now();
-    let read = read_gate(may, &url, id, &using, deciding.is_some(), &secrets).await;
+    let mut read = read_gate(may, &url, id, &using, deciding.is_some(), &secrets).await;
+    if let Ok(read) = &mut read {
+        let votes = match may.now() {
+            Ok(()) => read_votes(&url, id, &using, &secrets).await,
+            Err(why) => Err(why),
+        };
+        match votes {
+            Ok(votes) => read.votes = votes,
+            Err(why) => read.votes_unread = Some(why),
+        }
+    }
     let outcome = match &read {
         Ok(_) => Outcome::Ok,
         Err((outcome, _)) => *outcome,
@@ -1167,6 +1213,12 @@ impl Sent {
             refused: None,
         }
     }
+
+    /// Say a refusal in plain words, before SCF's own.
+    fn plainly(&mut self, plain: &str) {
+        let scfs = self.words.trim_start_matches("Refused. ");
+        self.words = format!("Refused. {plain} {scfs}");
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1186,9 +1238,11 @@ pub(crate) struct Act<'a> {
     pub feature: Feature,
     /// The Ledger's words: ids and the host, never the text sent.
     pub intent: String,
+    pub method: reqwest::Method,
     pub base: &'a str,
     pub path: String,
     pub token: &'a str,
+    /// `Null` is no body at all.
     pub body: Value,
     pub secrets: &'a [&'a str],
     /// Whether a success, its status and body, is about what was asked. One that is not says
@@ -1220,14 +1274,13 @@ pub(crate) async fn act(
         let said = " (answer not seen)".to_string();
         (Outcome::Unobserved, said, sent(SentState::Unseen, words))
     };
-    let post = reqwest::Method::POST;
     let answer = request(
         act.feature,
-        post,
+        act.method,
         act.base,
         &act.path,
         act.token,
-        Some(&act.body),
+        Some(&act.body).filter(|body| !body.is_null()),
         act.secrets,
     )
     .await;
@@ -1345,12 +1398,17 @@ pub async fn decide(
     ) {
         body["fact_ids"] = facts.iter().map(|f| f["fact_id"].clone()).collect();
     }
+    // Of the same read, so SCF refuses an answer to anything else. An older SCF names none.
+    if let Some(revision) = now.context["revision"].as_str().filter(|r| !r.is_empty()) {
+        body["revision"] = revision.into();
+    }
     let answer = act(
         store,
         Some(may),
         Act {
             feature: Feature::Scf,
             intent,
+            method: reqwest::Method::POST,
             base: &url,
             path: format!("/approvals/{id}/decision"),
             token: &deciding,
@@ -1365,7 +1423,18 @@ pub async fn decide(
         },
     )
     .await?;
-    Ok(answer.map_or_else(|sent| sent, |said| recorded(action, &now.approval, &said)))
+    Ok(match answer {
+        Ok(said) => recorded(action, &now.approval, &said),
+        Err(mut sent) => {
+            if sent.refused == Some(409) && sent.words.contains("approval_changed") {
+                sent.plainly(
+                    "This approval changed in SCF after you read it, so SCF recorded no answer. \
+                     Read it again before you answer.",
+                );
+            }
+            sent
+        }
+    })
 }
 
 /// SCF's resolution in words. "In SCF" in every one: SCF recorded it, and SCF enforces it.
@@ -1390,7 +1459,7 @@ fn recorded(action: &str, approval: &Value, said: &Value) -> Sent {
 
 // ------------------------------------------------------------------ one run started
 
-/// What a press of Start in SCF would send, whole but for the SCF task the person then names.
+/// What a press of Start in SCF would send, whole but for an SCF task the person may then name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StartSheet {
     pub server: String,
@@ -1403,7 +1472,8 @@ pub struct StartSheet {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Link {
     pub server: String,
-    pub scf_task_id: String,
+    /// The one the person named, or the one SCF made where they named none.
+    pub scf_task_id: Option<String>,
     /// The last run SCF said it accepted, absent where it has said so of none.
     pub run_id: Option<String>,
     pub workflow_run_id: Option<String>,
@@ -1485,7 +1555,8 @@ pub fn start_sheet(
     Ok(sheet)
 }
 
-/// Start one run from `task`: one press, one request, and only of the text that was shown.
+/// Start one run from `task`: one press, one request, and only of the text that was shown. With no
+/// `scf_task_id`, SCF makes a task on its own board for it, which it does for a person's token only.
 #[allow(
     clippy::too_many_arguments,
     reason = "the press's own words, and the seams scf_act.rs swaps"
@@ -1497,12 +1568,12 @@ pub async fn start(
     task: &Task,
     criteria: &[Criterion],
     remote: Option<&str>,
-    scf_task_id: &str,
+    scf_task_id: Option<&str>,
     shown: &str,
     env: impl Fn(&str) -> Option<String>,
     login: impl Fn(&str) -> Result<LoginVar, String>,
 ) -> Result<Sent, String> {
-    let scf_task_id = checked_id(scf_task_id)?;
+    let scf_task_id = scf_task_id.map(checked_id).transpose()?;
     let (url, name) = connection(store)?;
     let sheet = compose(url.clone(), task, criteria, remote)?;
     if sheet.digest != shown {
@@ -1515,11 +1586,13 @@ pub async fn start(
     let secret = token(&name, &env, &login)?;
     let _sending = desk.press(&format!("start:{}", task.id.as_str()), shown)?;
     let mut body = sheet.body;
-    body["task_id"] = scf_task_id.into();
+    if let Some(id) = scf_task_id {
+        body["task_id"] = id.into();
+    }
 
     let link = Link {
         server: url.clone(),
-        scf_task_id: scf_task_id.to_string(),
+        scf_task_id: scf_task_id.map(str::to_string),
         run_id: None,
         workflow_run_id: None,
         at: tervin_core::now(),
@@ -1552,6 +1625,7 @@ pub async fn start(
         Act {
             feature: Feature::Scf,
             intent: format!("start SCF run for {} at {}", task.key, host_of(&url)),
+            method: reqwest::Method::POST,
             base: &url,
             path: "/agent/runs".into(),
             token: &secret,
@@ -1560,8 +1634,9 @@ pub async fn start(
             ours: &|_, said| {
                 is_id(said, "run_id").is_some()
                     && (said["task_id"].is_null()
-                        || is_id(said, "task_id")
-                            .is_some_and(|about| about.eq_ignore_ascii_case(scf_task_id)))
+                        || is_id(said, "task_id").is_some_and(|about| {
+                            scf_task_id.is_none_or(|id| about.eq_ignore_ascii_case(id))
+                        }))
             },
         },
     )
@@ -1583,8 +1658,29 @@ pub async fn start(
     };
     let said = match answer {
         Ok(Ok(said)) => said,
-        Ok(Err(sent)) if sent.state == SentState::Unseen => return Ok(sent),
+        Ok(Err(mut sent)) if sent.state == SentState::Unseen => {
+            if scf_task_id.is_none() {
+                sent.words.push_str(
+                    " If it did, SCF made a task for it too. Look on SCF's board before you start \
+                     it again.",
+                );
+            }
+            return Ok(sent);
+        }
         Ok(Err(mut sent)) => {
+            if scf_task_id.is_none() && sent.refused == Some(409) {
+                if sent.words.contains("governed_run_requires_task") {
+                    sent.plainly(
+                        "This SCF makes no task for the run: it is an older one, or the token \
+                         belongs to no person. Open this again and pick a task on SCF's board.",
+                    );
+                } else if sent.words.contains("has no project") {
+                    sent.plainly(
+                        "SCF has no project to make the run's task in. Make one in SCF, then \
+                         start this again.",
+                    );
+                }
+            }
             sent.words.push_str(&undo());
             return Ok(sent);
         }
@@ -1593,10 +1689,18 @@ pub async fn start(
     let link = Link {
         run_id: is_id(&said, "run_id"),
         workflow_run_id: is_id(&said, "workflow_run_id"),
+        scf_task_id: link.scf_task_id.or_else(|| is_id(&said, "task_id")),
         ..link
     };
     let run = link.run_id.as_deref().unwrap_or_default();
     let mut words = format!("SCF accepted this as run {run}.");
+    match &link.scf_task_id {
+        Some(made) if scf_task_id.is_none() => {
+            words.push_str(&format!(" Its task on SCF's board is {made}."));
+        }
+        None => words.push_str(" SCF named no task for it."),
+        Some(_) => {}
+    }
     if link.workflow_run_id.is_some() {
         words.push_str(
             " SCF's gates come first: until they pass its agent has not started, and there are no \
@@ -2446,7 +2550,7 @@ pub async fn scf_start_sheet(
 pub async fn scf_start(
     state: State<'_, Arc<AppState>>,
     task_id: String,
-    scf_task_id: String,
+    scf_task_id: Option<String>,
     shown: String,
 ) -> CommandResult<Sent> {
     let state = state.inner().clone();
@@ -2462,7 +2566,7 @@ pub async fn scf_start(
                 &task,
                 &criteria,
                 remote.as_deref(),
-                &scf_task_id,
+                scf_task_id.as_deref(),
                 &shown,
                 |name| std::env::var(name).ok(),
                 tervin_core::binaries::login_env_var,

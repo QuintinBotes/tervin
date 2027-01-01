@@ -1987,6 +1987,8 @@ pub fn run() -> anyhow::Result<()> {
             scf::scf_unfollow,
             scf_runner::scf_runner_state,
             scf_runner::scf_runner_register,
+            scf_runner::scf_runner_list,
+            scf_runner::scf_runner_remove,
             scf_runner::scf_lease_look,
             scf_runner::scf_lease_take,
             scf_runner::scf_result_sheet,

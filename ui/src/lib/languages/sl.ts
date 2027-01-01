@@ -451,8 +451,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Cilj",
   "scf.start.description": "Opis",
   "scf.start.criteria": "Merila sprejemljivosti",
-  "scf.start.needsTask":
-    "SCF svoje zapore izvaja na tasku na lastnem boardu in žeton, ki zaganja, ga ne sme ustvariti. Izberite task SCF, ki mu je ta zagon namenjen; če ga ni, ga najprej ustvarite v SCF. Pošlje se tudi njegov id.",
   "scf.start.readBoard": "Preberi board SCF",
   "scf.start.pick": "Taski na boardu SCF",
   "scf.start.taskId": "Id taska SCF",

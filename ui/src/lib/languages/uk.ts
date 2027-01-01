@@ -451,8 +451,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Мета",
   "scf.start.description": "Опис",
   "scf.start.criteria": "Критерії приймання",
-  "scf.start.needsTask":
-    "SCF виконує свої гейти на task зі своєї дошки, а токен, що запускає виконання, не має права його створити. Оберіть task SCF, для якого цей запуск; якщо його немає, спершу створіть у SCF. Його id теж надсилається.",
   "scf.start.readBoard": "Прочитати дошку SCF",
   "scf.start.pick": "Tasks на дошці SCF",
   "scf.start.taskId": "Id task у SCF",

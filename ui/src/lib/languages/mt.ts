@@ -452,8 +452,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Għan",
   "scf.start.description": "Deskrizzjoni",
   "scf.start.criteria": "Kriterji ta' aċċettazzjoni",
-  "scf.start.needsTask":
-    "SCF iħaddem il-gates tiegħu fuq task fuq il-board tiegħu stess, u token li jibda runs forsi ma jistax joħloq wieħed. Agħżel it-task SCF li għalih hija din ir-run; jekk m'hemm l-ebda, l-ewwel oħolqu f'SCF. L-id tiegħu jintbagħat ukoll.",
   "scf.start.readBoard": "Aqra l-board ta' SCF",
   "scf.start.pick": "Tasks fuq il-board ta' SCF",
   "scf.start.taskId": "Id tat-task SCF",

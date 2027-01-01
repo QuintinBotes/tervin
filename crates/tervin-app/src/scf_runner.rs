@@ -1008,6 +1008,25 @@ pub struct RunnerState {
     pub digest: String,
 }
 
+/// One runner as SCF lists it. SCF does not say whether it holds a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedRunner {
+    pub id: String,
+    pub name: String,
+    pub observed_by: String,
+    /// The one registered from this Tervin's data.
+    pub here: bool,
+}
+
+/// The runners SCF has for the person whose token asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunnerList {
+    pub server: String,
+    pub runners: Vec<ListedRunner>,
+    /// Of the server and every runner, which a removal hands back.
+    pub digest: String,
+}
+
 /// A run as it was read, before it is leased.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LeaseSheet {
@@ -1145,6 +1164,7 @@ impl Host<'_> {
             Act {
                 feature: Feature::ScfRunner,
                 intent: format!("register Tervin as a runner at {}", host_of(&url)),
+                method: reqwest::Method::POST,
                 base: &url,
                 path: "/runner/registrations".into(),
                 token: &secret,
@@ -1172,6 +1192,134 @@ impl Host<'_> {
             ));
         }
         Ok(Sent::new(SentState::Recorded, words))
+    }
+
+    /// What a list is shown under, one runner at a time, so that each can be pressed once.
+    fn runner_key(url: &str, runner: &str) -> String {
+        format!("runner:{url}:{}", runner.to_ascii_lowercase())
+    }
+
+    /// Ask SCF which runners this token's person has registered.
+    pub async fn runners(&self) -> Result<RunnerList, String> {
+        let may = self.may_ask();
+        may.now()?;
+        let (url, name) = connection(self.store)?;
+        let secret = token(&name, self.env, self.login)?;
+        may.now()?;
+        let started_at = tervin_core::now();
+        let answer = request(
+            Feature::ScfRunner,
+            reqwest::Method::GET,
+            &url,
+            "/runner/registrations",
+            &secret,
+            None,
+            &[&secret],
+        )
+        .await;
+        let own = registration(self.store, &url).map(|own| own.id);
+        let row = |said: &Value| {
+            let id = checked_id(said["id"].as_str()?).ok()?.to_string();
+            Some(ListedRunner {
+                here: own
+                    .as_ref()
+                    .is_some_and(|own| own.eq_ignore_ascii_case(&id)),
+                id,
+                name: said["name"].as_str()?.to_string(),
+                observed_by: said["observed_by"].as_str().unwrap_or_default().to_string(),
+            })
+        };
+        let read = match answer {
+            Answer::Said { status, body } if (200..300).contains(&status) => body
+                .as_array()
+                .and_then(|rows| rows.iter().map(row).collect::<Option<Vec<_>>>())
+                .ok_or((
+                    Outcome::Failed,
+                    "SCF did not answer with a list of runners, so none is drawn.".to_string(),
+                )),
+            Answer::Said { status, body } => {
+                let why = match status {
+                    405 => "This SCF is older than its list of runners, so Tervin cannot say which are registered. ",
+                    404 => "Runners are not switched on in this SCF, or it is too old for them. ",
+                    _ => "",
+                };
+                Err((Outcome::Failed, format!("{why}{}", said_no(status, &body))))
+            }
+            Answer::NotSent(why) | Answer::Unseen(why) => Err((Outcome::Unobserved, why)),
+        };
+        let outcome = read
+            .as_ref()
+            .map_or_else(|(outcome, _)| *outcome, |_| Outcome::Ok);
+        let intent = format!("list SCF runners at {}", host_of(&url));
+        record(self.store, &ledger_row(intent, started_at, outcome, None));
+        let runners = read.map_err(|(_, why)| why)?;
+        let digest = sha256_hex(&json!([url, runners]).to_string());
+        for runner in &runners {
+            self.desk.show(Self::runner_key(&url, &runner.id), &digest);
+        }
+        Ok(RunnerList {
+            server: url,
+            runners,
+            digest,
+        })
+    }
+
+    /// Remove one runner that was listed: one press, one request. SCF voids a lease the runner
+    /// holds and ends its run as failed, so none is removed while Tervin holds one.
+    pub async fn remove_runner(&self, runner: &str, shown: &str) -> Result<Sent, String> {
+        let runner = checked_id(runner)?;
+        let may = self.may_ask();
+        may.now()?;
+        let (url, name) = connection(self.store)?;
+        let secret = token(&name, self.env, self.login)?;
+        let _sending = self.desk.press(&Self::runner_key(&url, runner), shown)?;
+        // Every lease is held under this over every window, so none is taken meanwhile either.
+        let lock = TaskId::from_external(LOCK.to_string());
+        let _none_held =
+            hold_task_alone(self.board, &lock, "removing an SCF runner").map_err(|_| {
+                "Tervin holds an SCF run, in this window or another, and removing a runner can \
+                 end it. Send the run to SCF or give it back first. Nothing was sent."
+            })?;
+        let answer = act(
+            self.store,
+            Some(&may),
+            Act {
+                feature: Feature::ScfRunner,
+                intent: format!("remove SCF runner {runner} at {}", host_of(&url)),
+                method: reqwest::Method::DELETE,
+                base: &url,
+                path: format!("/runner/registrations/{runner}"),
+                token: &secret,
+                body: Value::Null,
+                secrets: &[&secret],
+                ours: &|status, _| status == 204,
+            },
+        )
+        .await?;
+        let mut sent = match answer {
+            Ok(_) => {
+                let words = format!("SCF removed runner {runner}. It can lease nothing more.");
+                Sent::new(SentState::Recorded, words)
+            }
+            // Only SCF's own words say the runner is gone; another 404 is a route that is not there.
+            Err(sent) if sent.refused == Some(404) && sent.words.contains("runner not found") => {
+                sent
+            }
+            Err(sent) => return Ok(sent),
+        };
+        let own = registration(self.store, &url);
+        if own.is_some_and(|own| own.id.eq_ignore_ascii_case(runner)) {
+            let key = format!("{RUNNER_PREFIX}{}", sha256_hex(&url));
+            match self.store.kv_delete(&key) {
+                Ok(_) => sent
+                    .words
+                    .push_str(" It was this Tervin's own, so register again before you lease."),
+                Err(e) => sent.words.push_str(&format!(
+                    " It was this Tervin's own, and Tervin could not forget it here: {e}"
+                )),
+            }
+        }
+        Ok(sent)
     }
 
     /// Read one run and the repository it is on, which SCF names on the run's board task and not
@@ -1321,6 +1469,7 @@ impl Host<'_> {
             Act {
                 feature: Feature::ScfRunner,
                 intent: format!("lease SCF run {run_id} at {}", host_of(&url)),
+                method: reqwest::Method::POST,
                 base: &url,
                 path: "/runner/leases".into(),
                 token: &secret,
@@ -1793,6 +1942,7 @@ impl Host<'_> {
                     held.run_id,
                     host_of(&held.server)
                 ),
+                method: reqwest::Method::POST,
                 base: &held.server,
                 path: held.path("result"),
                 token: &token,
@@ -1942,6 +2092,23 @@ pub async fn scf_runner_register(
     shown: String,
 ) -> CommandResult<Sent> {
     pressed(state, move |host, on| on.block_on(host.register(&shown))).await
+}
+
+#[tauri::command]
+pub async fn scf_runner_list(state: State<'_, Arc<AppState>>) -> CommandResult<RunnerList> {
+    pressed(state, |host, on| on.block_on(host.runners())).await
+}
+
+#[tauri::command]
+pub async fn scf_runner_remove(
+    state: State<'_, Arc<AppState>>,
+    runner_id: String,
+    shown: String,
+) -> CommandResult<Sent> {
+    pressed(state, move |host, on| {
+        on.block_on(host.remove_runner(&runner_id, &shown))
+    })
+    .await
 }
 
 #[tauri::command]

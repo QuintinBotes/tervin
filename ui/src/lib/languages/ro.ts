@@ -456,8 +456,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Obiectiv",
   "scf.start.description": "Descriere",
   "scf.start.criteria": "Criterii de acceptare",
-  "scf.start.needsTask":
-    "SCF își rulează gate-urile pe un task din propriul board, iar un token care pornește rulări nu are voie să creeze unul. Alegeți task-ul SCF pentru care este această rulare; dacă nu există, creați-l mai întâi în SCF. Se trimite și ID-ul lui.",
   "scf.start.readBoard": "Citiți board-ul SCF",
   "scf.start.pick": "Task-uri de pe board-ul SCF",
   "scf.start.taskId": "ID task SCF",

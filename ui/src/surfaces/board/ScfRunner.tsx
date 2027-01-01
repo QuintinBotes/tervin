@@ -2,6 +2,7 @@
  * Board, SCF, Run (#328): Tervin as SCF's local runner. Registering, reading one run and leasing
  * it are three presses, and nothing is sent before the first. A run is leased by the id a person
  * gave and never as "the next one": SCF leases it once, and fails it when the lease is lost.
+ * The runners SCF has are listed on a press of their own, and one is removed on two.
  */
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,9 @@ export function ScfRunner() {
   const [said, setSaid] = useState<api.ScfSent | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [list, setList] = useState<api.ScfRunnerList | null>(null);
+  /** The listed runner whose removal is being confirmed. */
+  const [removing, setRemoving] = useState<string | null>(null);
   /** State is a render late, and a second click can come before it. */
   const busy = useRef(false);
 
@@ -53,6 +57,19 @@ export function ScfRunner() {
   const look = () => press(async () => {
     setSheet(null);
     setSheet(await api.scfLeaseLook(runId.trim()));
+  });
+  const listed = () => press(async () => {
+    setList(null);
+    setRemoving(null);
+    setList(await api.scfRunnerList());
+  });
+  const remove = (from: api.ScfRunnerList, id: string) => press(async () => {
+    // Kept only where SCF said this one is gone: anything else is listed again before a press.
+    setList(null);
+    setRemoving(null);
+    const answer = await api.scfRunnerRemove(id, from.digest);
+    setSaid(answer);
+    if (answer.state === "recorded") setList({ ...from, runners: from.runners.filter((one) => one.id !== id) });
   });
   /** An answer that comes after the id was edited is about a run the field no longer names. */
   const shown = sheet?.run_id.toLowerCase() === runId.trim().toLowerCase() ? sheet : null;
@@ -108,6 +125,35 @@ export function ScfRunner() {
           <p className="text-xs text-muted-foreground">{t("scf.runner.once")}</p>
           <Button size="sm" className="self-start" onClick={() => void take(shown)}>{t("scf.runner.lease")}</Button>
         </div>
+      )}
+      <Button size="sm" variant="outline" className="self-start" disabled={asking} onClick={() => void listed()}>
+        {asking ? t("scf.runner.asking") : t("scf.runner.list")}
+      </Button>
+      {list?.runners.length === 0 && <p>{t("scf.runner.none")}</p>}
+      {list && list.runners.length > 0 && (
+        <ul className="flex min-w-0 flex-col" aria-label={t("scf.runner.list")} data-testid="scf-runners">
+          {list.runners.map((one) => (
+            <li key={one.id} className="flex min-w-0 flex-col gap-1 border-t py-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
+                <span className={TEXT}>{one.name}</span>
+                <span className={`font-mono text-xs select-text ${TEXT}`}>{one.id}</span>
+                {one.here && <span className="text-xs text-muted-foreground">{t("scf.runner.here")}</span>}
+                {removing !== one.id && (
+                  <Button size="sm" variant="ghost" aria-label={`${t("scf.runner.remove")} ${one.name} ${one.id}`} onClick={() => setRemoving(one.id)}>
+                    {t("scf.runner.remove")}
+                  </Button>
+                )}
+              </div>
+              {removing === one.id && (
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <p className={TEXT}>{t("scf.runner.removeWhat")}</p>
+                  <Button size="sm" variant="outline" onClick={() => void remove(list, one.id)}>{t("scf.runner.removeYes")}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setRemoving(null)}>{t("scf.runner.keep")}</Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
       {problem && <p role="alert" className="text-destructive select-text">{problem}</p>}
       {said && <p role="status" data-state={said.state} className={`select-text ${TEXT}`}>{said.words}</p>}

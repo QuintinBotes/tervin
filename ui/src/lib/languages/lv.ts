@@ -450,8 +450,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Mērķis",
   "scf.start.description": "Apraksts",
   "scf.start.criteria": "Pieņemšanas kritēriji",
-  "scf.start.needsTask":
-    "SCF izpilda savus vārtus uzdevumam savā Board, un tokens, kas palaiž run, to nedrīkst izveidot. Izvēlieties SCF uzdevumu, kuram šis run domāts; ja tāda nav, vispirms izveidojiet to SCF. Arī tā id tiek nosūtīts.",
   "scf.start.readBoard": "Nolasīt SCF Board",
   "scf.start.pick": "SCF Board uzdevumi",
   "scf.start.taskId": "SCF uzdevuma id",

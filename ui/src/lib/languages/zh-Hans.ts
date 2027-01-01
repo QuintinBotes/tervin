@@ -389,8 +389,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "目标",
   "scf.start.description": "描述",
   "scf.start.criteria": "验收标准",
-  "scf.start.needsTask":
-    "SCF 在它自己 Board 上的任务上运行 gate，而用于启动 run 的令牌可能无权创建任务。请选择此 run 对应的 SCF 任务；如果没有，请先在 SCF 中创建。它的 id 也会一并发送。",
   "scf.start.readBoard": "读取 SCF 的 Board",
   "scf.start.pick": "SCF Board 上的任务",
   "scf.start.taskId": "SCF 任务 id",

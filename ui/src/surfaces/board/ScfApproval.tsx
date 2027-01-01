@@ -51,6 +51,36 @@ function Said({ value }: { value: unknown }) {
   return <span className={TEXT}>{String(value)}</span>;
 }
 
+/** SCF's votes, each with SCF's word on whether it counted, and "does not say" where it has none. */
+function Votes({ read }: { read: api.ScfApproval }) {
+  const counted = (vote: Record<string, unknown>) =>
+    vote.counted === true ? t("scf.votes.counted") : vote.counted === false ? t("scf.votes.notCounted") : t("scf.votes.unsaid");
+  return (
+    <section className="flex min-w-0 flex-col gap-1" data-testid="scf-votes">
+      <h4 className="text-xs font-medium text-muted-foreground">{t("scf.votes")}</h4>
+      {read.votes_unread !== null ? (
+        <p className={TEXT}>{t("scf.votes.unread", { why: read.votes_unread })}</p>
+      ) : read.votes.length === 0 ? (
+        <p>{t("scf.votes.none")}</p>
+      ) : (
+        <ul className="flex min-w-0 flex-col gap-1">
+          {read.votes.map((vote, i) => (
+            <li key={i} className={TEXT}>
+              {t("scf.votes.row", {
+                decision: String(vote.decision ?? "?"),
+                who: String(vote.approver_user_id ?? "?"),
+                at: String(vote.created_at ?? "?"),
+              })}{" "}
+              {counted(vote)}
+              {typeof vote.note === "string" && <span className="block text-muted-foreground">{vote.note}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function empty(value: unknown): boolean {
   return value === null || value === undefined || (Array.isArray(value) && value.length === 0);
 }
@@ -141,19 +171,22 @@ export function ScfApproval({ id }: { id: string }) {
               <Said value={context[part]} />
             </section>
           ))}
+          <Votes read={read} />
           <details>
             <summary className={`cursor-pointer ${NOTE}`}>{t("scf.raw")}</summary>
             <pre className="overflow-x-auto text-xs">
-              {JSON.stringify({ approval: read.approval, context: read.context }, null, 2)}
+              {JSON.stringify({ approval: read.approval, context: read.context, votes: read.votes }, null, 2)}
             </pre>
           </details>
           {read.cannot_decide && (
             <p className={TEXT}>{t("scf.approval.cannot", { why: read.cannot_decide })}</p>
           )}
+          {read.decider_unsaid && <p className={TEXT}>{t("scf.approval.unsaid")}</p>}
           {!read.held && <p>{t("scf.approval.needsToken")}</p>}
           {read.actions.length > 0 && !sent && (
             <>
               <p className={NOTE}>{t("scf.approval.whose")}</p>
+              {!line("revision") && <p className={NOTE}>{t("scf.approval.unpinned")}</p>}
               <label className={`flex flex-col gap-1 ${NOTE}`}>
                 {t("scf.approval.note")}
                 <textarea

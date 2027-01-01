@@ -454,8 +454,6 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.objective": "Tikslas",
   "scf.start.description": "Aprašymas",
   "scf.start.criteria": "Priėmimo kriterijai",
-  "scf.start.needsTask":
-    "SCF savo gate vykdo užduotims savo lentoje, o raktas, kuris paleidžia vykdymus, tokios sukurti gali negalėti. Pasirinkite SCF užduotį, kuriai skirtas šis paleidimas; jei tokios nėra, pirma sukurkite ją SCF. Jos id taip pat siunčiamas.",
   "scf.start.readBoard": "Skaityti SCF lentą",
   "scf.start.pick": "Užduotys SCF lentoje",
   "scf.start.taskId": "SCF užduoties id",

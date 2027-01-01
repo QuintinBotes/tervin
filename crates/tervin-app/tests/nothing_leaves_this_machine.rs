@@ -690,7 +690,7 @@ const OUTBOUND: &[Site] = &[
                   the approvals or one run; and with `reqwest` on \
                   `GET <url>/agent/runs/<id>/events` while a person follows that run, \
                   reconnecting until it ends or they stop. Opening an approval \
-                  reads it and its context, and a press on one of the answers SCF offers \
+                  reads it, its context and its votes, and a press on one of the answers SCF offers \
                   reads it again and sends one `POST /approvals/<id>/decision`; a press on a Task's Start in \
                   SCF sheet sends one `POST /agent/runs`. Every other \
                   request goes through one function that sends it once and reads a bounded answer. No redirect \
@@ -700,8 +700,8 @@ const OUTBOUND: &[Site] = &[
                   an environment cleared down to `PATH` and `HOME`. On the stream, the run \
                   id in the path, `Last-Event-ID`, `Accept` and the token as a bearer. With \
                   a start, the Task's title, text and criteria, the owner and name of the \
-                  project's origin remote and the SCF task's id, all on the sheet first. With \
-                  an answer, the action, the person's note, a spec gate's fact ids and the \
+                  project's origin remote and the SCF task's id if one was picked, all on the sheet first. With \
+                  an answer, the action, the person's note, the revision read, a spec gate's fact ids and the \
                   pasted deciding token, which is held in memory for that one server and \
                   given to no child. No scrollback, file or environment. Neither token is \
                   ever written down.",
@@ -711,7 +711,8 @@ const OUTBOUND: &[Site] = &[
         logs: Logs::Under(Feature::ScfRunner),
         constructs: &["reqwest"],
         reaches: "the same SCF server, through `scf.rs`'s one-request function, and nothing \
-                  before a person presses Register: a press each registers, reads one run, \
+                  before a person presses: a press each registers, lists the person's runners, \
+                  removes one, reads one run, \
                   leases it, sends its result and asks what became of it. While that lease is \
                   held, and without a press, it is renewed and the leased Task's agent is \
                   reported, until the lease ends.",
