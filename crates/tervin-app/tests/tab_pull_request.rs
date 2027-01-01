@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
+use tervin_app::project_extras::{folder, PREFIX};
 use tervin_app::pull_request::{read_for_tab, Gh, TabPull, TabPullRequest, TAB_PULLS_KEY};
 use tervin_app::state::ThreadWorktree;
 use tervin_core::binaries::Located;
@@ -50,8 +51,11 @@ impl Fixture {
         )
         .unwrap();
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let store = block_engine::Store::open_in_memory().unwrap();
+        let key = format!("{PREFIX}{}", folder(&project).unwrap());
+        store.kv_set(&key, GITHUB_ON).unwrap();
         Some(Self {
-            store: Arc::new(block_engine::Store::open_in_memory().unwrap()),
+            store: Arc::new(store),
             project,
             dir,
         })
@@ -98,6 +102,8 @@ impl Fixture {
     }
 }
 
+/// The project's own row (#1070).
+const GITHUB_ON: &str = r#"{"v":1,"base":"all","except":[]}"#;
 const ON: &str = "true";
 const ORIGIN: &str = "git@github.com:owner/repo.git";
 const LISTED: &str = r#"[
@@ -250,8 +256,7 @@ async fn gh_is_not_asked_for_a_project_github_is_off_for() {
         return;
     };
     f.switch(ON);
-    let folder = tervin_app::project_extras::folder(&f.project).unwrap();
-    let key = format!("{}{folder}", tervin_app::project_extras::PREFIX);
+    let key = format!("{PREFIX}{}", folder(&f.project).unwrap());
     let off = r#"{"v":1,"base":"all","except":["service:github"]}"#;
     // Switched off while `gh` was being looked for: it is found, and not run.
     let (store, late) = (f.store.clone(), key.clone());
@@ -268,9 +273,7 @@ async fn gh_is_not_asked_for_a_project_github_is_off_for() {
         assert!(f.read(&f.project).await.is_err(), "{row}");
         assert!(!f.looked_for_gh() && f.asked().is_none(), "{row}");
     }
-    f.store
-        .kv_set(&key, r#"{"v":1,"base":"all","except":[]}"#)
-        .unwrap();
+    f.store.kv_set(&key, GITHUB_ON).unwrap();
     assert!(f.read(&f.project).await.is_ok());
     assert!(f.asked().is_some());
 }

@@ -250,6 +250,7 @@ impl Window {
         let shown = desk.held(&store).unwrap().digest;
         desk.hold(&store, &format!("  {DECIDE}\n"), &shown).unwrap();
         let store = Arc::new(store);
+        switch(&store, dir.path(), true);
         Self { dir, store, desk }
     }
 
@@ -611,6 +612,7 @@ async fn the_deciding_token_is_not_given_to_scfs_command_line_and_is_out_of_what
         let on = Some(dir.path().as_os_str());
         tervin_core::binaries::locate_with(name, on, Ok(std::ffi::OsStr::new("")))
     };
+    switch(&store, dir.path(), true);
     let may = MayAsk::of(&store, dir.path(), SCF);
     let said = scf::read_with(&store, &may, "board", None, locate, env, no_login).await;
     scf::desk().forget();
@@ -1031,9 +1033,12 @@ async fn a_cut_answer_is_not_listed_as_answered() {
     assert_eq!((row.ended, row.received), (Ended::CutOff, Some(4)));
 }
 
-/// Switch SCF off for the project in `dir`, by its row.
-fn switch_off(store: &block_engine::Store, dir: &Path) {
-    let row = r#"{"v":1,"base":"all","except":["service:scf"]}"#;
+/// SCF on or off for the project in `dir`, by its row.
+fn switch(store: &block_engine::Store, dir: &Path, on: bool) {
+    let row = match on {
+        true => r#"{"v":1,"base":"all","except":[]}"#,
+        false => r#"{"v":1,"base":"all","except":["service:scf"]}"#,
+    };
     let folder = project_extras::folder(dir).unwrap();
     let key = format!("{}{folder}", project_extras::PREFIX);
     store.kv_set(&key, row).unwrap();
@@ -1047,7 +1052,7 @@ async fn scf_is_sent_no_answer_and_no_start_for_a_project_it_is_off_for() {
     let card = a_card("Every call goes through it.");
     let sheet = w.sheet(&card).unwrap();
     let before = server.seen().len();
-    switch_off(&w.store, w.dir.path());
+    switch(&w.store, w.dir.path(), false);
     let refused = [
         w.open().await.unwrap_err(),
         w.press("approve", None, &read.digest).await.unwrap_err(),
@@ -1067,7 +1072,7 @@ async fn a_start_switched_off_while_its_token_is_read_is_not_sent() {
     let card = a_card("Every call goes through it.");
     let sheet = w.sheet(&card).unwrap();
     let login = |_: &str| {
-        switch_off(&w.store, w.dir.path());
+        switch(&w.store, w.dir.path(), false);
         Ok(LoginVar::Set(START.into()))
     };
     let why = scf::start(
@@ -1087,4 +1092,24 @@ async fn a_start_switched_off_while_its_token_is_read_is_not_sent() {
     assert!(why.starts_with("SCF is off for this project"), "{why}");
     assert!(server.seen().is_empty());
     assert!(w.link(&card).is_none(), "the card says a run was started");
+}
+
+#[tokio::test]
+async fn an_approval_switched_off_while_it_is_read_is_asked_about_no_further() {
+    let row = json!({"id": GATE, "gate_type": "pr", "status": "pending"});
+    let server = serve(move |_, _| {
+        let answer = Box::new(Act::Json(200, row.clone()));
+        Act::Slow(std::time::Duration::from_millis(400), answer)
+    });
+    let w = Window::on(&server);
+    let off = async {
+        while server.seen().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        switch(&w.store, w.dir.path(), false);
+    };
+    let (read, ()) = tokio::join!(w.open(), off);
+    let why = read.unwrap_err();
+    assert!(why.starts_with("SCF is off for this project"), "{why}");
+    assert_eq!(server.seen().len(), 1, "its context was asked for");
 }

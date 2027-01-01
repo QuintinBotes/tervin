@@ -38,9 +38,17 @@ impl Place {
         }
     }
 
-    fn folder(&self, name: &str) -> PathBuf {
+    /// One nobody was in, before the projects used before are worked out.
+    fn fresh(&self, name: &str) -> PathBuf {
         let dir = self.dir.path().join(name);
         std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// One with everything on.
+    fn folder(&self, name: &str) -> PathBuf {
+        let dir = self.fresh(name);
+        self.write_row(&dir, r#"{"v":1,"base":"all","except":[]}"#);
         dir
     }
 
@@ -187,6 +195,18 @@ fn a_post_is_about_the_project_it_arose_in_and_is_not_sent_where_none_can_be_tol
     assert!(!place.told(&of(&place.thread(&gone, |_| ()))));
     assert!(!place.told(&at(&gone)));
     assert!(!place.told(&Source::default()));
+    // One place that cannot be told is enough, whatever the Thread's own project has.
+    let thread = Some(place.thread(&on, |_| ()));
+    let gone = Source {
+        thread: thread.clone(),
+        ..at(&gone)
+    };
+    let elsewhere = Source {
+        thread,
+        elsewhere: true,
+        ..Source::default()
+    };
+    assert!(!place.told(&gone) && !place.told(&elsewhere));
     // Home, and what is above it, is no project and has no switch.
     assert!(place.told(&at(Path::new("/"))));
 }
@@ -194,7 +214,7 @@ fn a_post_is_about_the_project_it_arose_in_and_is_not_sent_where_none_can_be_tol
 #[test]
 fn a_new_project_has_every_service_off_and_one_used_before_has_them_on() {
     let place = Place::new();
-    let (used, new) = (place.folder("used"), place.folder("new"));
+    let (used, new) = (place.fresh("used"), place.fresh("new"));
     place
         .store
         .record_directory(used.to_str().unwrap())
@@ -255,4 +275,32 @@ fn every_gh_this_crate_finds_is_found_for_a_project() {
         }
     }
     assert_eq!(found, 3, "a new place that asks `gh` is listed here");
+}
+
+#[test]
+fn no_service_is_on_before_the_projects_used_before_are_worked_out() {
+    let place = Place::new();
+    let root = place.fresh("project");
+    let now = project_extras::of(&place.store, &root);
+    assert!(!now.readable && now.screens.iter().all(|one| one.on));
+    for service in [SLACK, GITHUB, SCF] {
+        assert!(MayAsk::of(&place.store, &root, service).now().is_err());
+    }
+    let on = place.switch(&root, SLACK, true).services;
+    let on: Vec<_> = on.iter().filter(|s| s.on).map(|s| s.id).collect();
+    assert_eq!(on, [SLACK]);
+}
+
+#[test]
+fn a_git_entry_that_is_no_file_keeps_nobody_waiting() {
+    let place = Place::new();
+    let root = place.folder("project");
+    let made = std::process::Command::new("mkfifo")
+        .arg(root.join(".git"))
+        .status();
+    assert!(made.unwrap().success());
+    let (store, (tell, told)) = (place.store.clone(), std::sync::mpsc::channel());
+    std::thread::spawn(move || tell.send(MayAsk::of(&store, &root, SLACK).now()));
+    let told = told.recv_timeout(std::time::Duration::from_secs(10));
+    assert_eq!(told, Ok(Ok(())), "a pipe nobody writes to was read");
 }

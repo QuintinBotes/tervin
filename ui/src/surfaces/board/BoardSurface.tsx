@@ -17,7 +17,7 @@ import { PartnerSheet } from "../../components/PartnerSheet";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { focusedHost, focusedKept } from "../../lib/hostpane";
 import { heldFor, holdHost, useHostRead } from "../../lib/hostread";
-import { isOff, useExtras } from "../../lib/extras";
+import { isServiceOn, useExtras } from "../../lib/extras";
 import { useWorkspace, type BoardView as BoardShows } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { Button } from "../../components/ui/button";
@@ -77,9 +77,9 @@ export function BoardSurface() {
 }
 
 function MacBoard() {
-  const scfOff = useExtras((s) => isOff("service:scf", s.now));
+  const scfOn = useExtras((s) => isServiceOn("service:scf", s.now));
   const shown = useWorkspace((s) => s.boardView);
-  const view = shown === "scf" && scfOff ? "tasks" : shown;
+  const view = shown === "scf" && !scfOn ? "tasks" : shown;
   const show = useWorkspace((s) => s.showBoard);
   /**
    * The board's own heading, which is where the keyboard lands when the last card goes.
@@ -109,7 +109,7 @@ function MacBoard() {
    * project, and never mixed into a column.
    */
   const [named, setNamed] = useState(false);
-  const scf = named && !scfOff;
+  const scf = named && scfOn;
   useEffect(() => {
     let live = true;
     api.scfSettingsGet().then((saved) => { if (live) setNamed(Boolean(saved?.url)); }, () => {});

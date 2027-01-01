@@ -5024,11 +5024,11 @@ checked. So only names of letters, digits, `-` and `_` are written, and each ses
 launch whose gate could not be made starts nothing. A Codex that
 does not start with its overrides is an error and never `exec`.
 
-`project_extras/services.rs` holds `MayAsk`, which everything that asks Slack, GitHub or SCF carries. It is given its projects where the
-thing arose, never from the project in front as it is sent, and `now` reads the row again after the last await. It fails closed where
-the screens do not: a row that cannot be read, or a folder whose project cannot be told, asks nothing. `connect::may_tell` is its
+`project_extras/services.rs` holds `MayAsk`, which everything that asks Slack, GitHub or SCF carries. It is given the places the
+thing is about, taken where it arose and never from the project in front as it is sent, and `now` reads the row again after the last await. It fails closed where
+the screens do not: a row that cannot be read, or one place whose project cannot be told, asks nothing. `connect::may_tell` is its
 one maker for a post, `Gh::for_project` the one way to a `gh` and `scf::act` the last check before SCF is written to. What ends a lease is
-not under it, so `set` takes the lock every lease is taken under and refuses to switch SCF off while this project holds a run.
+not under it, so `set` holds the `scf-switch` lock, which every lease is taken under too, and refuses to switch SCF off while this project holds a run.
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and

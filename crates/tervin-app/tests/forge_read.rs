@@ -28,6 +28,7 @@ impl Fixture {
         fs::create_dir(&bin).unwrap();
         let ledger = Arc::new(ledger);
         scf::save_settings(&ledger, "https://scf.test", "SCF_FIXTURE_TOKEN").unwrap();
+        switch(&ledger, dir.path(), true);
         Self { dir, ledger, bin }
     }
 
@@ -356,9 +357,12 @@ async fn a_token_echoed_with_an_escape_is_taken_out_of_the_rows_too() {
     assert_eq!(read.envelope.rows[0]["title"], "<token>");
 }
 
-/// Switch SCF off for the project in `dir`, by its row.
-fn switch_off(store: &block_engine::Store, dir: &Path) {
-    let row = r#"{"v":1,"base":"all","except":["service:scf"]}"#;
+/// SCF on or off for the project in `dir`, by its row.
+fn switch(store: &block_engine::Store, dir: &Path, on: bool) {
+    let row = match on {
+        true => r#"{"v":1,"base":"all","except":[]}"#,
+        false => r#"{"v":1,"base":"all","except":["service:scf"]}"#,
+    };
     let folder = project_extras::folder(dir).unwrap();
     let key = format!("{}{folder}", project_extras::PREFIX);
     store.kv_set(&key, row).unwrap();
@@ -370,7 +374,7 @@ async fn forge_cli_is_not_run_for_a_project_scf_is_off_for() {
     f.cli("forge-cli", &envelope(scf::SCHEMA, "board", BOARD), 0);
     // Switched off while the login shell was read.
     let login = |_: &str| {
-        switch_off(&f.ledger, f.dir.path());
+        switch(&f.ledger, f.dir.path(), false);
         Ok(LoginVar::Set(TOKEN.into()))
     };
     let may = f.may();

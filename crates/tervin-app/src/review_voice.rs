@@ -45,6 +45,8 @@ use serde::{Deserialize, Serialize};
 use tervin_core::binaries::{self, Located};
 use tervin_core::requests::{asked, Feature, To};
 
+use crate::project_extras::services::{MayAsk, GITHUB};
+
 /// The version every test here ran against.
 ///
 /// A pin to the contract Tervin read, not a claim about what an older one lacks: what an older
@@ -1038,6 +1040,7 @@ pub fn queue_with(
     bundle: Result<Bundle, String>,
     data_dir: Result<PathBuf, String>,
     root: &Path,
+    may_ask: impl FnOnce() -> Result<(), String>,
 ) -> Result<VoiceQueue, String> {
     let bundle = bundle?;
     let _one = store_turn()?;
@@ -1061,6 +1064,8 @@ pub fn queue_with(
         }
     }
     let argv = QUEUE_ARGV.map(String::from);
+    // Last: its version and the store can take a while to answer.
+    may_ask()?;
     let github = To::Url("https://api.github.com");
     let listed = asked(Feature::ReviewQueue, "review-voice", github);
     let out = spawn_in(&bundle, &argv, root, env, QUEUE_BOUND);
@@ -1238,13 +1243,10 @@ pub async fn review_voice_queue(
     let store = state.store.clone();
     press(&state, move |c| {
         // It asks GitHub with the person's `gh`, for this project's own list of repositories.
-        crate::project_extras::services::MayAsk::of(
-            &store,
-            &root,
-            crate::project_extras::services::GITHUB,
-        )
-        .now()?;
-        queue_with(resolve(c.setting.as_deref()), c.data_dir(), &root)
+        let may = MayAsk::of(&store, &root, GITHUB);
+        may.now()?;
+        let bundle = resolve(c.setting.as_deref());
+        queue_with(bundle, c.data_dir(), &root, || may.now())
     })
     .await?
     .map_err(refused)

@@ -52,6 +52,10 @@ const RUNNER_NAME: &str = "Tervin";
 /// The lock file that is one lease's, over every window on this board.
 const LOCK: &str = "scf-lease";
 
+/// The lock a lease is taken under and SCF is switched off under, so that neither happens in the
+/// other. Not [`LOCK`], which another project's run can hold all along.
+const SWITCH_LOCK: &str = "scf-switch";
+
 /// Events waiting to be sent. SCF keeps 10,000 for a run, so a tenth of a run can wait out a
 /// server that is away before one is dropped.
 const QUEUE: usize = 1_000;
@@ -794,25 +798,24 @@ pub fn reconcile(store: &block_engine::Store, board: &tervin_work::Store) {
     }
 }
 
-/// Why SCF cannot be switched off now for the project kept under `folder`, or the lock every lease
-/// is taken under, which keeps one from being taken while the switch is written. `None` is a lease
-/// that is another project's, and a second is never taken beside it.
+/// Why SCF cannot be switched off now for the project kept under `folder`, or the lock that keeps a
+/// lease from being taken while the switch is written.
 pub(crate) fn none_leased(
     store: &block_engine::Store,
     board: &tervin_work::Store,
     folder: &str,
-) -> Result<Option<TaskHold>, String> {
-    if let Some(free) = hold_if_free(board, &TaskId::from_external(LOCK.to_string())) {
+) -> Result<TaskHold, String> {
+    let busy = "Tervin may be leasing an SCF run now, so SCF was left on. Try again in a moment.";
+    let switching = TaskId::from_external(SWITCH_LOCK.to_string());
+    let switching = hold_task_alone(board, &switching, "switching SCF").map_err(|_| busy)?;
+    if let Some(_free) = hold_if_free(board, &TaskId::from_external(LOCK.to_string())) {
         settle_left(store);
-        return Ok(Some(free));
+        return Ok(switching);
     }
     let mut held: Vec<(String, Lease)> = leases(store).into_iter().collect();
     held.retain(|(_, l)| matches!(l.state, LeaseState::Held | LeaseState::Sending));
     if held.is_empty() {
-        return Err(
-            "Tervin may be leasing an SCF run now, so SCF was left on. Try again in a moment."
-                .into(),
-        );
+        return Err(busy.into());
     }
     for (id, lease) in held {
         let task = board.task(&TaskId::from_external(id)).ok().flatten();
@@ -826,7 +829,7 @@ pub(crate) fn none_leased(
             ));
         }
     }
-    Ok(None)
+    Ok(switching)
 }
 
 /// Every lease still kept as held is one nobody holds. The caller has the lock.
@@ -1102,7 +1105,7 @@ fn criteria(said: &Value) -> Vec<crate::work::CriterionDraft> {
 
 impl Host<'_> {
     /// For the open project. What a held lease sends is not under it: SCF cannot be switched off
-    /// while a run is leased ([`none_leased`]).
+    /// while a run is leased ([`none_leased`]), and a run that is not sent back is work lost.
     fn may_ask(&self) -> MayAsk {
         MayAsk::of(self.store, self.root, SCF)
     }
@@ -1176,6 +1179,7 @@ impl Host<'_> {
     /// on the run.
     async fn read_run(
         &self,
+        may: &MayAsk,
         url: &str,
         run_id: &str,
         secret: &str,
@@ -1186,6 +1190,9 @@ impl Host<'_> {
                 .as_str()
                 .is_some_and(|said| said.eq_ignore_ascii_case(id))
         };
+        // Before each of the two, which can take thirty seconds to answer.
+        let may = || may.now().map_err(|why| (Outcome::Interrupted, why));
+        may()?;
         let run = get(
             Feature::ScfRunner,
             url,
@@ -1206,6 +1213,7 @@ impl Host<'_> {
         let Some(task) = run["task_id"].as_str().and_then(|id| checked_id(id).ok()) else {
             return Err(not_it(NO_REPOSITORY));
         };
+        may()?;
         let about = get(
             Feature::ScfRunner,
             url,
@@ -1260,9 +1268,8 @@ impl Host<'_> {
         may.now()?;
         let (url, name) = connection(self.store)?;
         let secret = token(&name, self.env, self.login)?;
-        may.now()?;
         let started_at = tervin_core::now();
-        let read = self.read_run(&url, run_id, &secret).await;
+        let read = self.read_run(&may, &url, run_id, &secret).await;
         let outcome = read
             .as_ref()
             .map_or_else(|(outcome, _)| *outcome, |_| Outcome::Ok);
@@ -1291,9 +1298,11 @@ impl Host<'_> {
                 .to_string()
         })?;
         settle_left(self.store);
-        // Switching SCF off takes the same lock, so from here on it waits for this.
-        may.now()?;
-        let now = self.read_run(&url, run_id, &secret).await;
+        // Until this returns SCF cannot be switched off, and after that the lease is kept.
+        let switching = TaskId::from_external(SWITCH_LOCK.to_string());
+        let _switching = hold_task_alone(self.board, &switching, "taking an SCF lease")
+            .map_err(|_| "SCF is being switched on or off. Nothing was sent. Try again.")?;
+        let now = self.read_run(&may, &url, run_id, &secret).await;
         let now = now.map_err(|(_, why)| format!("{why} Nothing was leased."))?;
         if now.digest != shown || connection(self.store)?.0 != url {
             return Err(
@@ -1837,7 +1846,10 @@ impl Host<'_> {
     /// Ask SCF what it says of the run now, and keep its words on the card.
     pub async fn ask(&self, task: &TaskId) -> Result<Sent, String> {
         let lease = lease_of(self.store, task).ok_or("This Task is not an SCF run's.")?;
-        let may = self.may_ask();
+        // The Task's own project, which need not be the one in front.
+        let row = self.board.task(task).map_err(|e| e.to_string())?;
+        let root = row.as_ref().map(|row| Path::new(&row.project_root));
+        let may = MayAsk::about(self.store, root, SCF);
         may.now()?;
         let (url, name) = connection(self.store)?;
         if url != lease.server {

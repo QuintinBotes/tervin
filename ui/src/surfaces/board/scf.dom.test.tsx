@@ -6,7 +6,7 @@
  * holds what the host does with a real spawn.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { useExtras } from "../../lib/extras";
@@ -57,6 +57,11 @@ function approval(over: Partial<api.ScfApproval>): api.ScfApproval {
     ...over,
   };
 }
+
+const switched = (on: boolean) =>
+  useExtras.setState({ now: { project: "/p", readable: true, screens: [], services: [{ id: "service:scf", on }] } });
+
+beforeEach(() => switched(true));
 
 const HELD: api.ScfDeciding = { server: "https://scf.test", held: true, digest: "server-1" };
 
@@ -353,13 +358,15 @@ describe("Board, SCF", () => {
     vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: "https://scf.test", token_env: "SCF_TOKEN" });
     const read = vi.spyOn(api, "scfRead");
     useWorkspace.setState({ boardView: "scf" });
-    const switched = (on: boolean) =>
-      useExtras.setState({ now: { project: "/p", readable: true, screens: [], services: [{ id: "service:scf", on }] } });
-    switched(true);
     render(<BoardSurface />);
     await screen.findByRole("tab", { name: "SCF" });
     const before = read.mock.calls.length;
 
+    // Nothing of it is drawn on no answer either.
+    act(() => useExtras.setState({ now: null }));
+    expect(screen.queryByRole("tab", { name: "SCF" })).toBeNull();
+    act(() => switched(true));
+    await screen.findByRole("tab", { name: "SCF" });
     act(() => switched(false));
     expect(screen.queryByRole("tab", { name: "SCF" })).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Task actions" }));

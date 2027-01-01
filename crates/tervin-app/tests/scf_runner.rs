@@ -184,7 +184,7 @@ impl Window {
         let scf = Scf::with(&base);
         let server = answering(&scf);
         scf::save_settings(&store, &server.base, "SCF_FIXTURE_TOKEN").unwrap();
-        Self {
+        let window = Self {
             root,
             base,
             store: Arc::new(store),
@@ -195,7 +195,9 @@ impl Window {
             server,
             scf,
             dir,
-        }
+        };
+        window.switch(&window.root, true).unwrap();
+        window
     }
 
     fn host(&self) -> Host<'_> {
@@ -1771,4 +1773,90 @@ async fn a_runner_asks_scf_nothing_for_a_project_it_is_off_for() {
         assert!(why.starts_with("SCF is off for this project"), "{why}");
     }
     assert_eq!(window.server.seen().len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_change_writes_scf_off_from_a_row_that_cannot_be_read_while_a_run_is_leased() {
+    let window = Window::new();
+    let task = window.take().await;
+    let shown = project_extras::folder(&window.root).unwrap();
+    let key = format!("{}{shown}", project_extras::PREFIX);
+    window.store.kv_set(&key, "{").unwrap();
+    let screen = || {
+        let (store, board) = (&window.store, &window.board);
+        project_extras::set(store, board, &window.root, &shown, "screen:board", true)
+    };
+    assert_eq!(screen().unwrap_err().code, "scf_leased");
+    assert_eq!(window.store.kv_get(&key).unwrap().as_deref(), Some("{"));
+    // The run is still given back, for it was taken while SCF was on.
+    let sheet = window.host().result_sheet(&task).unwrap();
+    window.host().give_back(&task, &sheet.digest).await.unwrap();
+    assert!(screen().unwrap().services.iter().all(|one| !one.on));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_leased_while_scf_is_being_switched_and_the_other_way_about() {
+    let window = Window::new();
+    window.register().await;
+    let sheet = window.host().look(RUN).await.unwrap();
+    // The lock file, as another Tervin that is switching holds it.
+    let board = window.dir.path().canonicalize().unwrap();
+    let locks = board.join("board.sqlite3.task-locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    let file = std::fs::File::create(locks.join("scf-switch")).unwrap();
+    file.try_lock().unwrap();
+    let before = window.server.seen().len();
+    let refused = window.host().lease(RUN, &sheet.digest).await.unwrap_err();
+    assert!(refused.contains("is being switched"), "{refused}");
+    assert_eq!(window.server.seen().len(), before);
+    // And what holds it while it leases keeps any project's SCF on.
+    let refused = window.switch(&window.root, false).unwrap_err();
+    assert!(refused.message.contains("Try again"), "{}", refused.message);
+    // Not by closing it, which a child another test forks can hold back for a moment.
+    file.unlock().unwrap();
+    window.switch(&window.root, false).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn asking_about_a_run_goes_by_its_tasks_project_and_not_the_one_in_front() {
+    let window = Window::new();
+    let task = window.take().await;
+    let sheet = window.host().result_sheet(&task).unwrap();
+    window.host().give_back(&task, &sheet.digest).await.unwrap();
+    let front = window.dir.path().join("in front");
+    std::fs::create_dir(&front).unwrap();
+    window.switch(&front, true).unwrap();
+    window.switch(&window.root, false).unwrap();
+    let host = Host {
+        root: &front,
+        ..window.host()
+    };
+    let before = window.server.seen().len();
+    let refused = host.ask(&task).await.unwrap_err();
+    assert!(refused.starts_with("SCF is off"), "{refused}");
+    assert_eq!(window.server.seen().len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_switched_off_while_it_is_read_is_asked_about_no_further() {
+    let window = Window::new();
+    let run = window.scf.lock().unwrap().run.clone();
+    let server = serve(move |_, _| {
+        Act::Slow(
+            Duration::from_millis(400),
+            Box::new(Act::Json(200, run.clone())),
+        )
+    });
+    scf::save_settings(&window.store, &server.base, "SCF_FIXTURE_TOKEN").unwrap();
+    let off = async {
+        while server.seen().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        window.switch(&window.root, false).unwrap();
+    };
+    let host = window.host();
+    let (read, ()) = tokio::join!(host.look(RUN), off);
+    let why = read.unwrap_err();
+    assert!(why.starts_with("SCF is off for this project"), "{why}");
+    assert_eq!(server.seen().len(), 1, "its board task was asked for");
 }

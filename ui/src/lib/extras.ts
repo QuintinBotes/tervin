@@ -2,8 +2,9 @@
  * Which of Tervin's own screens and outside services are on for the project in front (#1070).
  *
  * The host decides; this holds its answer. Until it has answered, and where it cannot, nothing is
- * off. Only ordinary navigation asks {@link isOff}: what waits on a person opens its screen anyway.
- * For a service it only saves drawing what would be refused: the host reads the switch at each request.
+ * off but the services. Only ordinary navigation asks {@link isOff}: what waits on a person opens its screen anyway.
+ * A service is the other way about, {@link isServiceOn}: nothing of it is drawn until the host said it is on, and
+ * the host reads the switch again at each request.
  */
 
 import { useEffect } from "react";
@@ -20,15 +21,18 @@ const GOES_WITH: readonly (readonly [screen: string, ids: RegExp])[] = [
   ["screen:review", /^(screen:review|surface\.review|view\.review\..+|review\.repository)$/],
   // Its menu is drawn in the message box and would take the keyboard with nothing on screen.
   ["screen:messageBox", /^(screen:messageBox|agent\.profile)$/],
-  ["service:scf", /^service:scf$/],
 ];
 
 /** Whether an action, a palette row or a screen is switched off here. The one place that says so. */
 export function isOff(id: string, now = useExtras.getState().now): boolean {
   const screen = GOES_WITH.find(([, ids]) => ids.test(id))?.[0];
   if (screen === undefined || !now) return false;
-  return [...now.screens, ...now.services].some((one) => one.id === screen && !one.on);
+  return now.screens.some((one) => one.id === screen && !one.on);
 }
+
+/** Whether the host said that a service is on for the project in front. */
+export const isServiceOn = (id: string, now: api.ProjectExtras | null): boolean =>
+  now?.services.some((one) => one.id === id && one.on) ?? false;
 
 /** A screen has its place in the navigation while it is on, and while the person stands on it. */
 export const isDrawn = (surface: Surface, here: Surface, now: api.ProjectExtras | null) =>
@@ -131,6 +135,8 @@ export function useProjectExtras(): void {
   const surface = useWorkspace((s) => s.surface);
   const now = useExtras((s) => s.now);
   useEffect(() => {
+    // What the project before this one asks says nothing of this one.
+    useExtras.setState((s) => (s.now ? { now: { ...s.now, services: [] } } : s));
     void read();
   }, [root, switches]);
   useEffect(() => {

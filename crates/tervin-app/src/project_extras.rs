@@ -138,8 +138,9 @@ fn whose_under(dir: &Path, home: Option<&Path>) -> Whose {
 ///
 /// Read from git's files and not asked of git: this runs at the start, before the window.
 fn main_checkout(top: &Path) -> Option<PathBuf> {
-    // A folder in a main checkout, which this refuses to read.
-    let text = std::fs::read_to_string(top.join(".git")).ok()?;
+    // A folder in a main checkout. Anything else that is no file could keep a reader waiting.
+    let git = top.join(".git");
+    let text = git.is_file().then(|| std::fs::read_to_string(git))?.ok()?;
     let record = top.join(text.strip_prefix("gitdir:")?.trim());
     let record = record.canonicalize().ok()?;
     // `<main>/.git/worktrees/<name>`. A submodule's is `.git/modules/…`, which is no checkout.
@@ -177,6 +178,12 @@ fn standing(store: &Store, folder: &str) -> (Option<String>, Row, bool) {
     }
 }
 
+/// Whether a row says what its project has. Not where it could not be read, and not before the one
+/// reading of the projects used before, when a project without a row may be a new one.
+fn is_known(raw: Option<&str>, row: &Row, readable: bool) -> bool {
+    readable && (raw.is_some() || row.base == Base::Plain)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Switch {
     pub id: &'static str,
@@ -188,7 +195,7 @@ pub struct Switch {
 pub struct Extras {
     /// The folder they are kept for, which a change names back. `None` where no project is open.
     pub project: Option<String>,
-    /// False where what is stored could not be read, so everything is on but the services.
+    /// False where what its project has is not [known](is_known), so everything is on but the services.
     pub readable: bool,
     pub screens: Vec<Switch>,
     pub services: Vec<Switch>,
@@ -198,8 +205,9 @@ pub fn of(store: &Store, root: &Path) -> Extras {
     let project = folder(root);
     let (row, readable) = match &project {
         Some(folder) => {
-            let (_, row, readable) = standing(store, folder);
-            (row, readable)
+            let (raw, row, readable) = standing(store, folder);
+            let known = is_known(raw.as_deref(), &row, readable);
+            (row, known)
         }
         None => (Row::of(Base::All), true),
     };
@@ -244,16 +252,18 @@ pub fn set(
             "Another project was opened meanwhile, so nothing was changed.",
         ));
     }
-    // Held until the row is written, so that no run is leased for a project as SCF goes off for it.
-    let _none_leased = match (extra, on) {
-        (services::SCF, false) => crate::scf_runner::none_leased(store, board, shown)
-            .map_err(|why| CommandError::new("scf_leased", why))?,
-        _ => None,
-    };
     let key = format!("{PREFIX}{shown}");
     for _ in 0..TRIES {
         let (raw, mut row, readable) = standing(store, shown);
-        if !readable {
+        let known = is_known(raw.as_deref(), &row, readable);
+        // Held until the row is written, so that no run is leased for a project as SCF goes off for
+        // it. Any change to a row that is not known writes it off.
+        let scf_goes_off = extra == services::SCF && !on || extra != services::SCF && !known;
+        let _none_leased = (scf_goes_off
+            .then(|| crate::scf_runner::none_leased(store, board, shown)))
+        .transpose()
+        .map_err(|why| CommandError::new("scf_leased", why))?;
+        if !known {
             // The change is from what was drawn, which is every service off.
             for id in services::ALL {
                 row.set(id, false);
@@ -261,7 +271,7 @@ pub fn set(
         }
         row.set(extra, on);
         if store.kv_swap(&key, raw.as_deref(), &serde_json::to_string(&row)?)? {
-            if (extra, on) == (services::SCF, false) {
+            if scf_goes_off {
                 crate::scf::stop_switched_off();
             }
             return Ok(of(store, root));

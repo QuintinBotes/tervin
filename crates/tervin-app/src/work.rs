@@ -1759,7 +1759,11 @@ pub(crate) async fn pull_requests(
     at: Option<crate::review_git::Checkout>,
 ) -> Result<PullRequests> {
     let (app, root) = (state.clone(), state.project_root());
-    let (store, of) = (state.store.clone(), root.clone());
+    // The checkout's own project: another can have come in front while it was worked out.
+    let of = at
+        .as_ref()
+        .map_or_else(|| root.clone(), |at| at.path.clone());
+    let store = state.store.clone();
     let gh = blocking(move || Ok(Gh::for_project(&store, &of, Gh::find))).await?;
     Ok(PullRequests {
         gh,

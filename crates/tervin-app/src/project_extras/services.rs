@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use block_engine::Store;
 
-use super::{standing, whose_under, Whose};
+use super::{is_known, standing, whose_under, Whose};
 
 pub const SLACK: &str = "service:slack";
 pub const GITHUB: &str = "service:github";
@@ -35,7 +35,8 @@ fn name(service: &str) -> &'static str {
 pub struct MayAsk {
     store: Arc<Store>,
     service: &'static str,
-    /// None, and `told`, is what happened in no project, such as in the home folder.
+    /// None, and `told`, is what happened in no project, such as in the home folder. Not `told`
+    /// where any one place cannot be: that one may be of a project with the service off.
     projects: BTreeSet<String>,
     told: bool,
 }
@@ -52,8 +53,7 @@ impl MayAsk {
         Self::about(store, [dir], service)
     }
 
-    /// For something that happened in each of `places`, which are directories on this Mac. One that
-    /// cannot be told is passed over where another can.
+    /// For something that is about each of `places`, which are directories on this Mac.
     pub fn about<'a>(
         store: &Arc<Store>,
         places: impl IntoIterator<Item = &'a Path>,
@@ -66,14 +66,16 @@ impl MayAsk {
             projects: BTreeSet::new(),
             told: false,
         };
+        let mut unknown = false;
         for dir in places {
-            match whose_under(dir, home.as_deref()) {
-                Whose::Project(folder) => may.projects.insert(folder),
-                Whose::Nobody => true,
-                Whose::Unknown => continue,
-            };
             may.told = true;
+            match whose_under(dir, home.as_deref()) {
+                Whose::Project(folder) => drop(may.projects.insert(folder)),
+                Whose::Nobody => {}
+                Whose::Unknown => unknown = true,
+            }
         }
+        may.told &= !unknown;
         may
     }
 
@@ -86,8 +88,8 @@ impl MayAsk {
             ));
         }
         for folder in &self.projects {
-            let (_, row, readable) = standing(&self.store, folder);
-            if !readable {
+            let (raw, row, readable) = standing(&self.store, folder);
+            if !is_known(raw.as_deref(), &row, readable) {
                 return Err(format!(
                     "What was saved for this project could not be read, so Tervin does \
                      not ask {name}. Switch it on in Settings, This project."

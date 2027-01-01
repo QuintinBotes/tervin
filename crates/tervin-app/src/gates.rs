@@ -544,7 +544,7 @@ fn check(
                 &crate::past_notices::Source {
                     dir: Some(task.project_root.clone()),
                     thread: work.thread.cloned(),
-                    pane: None,
+                    ..Default::default()
                 },
                 crate::connect::Context {
                     thread_id: work.thread.map(|thread| thread.as_str().to_string()),

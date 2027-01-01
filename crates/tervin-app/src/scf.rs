@@ -1031,6 +1031,7 @@ pub(crate) async fn get(
 }
 
 async fn read_gate(
+    may: &MayAsk,
     base: &str,
     id: &str,
     token: &str,
@@ -1043,6 +1044,9 @@ async fn read_gate(
             .as_str()
             .is_some_and(|said| said.eq_ignore_ascii_case(id))
     };
+    // Before each of the three, which can take thirty seconds to answer.
+    let may = || may.now().map_err(|why| (Outcome::Interrupted, why));
+    may()?;
     let approval = get(
         Feature::Scf,
         base,
@@ -1051,6 +1055,7 @@ async fn read_gate(
         secrets,
     )
     .await?;
+    may()?;
     let context = get(
         Feature::Scf,
         base,
@@ -1075,6 +1080,7 @@ async fn read_gate(
                 path.push_str(&format!("&{name}={value}"));
             }
         }
+        may()?;
         let list = get(Feature::Scf, base, &path, token, secrets).await?;
         let row = list
             .as_array()
@@ -1131,7 +1137,7 @@ pub async fn approval(
     may.now()?;
     let secrets = [using.as_str(), start.as_deref().unwrap_or_default()];
     let started_at = tervin_core::now();
-    let read = read_gate(&url, id, &using, deciding.is_some(), &secrets).await;
+    let read = read_gate(may, &url, id, &using, deciding.is_some(), &secrets).await;
     let outcome = match &read {
         Ok(_) => Outcome::Ok,
         Err((outcome, _)) => *outcome,
@@ -1300,7 +1306,7 @@ pub async fn decide(
     let intent = format!("{action} SCF approval {id} at {}", host_of(&url));
 
     let started_at = tervin_core::now();
-    let now = match read_gate(&url, id, &deciding, true, &secrets).await {
+    let now = match read_gate(may, &url, id, &deciding, true, &secrets).await {
         Ok(now) if now.digest != shown => Err(
             "This approval changed in SCF after it was shown. Nothing was sent. Read it again."
                 .to_string(),
@@ -2446,10 +2452,12 @@ pub async fn scf_start(
     let state = state.inner().clone();
     blocking(move || {
         let (task, criteria, remote) = on_board(&state, task_id)?;
+        // The Task's own project: another can be in front by now.
+        let may = MayAsk::of(&state.store, task.project_root.as_ref(), SCF);
         tokio::runtime::Handle::current()
             .block_on(start(
                 &state.store,
-                &may_ask(&state),
+                &may,
                 desk(),
                 &task,
                 &criteria,

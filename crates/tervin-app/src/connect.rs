@@ -15,7 +15,7 @@ use crate::project_extras::services::{MayAsk, GITHUB, SLACK};
 use crate::state::AppState;
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use tauri::State;
 use tervin_connect::{github, slack, trackers, Variable};
@@ -452,8 +452,7 @@ pub fn is_command_text(kind: &rules_engine::ActionKind) -> bool {
     matches!(kind, rules_engine::ActionKind::Command)
 }
 
-/// Whether Slack may be told of something that happened at `source`, whose projects are worked out
-/// here and now: a worktree can be gone by the time the post goes.
+/// Whether Slack may be told of something that happened at `source`. Blocking: it reads git's files.
 ///
 /// The Thread's project counts beside the folder's, because a post names the Thread. What happened
 /// on another computer, or in a folder that is gone, is of a project nobody can tell.
@@ -464,6 +463,9 @@ pub fn may_tell(store: &Arc<block_engine::Store>, source: &Source) -> MayAsk {
         Some(Ok(Some(thread))) if thread.host == crate::commands::LOCAL_HOST => Some(thread),
         Some(_) => return nowhere(),
     };
+    if source.elsewhere {
+        return nowhere();
+    }
     let mut places: Vec<PathBuf> = source.dir.iter().map(PathBuf::from).collect();
     if let Some(thread) = thread {
         // Its worktree is the repository's it was cut from, and can go before the repository does.
@@ -587,9 +589,11 @@ pub fn notify_while(
     if !event.on(&cells) {
         return;
     }
-    let may = may_tell(&store, source);
+    let source = source.clone();
     tauri::async_runtime::spawn(async move {
         let _ = tokio::task::spawn_blocking(move || {
+            // Here and not before: a permission waits behind whoever raised this.
+            let may = may_tell(&store, &source);
             if let Some(id) = context.thread_id.clone() {
                 let thread = tervin_core::ThreadId::from_external(&id);
                 if context.thread_title.is_none() {
@@ -685,13 +689,12 @@ pub async fn integration_test(
         state.project_root(),
     );
     blocking(move || {
-        if kind == github::CONNECTOR.id {
-            github_may_be_asked(&ledger, &root)?;
-        }
-        // Only GitHub's test reads the origin; Slack's does not wait on git.
-        let origin = (kind == github::CONNECTOR.id)
-            .then(|| git.remote_web_url(&root))
-            .flatten();
+        // Only GitHub's test reads the origin, and names the open project's repository, so it is
+        // asked as `gh` is. Slack's names no project.
+        let of = (kind == github::CONNECTOR.id).then(|| MayAsk::of(&ledger, &root, GITHUB));
+        let origin = of.is_some().then(|| git.remote_web_url(&root)).flatten();
+        let may = || of.as_ref().map_or(Ok(()), MayAsk::now);
+        may().map_err(|why| CommandError::new("integration_test", why))?;
         tokio::runtime::Handle::current()
             .block_on(test_with(
                 &board,
@@ -700,18 +703,12 @@ pub async fn integration_test(
                 origin,
                 &Endpoints::production(),
                 |name| std::env::var(name).ok(),
-                tervin_core::binaries::login_env_var,
+                // Again after the login shell, which takes its time.
+                |name| tervin_core::binaries::login_env_var(name).and_then(|v| may().map(|()| v)),
             ))
             .map_err(|e| CommandError::new("integration_test", e))
     })
     .await
-}
-
-/// GitHub's test names the open project's repository, so it is asked as `gh` is. Slack's names no
-/// project.
-fn github_may_be_asked(store: &Arc<block_engine::Store>, root: &Path) -> Result<()> {
-    let may = MayAsk::of(store, root, GITHUB).now();
-    may.map_err(|why| CommandError::new("integration_test", why))
 }
 
 /// The newest deliveries to channels other than the desktop, newest first.

@@ -5154,7 +5154,7 @@ fn record_refusal(
             &crate::past_notices::Source {
                 thread: Some(thread_id.clone()),
                 dir: Some(ground.cwd.clone()),
-                pane: None,
+                ..Default::default()
             },
             crate::connect::Context {
                 thread_id: Some(thread_id.as_str().to_string()),

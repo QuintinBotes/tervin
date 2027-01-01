@@ -811,10 +811,12 @@ async fn a_follow_stops_when_scf_is_switched_off_for_its_project_and_none_starts
     let store = Arc::new(block_engine::Store::open(&dir.path().join("tervin.sqlite3")).unwrap());
     let board = tervin_work::Store::open(&dir.path().join("board.sqlite3")).unwrap();
     scf::save_settings(&store, &server.base, "SCF_STREAM_TOKEN").unwrap();
-    let switch_off = |root: &Path| {
+    let switch = |root: &Path, on: bool| {
         let shown = project_extras::folder(root).unwrap();
-        project_extras::set(&store, &board, root, &shown, SCF, false).unwrap();
+        project_extras::set(&store, &board, root, &shown, SCF, on).unwrap();
     };
+    switch(&ours, true);
+    switch(&theirs, true);
     let follow = |run: &str| {
         scf::follow(
             store.clone(),
@@ -828,11 +830,11 @@ async fn a_follow_stops_when_scf_is_switched_off_for_its_project_and_none_starts
     };
     follow("switched-off-run").expect("a follow");
     tokio::time::sleep(Duration::from_millis(150)).await;
-    switch_off(&theirs);
+    switch(&theirs, false);
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert!(store.all_runs().unwrap().is_empty(), "another project's");
 
-    switch_off(&ours);
+    switch(&ours, false);
     let mut runs = Vec::new();
     for _ in 0..100 {
         runs = store.all_runs().unwrap();

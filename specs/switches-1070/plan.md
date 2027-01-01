@@ -118,7 +118,8 @@ with what was switched off; anything still loaded is said on the row and in the 
      `a_follow_stops_when_scf_is_switched_off_for_its_project_and_none_starts`, `a_runner_asks_scf_nothing_for_a_project_it_is_off_for`
      and `scf_cannot_be_switched_off_while_a_run_is_leased_for_this_project`.
    - **A row that cannot be read** asks no service:
-     `a_row_that_cannot_be_read_lets_no_service_be_asked_and_the_next_change_keeps_it_so`.
+     `a_row_that_cannot_be_read_lets_no_service_be_asked_and_the_next_change_keeps_it_so`. Nor does any project before the
+     one-time reading is done: `no_service_is_on_before_the_projects_used_before_are_worked_out`.
    - Less than was planned: a follow of a run that another Tervin on the same data shows ends at its next connection, not at once.
 
 A group is drawn on the page only in the slice that makes it work. Until then the page does not name it.
