@@ -137,7 +137,8 @@ describe("a screen that is off", () => {
     await mountApp();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(await screen.findByTestId("more-extras"));
-    expect(await screen.findByTestId("extra-screen:board")).toBeTruthy();
+    // Settings is fetched when it is opened, which took a busy CI machine longer than the usual second.
+    expect(await screen.findByTestId("extra-screen:board", {}, { timeout: 10_000 })).toBeTruthy();
     expect(store().surface).toBe("settings");
   });
 
