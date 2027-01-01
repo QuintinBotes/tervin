@@ -373,15 +373,8 @@ async fn forge_cli_is_not_run_for_a_project_scf_is_off_for() {
         switch_off(&f.ledger, f.dir.path());
         Ok(LoginVar::Set(TOKEN.into()))
     };
-    let late = scf::read_with(
-        &f.ledger,
-        &f.may(),
-        "board",
-        None,
-        f.locate(),
-        |_| None,
-        login,
-    );
+    let may = f.may();
+    let late = scf::read_with(&f.ledger, &may, "board", None, f.locate(), |_| None, login);
     for said in [late.await, f.read("board", None).await] {
         let said = said.unwrap_err();
         assert!(
