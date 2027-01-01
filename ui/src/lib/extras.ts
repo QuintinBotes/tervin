@@ -7,12 +7,12 @@
  * the host reads the switch again at each request.
  */
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { create } from "zustand";
 import * as api from "./api";
 import { describeError, useWorkspace, type Surface, type WaitingItem } from "./store";
 
-export const useExtras = create<{ now: api.ProjectExtras | null }>()(() => ({ now: null }));
+export const useExtras = create<{ now: api.ProjectExtras | null; first: boolean }>()(() => ({ now: null, first: false }));
 
 /** What goes with each screen, by the id of its action or of its row in the palette. */
 const GOES_WITH: readonly (readonly [screen: string, ids: RegExp])[] = [
@@ -35,8 +35,8 @@ export const isServiceOn = (id: string, now: api.ProjectExtras | null): boolean 
   now?.services.some((one) => one.id === id && one.on) ?? false;
 
 /** A screen has its place in the navigation while it is on, and while the person stands on it. */
-export const isDrawn = (surface: Surface, here: Surface, now: api.ProjectExtras | null) =>
-  surface === here || !isOff(`surface.${surface}`, now);
+export const isDrawn = (surface: Surface, here: Surface, now: api.ProjectExtras | null, first = false) =>
+  surface === here || (!first && !isOff(`surface.${surface}`, now));
 
 let asked = 0;
 
@@ -44,7 +44,7 @@ async function read(): Promise<void> {
   const mine = ++asked;
   const now = await api.projectExtrasGet().catch(() => null);
   // Two answers can cross, and the later question has the newer one.
-  if (mine === asked) useExtras.setState({ now });
+  if (mine === asked) useExtras.setState({ now, first: false });
 }
 
 /** Switch one for the project that is drawn. The host refuses it, which is false, where another is in front by now. */
@@ -134,6 +134,8 @@ export function useProjectExtras(): void {
   const switches = useWorkspace((s) => s.projectSwitches);
   const surface = useWorkspace((s) => s.surface);
   const now = useExtras((s) => s.now);
+  // Before the first paint: a place that is off would be drawn and taken away again at every launch.
+  useLayoutEffect(() => useExtras.setState((s) => ({ first: !s.now })), []);
   useEffect(() => {
     // What the project before this one asks says nothing of this one.
     useExtras.setState((s) => (s.now ? { now: { ...s.now, services: [] } } : s));
