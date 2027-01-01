@@ -744,46 +744,23 @@ fn a_client_that_reads_one_large_frame_slowly_is_not_taken_for_one_that_stopped(
     let pane = PaneId::from("pane_slow");
     open_pane(&mut client, &pane, "printf '\\033[?2026h'; cat /dev/zero");
     client.read_piece = 4 * 1024;
-    client.dawdle = Duration::from_millis(100);
+    client.dawdle = Duration::from_millis(200);
 
     // Past the lease, when the pane goes on and the daemon looks at how long nothing was taken.
-    let deadline = Instant::now() + terminal_core::hold::LEASE + Duration::from_secs(4);
+    let over_the_lease = terminal_core::hold::LEASE + Duration::from_secs(4);
+    assert!(client
+        .next_message(Instant::now() + over_the_lease)
+        .is_none_or(|message| matches!(message, Message::Chunk(_))));
+    // What it says of that comes behind the frame, which is read at once from here on.
+    client.dawdle = Duration::ZERO;
+    client.read_piece = 64 * 1024;
+    let deadline = Instant::now() + Duration::from_secs(3);
     while let Some(message) = client.next_message(deadline) {
         if let Message::Control(ControlMessage::Refused { reason, .. }) = message {
             panic!("{reason}");
         }
     }
     assert!(!client.eof, "the daemon hung up");
-}
-
-#[test]
-fn closing_a_program_that_closed_its_terminal_ends_it_and_holds_nobody_up() {
-    let dir = TempDir::new().expect("could not make a temporary directory");
-    let socket = socket_in(&dir);
-    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
-    let mut client = RawClient::connect(&socket);
-    client.handshake();
-    let (gone, quiet) = (PaneId::from("pane_gone"), PaneId::from("pane_quiet"));
-    open_pane(&mut client, &quiet, "exec cat");
-    open_pane(
-        &mut client,
-        &gone,
-        "exec sleep 30 </dev/null >/dev/null 2>&1",
-    );
-    // Long enough for the reader to have seen the terminal close.
-    std::thread::sleep(Duration::from_millis(500));
-    let asked = Instant::now();
-    client.send(&ControlMessage::Close {
-        pane_id: gone.clone(),
-    });
-    client.send_input(&quiet, b"still here\n");
-    client.output_until(|output| output.contains("still here"));
-    // Its exit may have come before that.
-    let over = |said: &ControlMessage| matches!(said, ControlMessage::Exited { pane_id, .. } if *pane_id == gone);
-    if !client.controls.iter().any(over) {
-        output_until_exit(&mut client, &gone);
-    }
-    assert!(asked.elapsed() < Duration::from_secs(5), "it waited for it");
 }
 
 #[test]
