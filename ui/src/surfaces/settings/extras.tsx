@@ -1,4 +1,4 @@
-/** Settings, This project: which of Tervin's own screens it has, and what its agents load (#1070). */
+/** Settings, This project: its screens, the services Tervin asks for it, and what its agents load (#1070). */
 import { useEffect, useRef, useState } from "react";
 import { SURFACES } from "@/App";
 import * as api from "../../lib/api";
@@ -12,7 +12,7 @@ import { Group, SwitchRow } from "./controls";
 export function ExtrasSection() {
   const now = useExtras((s) => s.now);
   if (!now) return <span className={NOTE}>{t("extras.unanswered")}</span>;
-  const { project, readable, screens } = now;
+  const { project, readable, screens, services } = now;
   if (project === null) return <span className={NOTE}>{t("extras.noProject")}</span>;
   const rows = [
     ...SURFACES.filter((surface) => surface.optional).map(({ id, label }) => ({ id: `screen:${id}`, label, hint: undefined })),
@@ -33,6 +33,20 @@ export function ExtrasSection() {
             onChange={(on) => void switchExtra(project, id, on)}
           />
         ))}
+      </Group>
+      <Group label={t("extras.services", { project: folderName(project) })} hint={t("extras.services.line")}>
+        {!readable && <span className={NOTE}>{t("extras.services.unreadable")}</span>}
+        {(["slack", "github", "scf"] as const).map((name) => (
+          <SwitchRow
+            key={name}
+            testId={`extra-service:${name}`}
+            label={t(`extras.${name}`)}
+            hint={t(`extras.${name}.line`)}
+            on={services.some((one) => one.id === `service:${name}` && one.on)}
+            onChange={(on) => void switchExtra(project, `service:${name}`, on)}
+          />
+        ))}
+        <span className={`${NOTE} max-w-[68ch]`}>{t("extras.services.limits")}</span>
       </Group>
       <AgentExtras key={project} project={project} />
     </>

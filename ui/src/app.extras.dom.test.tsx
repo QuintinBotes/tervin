@@ -17,6 +17,7 @@ import { ExtrasSection } from "./surfaces/settings/extras";
 import { Composer } from "./surfaces/terminal/Composer";
 
 const ALL = ["screen:board", "screen:agents", "screen:review", "screen:messageBox"];
+const SERVICES = ["service:slack", "service:github", "service:scf"];
 const store = () => useWorkspace.getState();
 
 /** The host's answer with these off. */
@@ -24,6 +25,7 @@ const without = (...off: string[]): api.ProjectExtras => ({
   project: "/work/shop",
   readable: true,
   screens: ALL.map((id) => ({ id, on: !off.includes(id) })),
+  services: SERVICES.map((id) => ({ id, on: !off.includes(id) })),
 });
 
 const host = (...off: string[]) => vi.spyOn(api, "projectExtrasGet").mockResolvedValue(without(...off));
@@ -304,7 +306,7 @@ describe("Settings, This project", () => {
   // Asked of each agent's own program, so a test that is not about it gets none.
   beforeEach(() => void vi.spyOn(api, "projectExtrasAgents").mockResolvedValue([]));
 
-  it("names_the_folder_and_the_four_screens_and_sends_one_change_with_the_folder_that_is_shown", async () => {
+  it("names_the_folder_the_four_screens_and_the_three_services_and_sends_one_change_with_the_folder_that_is_shown", async () => {
     useExtras.setState({ now: without("screen:board") });
     const get = host();
     const set = vi.spyOn(api, "projectExtrasSet").mockResolvedValue(without());
@@ -316,6 +318,9 @@ describe("Settings, This project", () => {
       ["Agents", "true"],
       ["Review", "true"],
       ["Message box", "true"],
+      ["Slack", "true"],
+      ["GitHub", "true"],
+      ["SCF", "true"],
     ]);
     fireEvent.click(switches[0]!);
     await waitFor(() => expect(get).toHaveBeenCalled());
@@ -330,12 +335,28 @@ describe("Settings, This project", () => {
     useWorkspace.setState({ pushNotice: said });
     vi.spyOn(api, "projectExtrasSet").mockRejectedValue({ code: "project_changed", message: "Another project was opened." });
     render(<ExtrasSection />);
-    expect(document.body.textContent).toContain("could not be read, so everything is on");
+    expect(document.body.textContent).toContain("could not be read, so every screen is on");
+    expect(document.body.textContent).toContain("so Tervin asks none of these");
     fireEvent.click(screen.getByRole("switch", { name: "Agents" }));
     await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("Another project was opened.")));
     act(() => useExtras.setState({ now: { ...without(), project: null } }));
     expect(screen.queryAllByRole("switch")).toEqual([]);
     expect(document.body.textContent).toContain("No project is open");
+  });
+
+  it("says_what_the_three_services_cover_and_switches_one_for_the_folder_that_is_shown", async () => {
+    useExtras.setState({ now: without("service:slack") });
+    host();
+    const set = vi.spyOn(api, "projectExtrasSet").mockResolvedValue(without());
+    render(<ExtrasSection />);
+    const said = document.body.textContent;
+    expect(said).toContain("It covers these three and nothing else.");
+    expect(said).toContain("That includes an agent waiting for your answer.");
+    expect(said).toContain("has to be sent or given back first");
+    expect(said).not.toMatch(/nothing (is sent|leaves)/i);
+    expect(screen.getByRole("switch", { name: "Slack" }).getAttribute("aria-checked")).toBe("false");
+    await act(async () => fireEvent.click(screen.getByRole("switch", { name: "SCF" })));
+    expect(set).toHaveBeenCalledExactlyOnceWith("/work/shop", "service:scf", false);
   });
 
   const row = (over: Partial<api.AgentSwitch>): api.AgentSwitch => ({

@@ -5151,6 +5151,11 @@ fn record_refusal(
     if let Some(event) = crate::connect::gate_event(&gate) {
         crate::connect::notify(
             event,
+            &crate::past_notices::Source {
+                thread: Some(thread_id.clone()),
+                dir: Some(ground.cwd.clone()),
+                pane: None,
+            },
             crate::connect::Context {
                 thread_id: Some(thread_id.as_str().to_string()),
                 // A tool's input is not command text, whatever the switch says.
@@ -5857,6 +5862,7 @@ impl TervinArbiter {
                         let (rules, holds, id) = (rules.clone(), holds.clone(), asked.id.clone());
                         crate::connect::notify_while(
                             crate::connect::Event::Approval,
+                            &crate::past_notices::Source::request(&asked),
                             crate::connect::Context {
                                 thread_id: asked.thread_id.as_ref().map(|t| t.as_str().to_string()),
                                 deadline_kind: Some(if asked.interceptable {

@@ -1364,6 +1364,7 @@ fn notify_long_command(
     ) {
         crate::connect::notify(
             crate::connect::Event::LongCommand,
+            &Source::block(block),
             crate::connect::Context {
                 thread_id: block.thread_id.as_ref().map(|t| t.as_str().to_string()),
                 command: Some(first_line(&block.command)),
@@ -1445,6 +1446,7 @@ fn notify_thread_end(
             } else {
                 event
             },
+            &Source::thread(thread_id),
             crate::connect::Context {
                 thread_id: Some(thread_id.as_str().to_string()),
                 thread_title: task_title

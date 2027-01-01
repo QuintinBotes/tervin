@@ -3594,16 +3594,29 @@ export const STRINGS = {
   // #1070: one project's own screens.
   "extras.name": "This project",
   "extras.menu": "Screens in this project",
-  "extras.line": "Which of Tervin's screens the open project has, and what its agents start with.",
+  "extras.line": "Which of Tervin's screens the open project has, what its agents start with, and which services Tervin asks for it.",
   "extras.screens": "Screens in {project}",
   "extras.screens.line":
     "A new project starts as a plain terminal. A screen that is off still opens when something on it waits for you. Terminal and Settings are always there.",
   "extras.messageBox": "Message box",
   "extras.messageBox.line": "Where you write to an agent, under the terminal. Letters and held prompts are still shown.",
-  "extras.noProject": "No project is open, so every screen is on.",
+  "extras.noProject": "No project is open, so there is nothing to switch and everything is on.",
   "extras.unanswered": "Tervin has not read this project's switches yet.",
-  "extras.unreadable": "What was saved for this project could not be read, so everything is on.",
+  "extras.unreadable": "What was saved for this project could not be read, so every screen is on.",
   "extras.off": "Switched off for this project in Settings.",
+  "extras.services": "Services for {project}",
+  "extras.services.line": "What Tervin itself asks or tells Slack, GitHub and SCF about this project. It covers these three and nothing else.",
+  "extras.services.unreadable": "What was saved for this project could not be read, so Tervin asks none of these. Switch on the ones you want.",
+  "extras.slack": "Slack",
+  "extras.slack.line": "Off, Tervin posts nothing about this project to Slack. That includes an agent waiting for your answer.",
+  "extras.github": "GitHub",
+  "extras.github.line":
+    "Off, Tervin asks GitHub nothing through gh: no pull requests, checks or issues. What you or an agent type in a terminal is yours.",
+  "extras.scf": "SCF",
+  "extras.scf.line":
+    "Off, the Board has no SCF view and Tervin asks SCF nothing. A run leased for this project has to be sent or given back first.",
+  "extras.services.limits":
+    "Not covered: git fetch and push, trackers (Tervin only tests their connection), model providers, project search, and what agents, Orbit or a partner do. With Slack, a command or an agent on another computer is never posted, because Tervin cannot tell its project.",
   "extras.agents": "Agents in {project}",
   "extras.agents.line": "What an agent gets when Tervin starts it here. A change counts from the next start.",
   "extras.agents.reading": "Tervin is asking Claude Code and Codex what they have.",

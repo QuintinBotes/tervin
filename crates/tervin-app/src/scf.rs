@@ -43,6 +43,8 @@ use tervin_work::{Criterion, Task};
 use tokio::io::AsyncReadExt;
 use tokio::sync::Notify;
 
+use crate::project_extras::services::{MayAsk, SCF};
+
 /// The one envelope id Tervin reads. SCF has not renamed it (`cli_remote.py`'s `SCHEMA`); a
 /// new id is added beside this one with its fixture when SCF ships it, never guessed.
 pub const SCHEMA: &str = "forge.cli/v1";
@@ -1111,12 +1113,14 @@ async fn read_gate(
 /// with the named variable's otherwise, which reads and offers no answer.
 pub async fn approval(
     store: &block_engine::Store,
+    may: &MayAsk,
     desk: &Desk,
     id: &str,
     env: impl Fn(&str) -> Option<String>,
     login: impl Fn(&str) -> Result<LoginVar, String>,
 ) -> Result<Approval, String> {
     let id = checked_id(id)?;
+    may.now()?;
     let (url, name) = connection(store)?;
     let deciding = desk.deciding(&url);
     let start = token(&name, &env, &login);
@@ -1124,6 +1128,7 @@ pub async fn approval(
         (Some(value), _) | (None, Ok(value)) => value.clone(),
         (None, Err(why)) => return Err(why.clone()),
     };
+    may.now()?;
     let secrets = [using.as_str(), start.as_deref().unwrap_or_default()];
     let started_at = tervin_core::now();
     let read = read_gate(&url, id, &using, deciding.is_some(), &secrets).await;
@@ -1186,10 +1191,15 @@ pub(crate) struct Act<'a> {
 }
 
 /// Send one acting request and write its one Ledger row: SCF's answer, or what became of it.
+/// `may` is asked last, and is `None` only for what ends a lease, which SCF waits for.
 pub(crate) async fn act(
     store: &block_engine::Store,
+    may: Option<&MayAsk>,
     act: Act<'_>,
 ) -> Result<Result<Value, Sent>, String> {
+    if let Some(may) = may {
+        may.now()?;
+    }
     let started_at = tervin_core::now();
     // Kept until the row is written, so a window closed mid-request is recorded at the next start.
     // It is named by the row's own id, so a marker that outlived its row adds no second one.
@@ -1265,6 +1275,7 @@ pub(crate) async fn act(
 )]
 pub async fn decide(
     store: &block_engine::Store,
+    may: &MayAsk,
     desk: &Desk,
     id: &str,
     action: &str,
@@ -1277,12 +1288,14 @@ pub async fn decide(
     if !ACTIONS.contains(&action) {
         return Err(format!("{action:?} is not one of SCF's answers."));
     }
+    may.now()?;
     let (url, name) = connection(store)?;
     let deciding = desk
         .deciding(&url)
         .ok_or("Tervin holds no deciding token for this server. Nothing was sent.")?;
     let _sending = desk.press(&format!("approval:{id}"), shown)?;
     let start = token(&name, &env, &login).unwrap_or_default();
+    may.now()?;
     let secrets = [deciding.as_str(), start.as_str()];
     let intent = format!("{action} SCF approval {id} at {}", host_of(&url));
 
@@ -1328,6 +1341,7 @@ pub async fn decide(
     }
     let answer = act(
         store,
+        Some(may),
         Act {
             feature: Feature::Scf,
             intent,
@@ -1472,6 +1486,7 @@ pub fn start_sheet(
 )]
 pub async fn start(
     store: &block_engine::Store,
+    may: &MayAsk,
     desk: &Desk,
     task: &Task,
     criteria: &[Criterion],
@@ -1490,6 +1505,7 @@ pub async fn start(
                 .into(),
         );
     }
+    may.now()?;
     let secret = token(&name, &env, &login)?;
     let _sending = desk.press(&format!("start:{}", task.id.as_str()), shown)?;
     let mut body = sheet.body;
@@ -1526,6 +1542,7 @@ pub async fn start(
     };
     let answer = act(
         store,
+        Some(may),
         Act {
             feature: Feature::Scf,
             intent: format!("start SCF run for {} at {}", task.key, host_of(&url)),
@@ -1627,6 +1644,7 @@ pub fn locate_cli(name: &str) -> Located {
 /// `runs`), through whichever of the two names is installed.
 pub async fn read_with(
     ledger: &block_engine::Store,
+    may: &MayAsk,
     command: &str,
     argument: Option<String>,
     locate: impl Fn(&str) -> Located,
@@ -1647,9 +1665,11 @@ pub async fn read_with(
         }
         _ => {}
     }
+    may.now()?;
     let (url, name) = connection(ledger)?;
     let (cli, path) = find_cli(&locate)?;
     let secret = token(&name, &env, &login)?;
+    may.now()?;
 
     let mut argv: Vec<String> = vec![command.to_string()];
     match (command, argument) {
@@ -2052,8 +2072,9 @@ pub async fn follow_with(
     }
 }
 
-/// The follows running now: SCF run id to the Thread it draws and the follow's stop.
-type Following = Mutex<HashMap<String, (ThreadId, Arc<Notify>)>>;
+/// The follows running now: SCF run id to the Thread it draws, the follow's stop, and the project
+/// it was pressed in.
+type Following = Mutex<HashMap<String, (ThreadId, Arc<Notify>, MayAsk)>>;
 
 fn following() -> &'static Following {
     static FOLLOWING: OnceLock<Following> = OnceLock::new();
@@ -2064,6 +2085,7 @@ fn following() -> &'static Following {
 /// ends, SCF refuses, or [`unfollow`] is pressed, and writes one Ledger Run when it does.
 pub fn follow(
     store: Arc<block_engine::Store>,
+    may: MayAsk,
     run_id: &str,
     timing: Timing,
     env: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
@@ -2078,6 +2100,7 @@ pub fn follow(
     {
         return Err(format!("{run_id:?} is not an SCF run id."));
     }
+    may.now()?;
     let (base, name) = connection(&store)?;
     let mut linked = links(&store).into_values();
     if let Some(link) = linked.find(|l| l.run_id.as_ref() == Some(&run_id) && l.server != base) {
@@ -2090,7 +2113,7 @@ pub fn follow(
     let mut map = following()
         .lock()
         .map_err(|_| "the follow list is poisoned")?;
-    if let Some((thread, _)) = map.get(&run_id) {
+    if let Some((thread, ..)) = map.get(&run_id) {
         return Err(format!(
             "Tervin is already following SCF run {run_id} as Thread {}.",
             thread.as_str()
@@ -2112,13 +2135,18 @@ pub fn follow(
     store.kv_set(&marker, &intent).map_err(|e| e.to_string())?;
 
     let stop = Arc::new(Notify::new());
-    map.insert(run_id.clone(), (thread.id.clone(), stop.clone()));
+    let listed = (thread.id.clone(), stop.clone(), may.clone());
+    map.insert(run_id.clone(), listed);
     drop(map);
 
     let shown = thread.clone();
     tauri::async_runtime::spawn(async move {
         let started_at = tervin_core::now();
-        let read = move || token(&name, &env, &login);
+        // At every connection, after the login shell has taken its time.
+        let read = move || {
+            let token = token(&name, &env, &login)?;
+            may.now().map(|()| token)
+        };
         let end = follow_with(
             &store,
             &base,
@@ -2225,13 +2253,25 @@ pub fn unfollow(id: &str) -> bool {
     };
     match map
         .iter()
-        .find(|(run, (thread, _))| run.as_str() == id || thread.as_str() == id)
+        .find(|(run, (thread, ..))| run.as_str() == id || thread.as_str() == id)
     {
-        Some((_, (_, stop))) => {
+        Some((_, (_, stop, _))) => {
             stop.notify_one();
             true
         }
         None => false,
+    }
+}
+
+/// Stop each follow of a project that SCF was switched off for.
+pub(crate) fn stop_switched_off() {
+    let Ok(map) = following().lock() else {
+        return;
+    };
+    for (_, stop, may) in map.values() {
+        if may.now().is_err() {
+            stop.notify_one();
+        }
     }
 }
 
@@ -2240,6 +2280,11 @@ pub fn unfollow(id: &str) -> bool {
 use crate::commands::{blocking, CommandError, Result as CommandResult};
 use crate::state::AppState;
 use tauri::{Emitter, State};
+
+/// For the project a person presses in.
+fn may_ask(state: &AppState) -> MayAsk {
+    MayAsk::of(&state.store, &state.project_root(), SCF)
+}
 
 #[tauri::command]
 pub async fn scf_settings_get(state: State<'_, Arc<AppState>>) -> CommandResult<Settings> {
@@ -2266,11 +2311,12 @@ pub async fn scf_read(
     command: String,
     argument: Option<String>,
 ) -> CommandResult<Read> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     blocking(move || {
         tokio::runtime::Handle::current()
             .block_on(read_with(
-                &store,
+                &state.store,
+                &may_ask(&state),
                 &command,
                 argument,
                 locate_cli,
@@ -2316,11 +2362,12 @@ pub async fn scf_deciding_held(state: State<'_, Arc<AppState>>) -> CommandResult
 
 #[tauri::command]
 pub async fn scf_approval(state: State<'_, Arc<AppState>>, id: String) -> CommandResult<Approval> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     blocking(move || {
         tokio::runtime::Handle::current()
             .block_on(approval(
-                &store,
+                &state.store,
+                &may_ask(&state),
                 desk(),
                 &id,
                 |name| std::env::var(name).ok(),
@@ -2341,11 +2388,12 @@ pub async fn scf_decide(
     note: Option<String>,
     shown: String,
 ) -> CommandResult<Sent> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     blocking(move || {
         tokio::runtime::Handle::current()
             .block_on(decide(
-                &store,
+                &state.store,
+                &may_ask(&state),
                 desk(),
                 &id,
                 &action,
@@ -2401,6 +2449,7 @@ pub async fn scf_start(
         tokio::runtime::Handle::current()
             .block_on(start(
                 &state.store,
+                &may_ask(&state),
                 desk(),
                 &task,
                 &criteria,
@@ -2421,7 +2470,7 @@ pub async fn scf_follow(
     state: State<'_, Arc<AppState>>,
     run_id: String,
 ) -> CommandResult<Thread> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     blocking(move || {
         let draw: Arc<dyn Fn(Drawn) + Send + Sync> = Arc::new(move |drawn| match drawn {
             Drawn::Thread(thread) => {
@@ -2433,7 +2482,8 @@ pub async fn scf_follow(
             Drawn::Unstored(event) => crate::commands::tell_unstored(&app, &event),
         });
         follow(
-            store,
+            state.store.clone(),
+            may_ask(&state),
             &run_id,
             Timing::SCF,
             |name| std::env::var(name).ok(),

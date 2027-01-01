@@ -788,6 +788,7 @@ mod tests {
         let root = dir.path().canonicalize().unwrap().display().to_string();
         crate::project_extras::set(
             &store,
+            &tervin_work::Store::open_in_memory().unwrap(),
             dir.path(),
             &root,
             "skill:codex:speckit-clarify",

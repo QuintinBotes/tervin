@@ -32,6 +32,7 @@ use tervin_work::{PullRequestState, Store as Board, Task, TaskId, TaskPullReques
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::commands::{blocking, status_of, CommandError, Result};
+use crate::project_extras::services::{MayAsk, GITHUB};
 use crate::state::{AppState, ThreadWorktree};
 use crate::work::{pr_destination, project_key, task_row, PrDestination};
 
@@ -73,6 +74,9 @@ pub struct Gh {
     /// A `gh` that is a script finds its interpreter on this, which a Tervin opened from the
     /// Dock does not have.
     search: OsString,
+    /// Whether the project it is asked for still has GitHub on, read again before each run.
+    /// `None` only in a test, which drives a `gh` of its own.
+    asks: Option<MayAsk>,
 }
 
 pub(crate) struct Ran {
@@ -87,6 +91,21 @@ pub(crate) enum Unrun {
 }
 
 impl Gh {
+    /// What `find` finds, for the project at `root` and while GitHub is on for it. Every `gh` that
+    /// is asked comes through here, and one that is off is not even looked for.
+    pub fn for_project(
+        store: &Arc<block_engine::Store>,
+        root: &std::path::Path,
+        find: impl FnOnce() -> std::result::Result<Self, String>,
+    ) -> std::result::Result<Self, String> {
+        let asks = MayAsk::of(store, root, GITHUB);
+        asks.now()?;
+        Ok(Self {
+            asks: Some(asks),
+            ..find()?
+        })
+    }
+
     /// Find it, or say why not. Blocking: it may ask the login shell for its PATH.
     pub fn find() -> std::result::Result<Self, String> {
         Self::of(&binaries::locate("gh"))
@@ -109,6 +128,7 @@ impl Gh {
             program,
             search: std::env::join_paths(dirs.iter().filter(|d| d.is_absolute()))
                 .unwrap_or_default(),
+            asks: None,
         })
     }
 
@@ -119,6 +139,9 @@ impl Gh {
         limit: Duration,
         most: u64,
     ) -> std::result::Result<Ran, Unrun> {
+        if let Some(asks) = &self.asks {
+            asks.now().map_err(Unrun::NotStarted)?;
+        }
         let mut command = tokio::process::Command::new(&self.program);
         command
             .args(args)
@@ -1495,11 +1518,13 @@ pub async fn read_for_tab(
         let Some((top, branch)) = status.and_then(|s| Some((s.root, s.branch?))) else {
             return Ok((None, String::new(), answer));
         };
-        let origin = git.remote_url(std::path::Path::new(&top));
+        let at = PathBuf::from(&top);
+        let origin = git.remote_url(&at);
         (answer.root, answer.branch) = (Some(top), Some(branch));
         match pr_destination(origin.as_deref()) {
             PrDestination::Github { repo } if is_repository(&repo) => {
-                let gh = find().map_err(refused)?;
+                // The folder's own project, which need not be the one in front.
+                let gh = Gh::for_project(&store, &at, find).map_err(refused)?;
                 // Again, last: git and the search for `gh` take seconds a person can switch it off in.
                 side_tabs_may_ask(&store)?;
                 Ok((Some(gh), repo, answer))

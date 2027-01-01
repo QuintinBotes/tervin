@@ -1235,7 +1235,15 @@ pub async fn review_voice_queue(
 ) -> crate::commands::Result<VoiceQueue> {
     let root = state.project_root();
     crate::work::expected_project(&root, &expected)?;
+    let store = state.store.clone();
     press(&state, move |c| {
+        // It asks GitHub with the person's `gh`, for this project's own list of repositories.
+        crate::project_extras::services::MayAsk::of(
+            &store,
+            &root,
+            crate::project_extras::services::GITHUB,
+        )
+        .now()?;
         queue_with(resolve(c.setting.as_deref()), c.data_dir(), &root)
     })
     .await?

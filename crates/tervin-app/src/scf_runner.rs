@@ -33,6 +33,7 @@ use tervin_core::{EventId, RunId, TaskId, TervinEvent, ThreadId, Timestamp};
 use tokio::sync::Notify;
 
 use crate::handoff_snapshots::sha256_hex;
+use crate::project_extras::services::{MayAsk, SCF};
 use crate::scf::{
     act, checked_id, cleaned, connection, get, host_of, ledger_row, record, repository_of, request,
     said_no, settings, token, Act, Answer, Desk, Sent, SentState,
@@ -793,6 +794,41 @@ pub fn reconcile(store: &block_engine::Store, board: &tervin_work::Store) {
     }
 }
 
+/// Why SCF cannot be switched off now for the project kept under `folder`, or the lock every lease
+/// is taken under, which keeps one from being taken while the switch is written. `None` is a lease
+/// that is another project's, and a second is never taken beside it.
+pub(crate) fn none_leased(
+    store: &block_engine::Store,
+    board: &tervin_work::Store,
+    folder: &str,
+) -> Result<Option<TaskHold>, String> {
+    if let Some(free) = hold_if_free(board, &TaskId::from_external(LOCK.to_string())) {
+        settle_left(store);
+        return Ok(Some(free));
+    }
+    let mut held: Vec<(String, Lease)> = leases(store).into_iter().collect();
+    held.retain(|(_, l)| matches!(l.state, LeaseState::Held | LeaseState::Sending));
+    if held.is_empty() {
+        return Err(
+            "Tervin may be leasing an SCF run now, so SCF was left on. Try again in a moment."
+                .into(),
+        );
+    }
+    for (id, lease) in held {
+        let task = board.task(&TaskId::from_external(id)).ok().flatten();
+        let of = task.and_then(|t| crate::project_extras::folder(Path::new(&t.project_root)));
+        // One whose project cannot be told is taken to be this one's.
+        if of.is_none_or(|of| of == folder) {
+            return Err(format!(
+                "Tervin holds SCF run {} for this project. Send it to SCF or give it back first, \
+                 from its card on the Board. SCF was left on.",
+                lease.run_id
+            ));
+        }
+    }
+    Ok(None)
+}
+
 /// Every lease still kept as held is one nobody holds. The caller has the lock.
 fn settle_left(store: &block_engine::Store) {
     for (id, lease) in leases(store) {
@@ -1065,6 +1101,12 @@ fn criteria(said: &Value) -> Vec<crate::work::CriterionDraft> {
 }
 
 impl Host<'_> {
+    /// For the open project. What a held lease sends is not under it: SCF cannot be switched off
+    /// while a run is leased ([`none_leased`]).
+    fn may_ask(&self) -> MayAsk {
+        MayAsk::of(self.store, self.root, SCF)
+    }
+
     pub fn state(&self) -> Result<RunnerState, String> {
         let (server, _) = connection(self.store)?;
         reconcile(self.store, self.board);
@@ -1080,6 +1122,8 @@ impl Host<'_> {
 
     /// Register with the server that was shown: one press, one request, once for each server.
     pub async fn register(&self, shown: &str) -> Result<Sent, String> {
+        let may = self.may_ask();
+        may.now()?;
         let (url, name) = connection(self.store)?;
         if sha256_hex(&url) != shown {
             return Err(format!(
@@ -1095,6 +1139,7 @@ impl Host<'_> {
         let id = |said: &Value| Some(checked_id(said["id"].as_str()?).ok()?.to_string());
         let answer = act(
             self.store,
+            Some(&may),
             Act {
                 feature: Feature::ScfRunner,
                 intent: format!("register Tervin as a runner at {}", host_of(&url)),
@@ -1211,8 +1256,11 @@ impl Host<'_> {
     /// Read one run for a person to look at. Nothing is leased.
     pub async fn look(&self, run_id: &str) -> Result<LeaseSheet, String> {
         let run_id = checked_id(run_id)?;
+        let may = self.may_ask();
+        may.now()?;
         let (url, name) = connection(self.store)?;
         let secret = token(&name, self.env, self.login)?;
+        may.now()?;
         let started_at = tervin_core::now();
         let read = self.read_run(&url, run_id, &secret).await;
         let outcome = read
@@ -1228,6 +1276,8 @@ impl Host<'_> {
     /// Lease the run that was shown, by its id, and file it as a Task.
     pub async fn lease(&self, run_id: &str, shown: &str) -> Result<Taken, String> {
         let run_id = checked_id(run_id)?;
+        let may = self.may_ask();
+        may.now()?;
         let (url, name) = connection(self.store)?;
         let runner = registration(self.store, &url)
             .ok_or("Tervin is not registered with this server. Nothing was sent.")?;
@@ -1241,6 +1291,8 @@ impl Host<'_> {
                 .to_string()
         })?;
         settle_left(self.store);
+        // Switching SCF off takes the same lock, so from here on it waits for this.
+        may.now()?;
         let now = self.read_run(&url, run_id, &secret).await;
         let now = now.map_err(|(_, why)| format!("{why} Nothing was leased."))?;
         if now.digest != shown || connection(self.store)?.0 != url {
@@ -1257,6 +1309,7 @@ impl Host<'_> {
         };
         let answer = act(
             self.store,
+            Some(&may),
             Act {
                 feature: Feature::ScfRunner,
                 intent: format!("lease SCF run {run_id} at {}", host_of(&url)),
@@ -1723,6 +1776,7 @@ impl Host<'_> {
         };
         let answer = act(
             self.store,
+            None,
             Act {
                 feature: Feature::ScfRunner,
                 intent: format!(
@@ -1783,6 +1837,8 @@ impl Host<'_> {
     /// Ask SCF what it says of the run now, and keep its words on the card.
     pub async fn ask(&self, task: &TaskId) -> Result<Sent, String> {
         let lease = lease_of(self.store, task).ok_or("This Task is not an SCF run's.")?;
+        let may = self.may_ask();
+        may.now()?;
         let (url, name) = connection(self.store)?;
         if url != lease.server {
             return Err(format!(
@@ -1793,6 +1849,7 @@ impl Host<'_> {
             ));
         }
         let secret = token(&name, self.env, self.login)?;
+        may.now()?;
         let started_at = tervin_core::now();
         let path = format!("/agent/runs/{}", lease.run_id);
         // SCF is not expected to repeat the lease's token, and it is kept out of the words if it does.

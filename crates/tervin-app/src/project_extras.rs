@@ -1,4 +1,5 @@
-//! Which extras are on for a project: Tervin's own screens, and what its agents load (#1070).
+//! Which extras are on for a project: Tervin's own screens, what its agents load, and the outside
+//! services Tervin asks for it (#1070).
 //!
 //! A project nobody has used in Tervin opens as a plain terminal, and one used before keeps
 //! everything. One row a project, in the settings table and never in the project's own files: a
@@ -14,6 +15,7 @@ use block_engine::Store;
 use serde::{Deserialize, Serialize};
 
 pub mod agents;
+pub mod services;
 
 use crate::commands::{blocking, CommandError, Result};
 use crate::state::{carries_no_intent, enclosing_project, AppState};
@@ -28,7 +30,7 @@ const SINCE: &str = "project.extras.since";
 /// Told to every window when a switch moved.
 const EVENT: &str = "project://extras";
 
-/// The screens that can be switched; [`agents::can_switch`] has the rest. Terminal and Settings are
+/// The screens that can be switched; [`agents::can_switch`] and [`services`] have the rest. Terminal and Settings are
 /// not here, and nor is anything that holds an agent back, so no write can name one and a row that names one anyway switches nothing.
 const SCREENS: [&str; 4] = [
     "screen:board",
@@ -94,16 +96,41 @@ pub fn folder(dir: &Path) -> Option<String> {
 }
 
 fn folder_under(dir: &Path, home: Option<&Path>) -> Option<String> {
+    match whose_under(dir, home) {
+        Whose::Project(folder) => Some(folder),
+        Whose::Nobody | Whose::Unknown => None,
+    }
+}
+
+/// Whose a directory is. The two without a project are kept apart for what is sent: home is
+/// known to be no project's, and one that cannot be told may be a project with a service off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Whose {
+    Project(String),
+    /// Home and what is above it.
+    Nobody,
+    /// It is gone, or its name is not UTF-8.
+    Unknown,
+}
+
+fn whose_under(dir: &Path, home: Option<&Path>) -> Whose {
     let home = home.map(|home| home.canonicalize().unwrap_or_else(|_| home.to_path_buf()));
     let home = home.as_deref();
     let project = |at: &Path| {
         let top = || enclosing_project(at, home).unwrap_or_else(|| at.to_path_buf());
         (!carries_no_intent(at, home)).then(top)
     };
-    let real = dir.canonicalize().ok().filter(|real| real.is_dir())?;
-    let found = project(&real)?;
+    let Some(real) = dir.canonicalize().ok().filter(|real| real.is_dir()) else {
+        return Whose::Unknown;
+    };
+    let Some(found) = project(&real) else {
+        return Whose::Nobody;
+    };
     let main = main_checkout(&found).and_then(|main| project(&main));
-    main.unwrap_or(found).to_str().map(str::to_string)
+    match main.unwrap_or(found).to_str() {
+        Some(folder) => Whose::Project(folder.to_string()),
+        None => Whose::Unknown,
+    }
 }
 
 /// The checkout that `top`, canonical, is a linked worktree of, where that checkout's own record
@@ -125,7 +152,8 @@ fn main_checkout(top: &Path) -> Option<PathBuf> {
 }
 
 /// A project's row as it is stored, what it means, and whether it could be read. One that could
-/// not reads as everything on, and so does every project until the one reading is done.
+/// not reads as everything on, which [`services`] does not go by, and so does every project until
+/// the one reading is done.
 fn standing(store: &Store, folder: &str) -> (Option<String>, Row, bool) {
     let unread = |why: &str| {
         tracing::warn!("the extras of a project could not be read: {why}");
@@ -160,9 +188,10 @@ pub struct Switch {
 pub struct Extras {
     /// The folder they are kept for, which a change names back. `None` where no project is open.
     pub project: Option<String>,
-    /// False where what is stored could not be read, so everything is on.
+    /// False where what is stored could not be read, so everything is on but the services.
     pub readable: bool,
     pub screens: Vec<Switch>,
+    pub services: Vec<Switch>,
 }
 
 pub fn of(store: &Store, root: &Path) -> Extras {
@@ -174,16 +203,19 @@ pub fn of(store: &Store, root: &Path) -> Extras {
         }
         None => (Row::of(Base::All), true),
     };
-    let screens = SCREENS
-        .map(|id| Switch {
-            id,
-            on: row.is_on(id),
-        })
-        .to_vec();
+    let screens = SCREENS.map(|id| Switch {
+        id,
+        on: row.is_on(id),
+    });
+    let services = services::ALL.map(|id| Switch {
+        id,
+        on: readable && row.is_on(id),
+    });
     Extras {
         project,
         readable,
-        screens,
+        screens: screens.to_vec(),
+        services: services.to_vec(),
     }
 }
 
@@ -191,8 +223,16 @@ pub fn of(store: &Store, root: &Path) -> Extras {
 const TRIES: usize = 8;
 
 /// Switch one extra of the project in front. `shown` is the folder the person was looking at.
-pub fn set(store: &Store, root: &Path, shown: &str, extra: &str, on: bool) -> Result<Extras> {
-    if !SCREENS.contains(&extra) && !agents::can_switch(extra) {
+pub fn set(
+    store: &Store,
+    board: &tervin_work::Store,
+    root: &Path,
+    shown: &str,
+    extra: &str,
+    on: bool,
+) -> Result<Extras> {
+    let service = services::ALL.contains(&extra);
+    if !SCREENS.contains(&extra) && !service && !agents::can_switch(extra) {
         return Err(CommandError::new(
             "project_extra_unknown",
             format!("{extra} cannot be switched. Nothing was changed."),
@@ -204,11 +244,26 @@ pub fn set(store: &Store, root: &Path, shown: &str, extra: &str, on: bool) -> Re
             "Another project was opened meanwhile, so nothing was changed.",
         ));
     }
+    // Held until the row is written, so that no run is leased for a project as SCF goes off for it.
+    let _none_leased = match (extra, on) {
+        (services::SCF, false) => crate::scf_runner::none_leased(store, board, shown)
+            .map_err(|why| CommandError::new("scf_leased", why))?,
+        _ => None,
+    };
     let key = format!("{PREFIX}{shown}");
     for _ in 0..TRIES {
-        let (raw, mut row, _) = standing(store, shown);
+        let (raw, mut row, readable) = standing(store, shown);
+        if !readable {
+            // The change is from what was drawn, which is every service off.
+            for id in services::ALL {
+                row.set(id, false);
+            }
+        }
         row.set(extra, on);
         if store.kv_swap(&key, raw.as_deref(), &serde_json::to_string(&row)?)? {
+            if (extra, on) == (services::SCF, false) {
+                crate::scf::stop_switched_off();
+            }
             return Ok(of(store, root));
         }
     }
@@ -312,7 +367,8 @@ pub async fn project_extras_set(
     use tauri::Emitter;
     let state = Arc::clone(&state);
     blocking(move || {
-        let now = set(&state.store, &state.project_root(), &project, &extra, on)?;
+        let root = state.project_root();
+        let now = set(&state.store, &state.work, &root, &project, &extra, on)?;
         let _ = app.emit(EVENT, ());
         Ok(now)
     })
@@ -377,7 +433,7 @@ mod tests {
 
         fn set(&self, root: &Path, extra: &str, on: bool) -> Result<Extras> {
             let shown = folder(root).unwrap();
-            set(&self.store, root, &shown, extra, on)
+            set(&self.store, &self.board, root, &shown, extra, on)
         }
     }
 
@@ -539,7 +595,7 @@ mod tests {
                 for (extra, store) in &stores {
                     scope.spawn(|| {
                         together.wait();
-                        set(store, &repo, shown, extra, on).unwrap();
+                        set(store, &place.board, &repo, shown, extra, on).unwrap();
                     });
                 }
             });
@@ -555,6 +611,7 @@ mod tests {
         let (shown, in_front) = (place.folder("shown"), place.folder("in front"));
         let refused = set(
             &place.store,
+            &place.board,
             &in_front,
             shown.to_str().unwrap(),
             "screen:board",

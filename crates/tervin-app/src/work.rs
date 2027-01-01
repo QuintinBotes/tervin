@@ -1759,7 +1759,8 @@ pub(crate) async fn pull_requests(
     at: Option<crate::review_git::Checkout>,
 ) -> Result<PullRequests> {
     let (app, root) = (state.clone(), state.project_root());
-    let gh = blocking(|| Ok(Gh::find())).await?;
+    let (store, of) = (state.store.clone(), root.clone());
+    let gh = blocking(move || Ok(Gh::for_project(&store, &of, Gh::find))).await?;
     Ok(PullRequests {
         gh,
         board: state.work.clone(),
@@ -2499,13 +2500,15 @@ pub async fn clarifications_write(
 async fn issues(state: &Arc<AppState>) -> Result<crate::issues::Issues> {
     let app = state.clone();
     let open = state.clone();
-    let gh = blocking(|| Ok(Gh::find())).await?;
+    let root = state.project_root();
+    let (store, of) = (state.store.clone(), root.clone());
+    let gh = blocking(move || Ok(Gh::for_project(&store, &of, Gh::find))).await?;
     Ok(crate::issues::Issues {
         gh,
         board: state.work.clone(),
         store: state.store.clone(),
         git: state.git.clone(),
-        root: state.project_root(),
+        root,
         permit: Arc::new(move |command| permit(&app, command)),
         open_project: Arc::new(move || open.project_root()),
     })

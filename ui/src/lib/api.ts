@@ -1856,13 +1856,14 @@ export const noticeMutedPanes = () => invoke<string[]>("notice_muted_panes");
 export const NOTICE_MUTES_EVENT = "notice://mutes";
 export const NOTICE_LISTED_EVENT = "notice://listed";
 
-/** Which of Tervin's own screens are on for the project in front (#1070). */
+/** Which of Tervin's own screens and outside services are on for the project in front (#1070). */
 export interface ProjectExtras {
   /** The folder they are kept for, which a change names back. Null where no project is open. */
   project: string | null;
-  /** False where what is stored could not be read, so everything is on. */
+  /** False where what is stored could not be read, so every screen is on and every service off. */
   readable: boolean;
   screens: { id: string; on: boolean }[];
+  services: { id: string; on: boolean }[];
 }
 
 export const projectExtrasGet = () => invoke<ProjectExtras>("project_extras_get");
