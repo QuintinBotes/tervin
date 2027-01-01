@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use tauri::State;
@@ -21,8 +21,8 @@ use crate::state::AppState;
 /// A window that is hidden or minimised parses in short slices on timers WebKit slows down, so
 /// what may wait here is what a build can print unseen without stopping: 16 MiB is some 170,000
 /// lines of 100 characters, more than an ordinary build writes. And it is a third of what xterm
-/// takes, because what was read before the wait took effect comes on top: at most 8 MiB queued in
-/// the daemon, and the reads and the one batch its pump had in hand.
+/// takes, because what was read before the wait took effect comes on top: the 2 MiB the daemon
+/// queues before it has the pane wait too, and the reads and the one batch its pump had in hand.
 pub const WAITS_ABOVE: u64 = 16 * 1024 * 1024;
 
 /// Unparsed bytes below which it goes on.
@@ -32,10 +32,15 @@ pub const WAITS_ABOVE: u64 = 16 * 1024 * 1024;
 /// other, so a program is not stopped and started for every report.
 pub const GOES_ON_BELOW: u64 = 4 * 1024 * 1024;
 
-/// How many leases in a row may run out with no word from the window before it is taken for gone.
+/// How often a window that keeps a program waiting is asked where it is, and the lease taken again.
 ///
-/// Two, because the output let through as the first runs out is what a hidden page answers to.
-const SILENT_LEASES: u8 = 2;
+/// A third of the [`LEASE`], so one late turn does not let it run out. With no output sent for it:
+/// what a lapse lets through would add up in a window that is there and draws nothing.
+pub const ASKS_EVERY: Duration = LEASE.checked_div(3).unwrap();
+
+/// How many of those may go unanswered before the window is taken for gone: half a minute, which
+/// a page that is only hidden or busy answers within.
+const SILENT_ASKS: u8 = 6;
 
 /// Has one pane's program wait for one more [`LEASE`], or go on. False where it cannot be made to.
 pub type Wait = Box<dyn Fn(&PaneId, bool) -> bool + Send + Sync>;
@@ -52,10 +57,11 @@ pub struct OutputFlow {
 struct Count {
     sent: u64,
     parsed: u64,
-    /// When the pane was last held, while it is.
-    held: Option<Instant>,
-    /// Leases that ran out since the window was last heard.
+    held: bool,
+    /// How often the window was asked since it was last heard.
     silent: u8,
+    /// Something calls [`OutputFlow::asks`] every [`ASKS_EVERY`].
+    asked: bool,
 }
 
 impl Count {
@@ -77,28 +83,35 @@ impl OutputFlow {
         self.channel.load(Ordering::Acquire) == channel
     }
 
-    /// `bytes` more are on their way to the window.
-    pub fn sent(&self, pane: &PaneId, bytes: usize) {
+    /// `bytes` more are on their way to the window. True where the pane waits from here on and
+    /// [`Self::asks`] has to be called until it says no.
+    #[must_use]
+    pub fn sent(&self, pane: &PaneId, bytes: usize) -> bool {
         let mut count = self.count.lock();
         count.sent += bytes as u64;
-        if count.unparsed() <= WAITS_ABOVE || count.silent >= SILENT_LEASES {
-            return;
-        }
-        if let Some(held) = count.held {
-            if held.elapsed() < LEASE {
-                return;
-            }
-            // The program went on by itself, so nothing was heard for a whole lease.
-            count.silent += 1;
-            if count.silent >= SILENT_LEASES {
-                count.held = None;
-                tracing::warn!("pane {pane} no longer waits for a window that does not answer");
-                return;
-            }
+        if count.held || count.unparsed() <= WAITS_ABOVE || count.silent >= SILENT_ASKS {
+            return false;
         }
         // Asked again with the next bytes where it was refused: a pane is not in the registry
         // yet while its first ones are read.
-        count.held = (self.wait)(pane, true).then(Instant::now);
+        count.held = (self.wait)(pane, true);
+        count.held && !std::mem::replace(&mut count.asked, true)
+    }
+
+    /// Hold the pane for one more lease, where it still waits. True where the window is to be
+    /// asked what it has parsed, and false once there is nothing more to ask.
+    pub fn asks(&self, pane: &PaneId) -> bool {
+        let mut count = self.count.lock();
+        if count.held {
+            count.silent += 1;
+            count.held = count.silent < SILENT_ASKS;
+            (self.wait)(pane, count.held);
+            if !count.held {
+                tracing::warn!("pane {pane} no longer waits for a window that does not answer");
+            }
+        }
+        count.asked = count.held;
+        count.held
     }
 
     /// The window has parsed `total` bytes since `channel` began. A total, so one report that is
@@ -124,16 +137,11 @@ impl OutputFlow {
         self.settle(pane, &mut count);
     }
 
-    /// Let a held pane go, or hold it for longer: whoever draws it is there and still behind.
+    /// Let a held pane go once its window has caught up.
     fn settle(&self, pane: &PaneId, count: &mut Count) {
-        let Some(held) = count.held else {
-            return;
-        };
-        if count.unparsed() < GOES_ON_BELOW {
+        if count.held && count.unparsed() < GOES_ON_BELOW {
             (self.wait)(pane, false);
-            count.held = None;
-        } else if held.elapsed() > LEASE / 3 {
-            count.held = (self.wait)(pane, true).then(Instant::now);
+            count.held = false;
         }
     }
 }

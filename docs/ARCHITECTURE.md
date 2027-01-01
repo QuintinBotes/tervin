@@ -1104,7 +1104,7 @@ A client going away removes a subscriber and does nothing else, because `impl Dr
 kills the child and only an explicit `Close` should do that: a reload that tidied up after itself
 would kill the build the daemon exists to keep. When a child does exit, the supervisor records the
 pane and its status before reaping, so a client attaching afterwards is told the pane finished
-rather than refused. A subscriber's queue is bounded. A pane that puts it over 2 MiB waits until it is
+rather than refused. A subscriber's queue is bounded. Over 2 MiB, each pane with more than 64 KiB in it waits until it is
 down to 512 KiB (next section). One that fills all the same, or that takes nothing for 10 seconds, is not
 drained quietly: the backlog is discarded, a refusal *naming the loss* is queued in its place, and the
 connection ends.
@@ -1123,13 +1123,15 @@ window said it has parsed, with `pty_output_read`, from xterm's write callback
 those. The daemon's panes are held with the `hold` message, per pane, and the daemon's own queue for a
 connection holds them too.
 
-- **A hold is a lease of 15 seconds**, asked for again while it is wanted. So a page that reloaded, a
+- **A hold is a lease of 15 seconds**, which the host takes again every five while it waits. So a page that reloaded, a
   process that hung and a message that was lost all end by themselves. A report is a total since the channel
   began, so a later one makes up for it, and a channel is one pane to one page, so a stale one counts for
   nothing (`a_lost_report_is_made_up_for_by_the_next`).
-- **A window silent for two leases is taken for gone**, and its program runs on until it is heard
-  (`a_program_whose_window_never_says_what_it_read_goes_on_and_ends`). A hidden window is not silent: what
-  the host sends reaches a page whose timers WebKit slows, and it answers to that.
+- **With each, the window is asked where it is**, on the output's channel, which reaches a page whose timers
+  WebKit slows. No output is sent for it, so a window that answers and draws nothing is sent no more however
+  long it lasts (`a_window_that_answers_and_draws_nothing_is_sent_nothing_more`). One silent for half a minute
+  is taken for gone, and its program runs on until it is heard
+  (`a_program_whose_window_never_says_what_it_read_goes_on_and_ends`).
 - **`PaneStatus.holds` says a daemon can**, so the protocol took no step and no live pane has to end for
   this. An older one is never sent the message, which it would hang up on, and its panes, new ones too, do not wait
   (`a_daemon_from_before_this_keeps_working_and_is_never_asked_to_hold`).

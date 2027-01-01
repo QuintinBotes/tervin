@@ -1099,11 +1099,19 @@ impl PtySession {
 
                     // The reader hit EOF, so the child is gone or going. Reap it
                     // for the real status rather than reporting a guess.
-                    let exit_code = child_for_exit
-                        .lock()
-                        .wait()
-                        .ok()
-                        .map(|status| status.exit_code() as i32);
+                    //
+                    // Asked and not waited for, because a program can close its terminal and live
+                    // on, and a wait with the lock held would keep `kill` out for as long.
+                    let mut pause = Duration::from_millis(1);
+                    let exit_code = loop {
+                        let status = child_for_exit.lock().try_wait();
+                        match status {
+                            Ok(None) => std::thread::sleep(pause),
+                            Ok(Some(status)) => break Some(status.exit_code() as i32),
+                            Err(_) => break None,
+                        }
+                        pause = (pause * 2).min(Duration::from_millis(250));
+                    };
                     sink(PtyEvent::Exited {
                         pane_id: pane.clone(),
                         exit_code,

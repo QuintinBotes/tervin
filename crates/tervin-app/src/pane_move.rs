@@ -17,7 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -28,7 +28,7 @@ use terminal_core::PtyEvent;
 use tervin_core::PaneId;
 
 use crate::commands::{CommandError, Result};
-use crate::output_flow::{OutputFlow, Wait};
+use crate::output_flow::{OutputFlow, Wait, ASKS_EVERY};
 use crate::state::AppState;
 
 /// What a target window is told, and it alone: a parcel is waiting, under this number.
@@ -58,6 +58,8 @@ pub struct Route {
     live: Arc<AtomicBool>,
     /// What its window has still to draw, counting what is held here.
     flow: OutputFlow,
+    /// Itself, for the thread that asks its window, which keeps no route alive.
+    me: Weak<Route>,
     process: Process,
 }
 
@@ -85,7 +87,8 @@ impl Route {
         wait: Wait,
         process: impl Fn(&Channel<InvokeResponseBody>, PtyEvent) + Send + Sync + 'static,
     ) -> Arc<Self> {
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
             flow: OutputFlow::new(to.id(), wait),
             out: Mutex::new(Out {
                 to,
@@ -106,7 +109,9 @@ impl Route {
             return (self.process)(&out.to, event);
         }
         if let PtyEvent::Chunk(chunk) = &event {
-            self.flow.sent(&chunk.pane_id, chunk.bytes.len());
+            if self.flow.sent(&chunk.pane_id, chunk.bytes.len()) {
+                self.ask_while_it_waits(chunk.pane_id.clone());
+            }
         }
         if let Hold::Yes {
             events,
@@ -127,6 +132,23 @@ impl Route {
             return;
         }
         self.pass(&mut out, event);
+    }
+
+    /// Ask the window where it is for as long as it keeps the program waiting. On the output's own
+    /// channel, which reaches a page whose timers WebKit slows down.
+    fn ask_while_it_waits(&self, pane: PaneId) {
+        let me = self.me.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(ASKS_EVERY);
+            let Some(route) = me.upgrade() else { return };
+            let out = route.out.lock();
+            if !route.flow.asks(&pane) {
+                return;
+            }
+            let _ = out
+                .to
+                .send(InvokeResponseBody::Json(r#"{"kind":"waiting"}"#.into()));
+        });
     }
 
     fn pass(&self, out: &mut Out, event: PtyEvent) {

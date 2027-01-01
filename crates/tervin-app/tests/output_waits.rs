@@ -108,6 +108,8 @@ impl App {
             |to, event| {
                 let _ = match event {
                     PtyEvent::Chunk(chunk) => to.send(InvokeResponseBody::Raw(chunk.bytes)),
+                    // In the app this is an event of its own, so what is held here is the host's
+                    // order, and not the window's.
                     PtyEvent::Exited { .. } => to.send(InvokeResponseBody::Json("exited".into())),
                     PtyEvent::SecureInput { .. } => Ok(()),
                 };
@@ -156,6 +158,8 @@ struct Page {
     /// What it parsed, for a test that prints little.
     text: Mutex<Vec<u8>>,
     counting: Mutex<Counting>,
+    /// The host asked what it parsed.
+    asked: AtomicBool,
     /// The exit has arrived, and has been read behind everything before it.
     told: AtomicBool,
     exited: AtomicBool,
@@ -181,7 +185,12 @@ impl Page {
                 let waiting = waiting + bytes.len() as u64;
                 page.most_waiting.fetch_max(waiting, Ordering::SeqCst);
             }
-            if let InvokeResponseBody::Json(_) = &body {
+            if let InvokeResponseBody::Json(said) = &body {
+                // Answered by the page at once, and not behind what it has still to parse.
+                if said.contains("waiting") {
+                    page.asked.store(true, Ordering::SeqCst);
+                    return Ok(());
+                }
                 page.told.store(true, Ordering::SeqCst);
             }
             page.queue.lock().unwrap().push_back(body);
@@ -201,7 +210,8 @@ impl Page {
                     None => std::thread::sleep(Duration::from_millis(1)),
                 }
                 let parsed = page.parsed.load(Ordering::SeqCst);
-                if parsed - said >= REPORTS_EVERY && !page.mute.load(Ordering::SeqCst) {
+                let asked = page.asked.swap(false, Ordering::SeqCst);
+                if (asked || parsed - said >= REPORTS_EVERY) && !page.mute.load(Ordering::SeqCst) {
                     said = parsed;
                     let Some(state) = state.upgrade() else { return };
                     state.moves.parsed(id, parsed);
@@ -398,6 +408,19 @@ fn a_program_whose_window_never_says_what_it_read_goes_on_and_ends() {
     assert_eq!(page.counting.lock().unwrap().line, SOME);
 }
 
+/// A lease that ran out between two answers would let some more through each time, for ever.
+#[test]
+fn a_window_that_answers_and_draws_nothing_is_sent_nothing_more() {
+    let app = App::in_process();
+    let page = Page::new();
+    page.frozen.store(true, Ordering::SeqCst);
+    app.pane("while :; do seq 1 1000; done", &page);
+    until("the pane waiting", || page.stands_still());
+    let waiting = page.arrived.load(Ordering::SeqCst);
+    std::thread::sleep(LEASE * 2 + LEASE / 2);
+    assert_eq!(page.arrived.load(Ordering::SeqCst), waiting);
+}
+
 #[test]
 fn a_lost_report_is_made_up_for_by_the_next() {
     let app = App::in_process();
@@ -408,7 +431,7 @@ fn a_lost_report_is_made_up_for_by_the_next() {
     until("all of it being parsed", || {
         page.parsed.load(Ordering::SeqCst) == page.arrived.load(Ordering::SeqCst)
     });
-    // Every report so far was lost. This is the one the page sends with the next bytes.
+    // Every report so far was lost. This is the one the page sends when it is asked.
     let asked = Instant::now();
     page.mute.store(false, Ordering::SeqCst);
     until("the program ending", || page.exited.load(Ordering::SeqCst));

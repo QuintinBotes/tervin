@@ -9,42 +9,21 @@
  * lets a program go on with 4 MiB left, so what is not reported yet never keeps it waiting. */
 export const REPORT_BYTES = 1024 * 1024;
 
-/**
- * How long after its last report a pane that is behind says again where it is, when output arrives.
- * A third of the host's 15-second lease. On arrival and not on a timer: WebKit slows a hidden
- * page's timers, which xterm parses on, and does not hold back what the host sends it.
- */
-const QUIET_MS = 5_000;
-
 /** Count one channel's output. `report` takes the bytes parsed in all, so any report makes up for
  * the ones that were lost. */
 export function outputRead(report: (total: number) => Promise<unknown>) {
-  let arrived = 0;
   let parsed = 0;
   let said = 0;
-  let heard = 0;
-  let saidAt = performance.now();
 
+  /** Also what the host asks for while a program waits, every five seconds. */
   const say = () => {
-    const total = parsed;
-    said = total;
-    saidAt = performance.now();
-    report(total).then(
-      () => {
-        heard = Math.max(heard, total);
-      },
-      () => {
-        // Said again with the next bytes, parsed or arriving.
-        said = heard;
-      },
-    );
+    said = parsed;
+    // A lost one is made up for by the next.
+    report(parsed).catch(() => {});
   };
 
   return {
-    arrive(bytes: number) {
-      arrived += bytes;
-      if (arrived - heard >= REPORT_BYTES && performance.now() - saidAt >= QUIET_MS) say();
-    },
+    say,
     parse(bytes: number) {
       parsed += bytes;
       if (parsed - said >= REPORT_BYTES) say();

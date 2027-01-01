@@ -66,7 +66,10 @@ impl TerminalRegistry {
 
     /// Terminate and forget a session.
     pub fn close(&self, pane_id: &PaneId) -> Result<(), PtyError> {
-        if let Some(session) = self.sessions.write().remove(pane_id) {
+        // Apart, so the lock is let go before the kill, which can take a while: every pane's
+        // output looks its session up here.
+        let session = self.sessions.write().remove(pane_id);
+        if let Some(session) = session {
             session.kill()?;
         }
         Ok(())

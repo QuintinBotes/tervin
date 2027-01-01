@@ -1758,7 +1758,12 @@ interface Held {
   move: number;
 }
 
-export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held>;
+/** The pane's program waits for this window, and the host asks what it has parsed. */
+interface Waiting {
+  kind: "waiting";
+}
+
+export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held | Waiting>;
 
 /** One pane's output, told apart from the statements about it by shape: bytes are bytes. */
 export function outputChannel(
@@ -1775,12 +1780,13 @@ export function outputChannel(
       signed = undefined;
       const bytes = message instanceof ArrayBuffer ? new Uint8Array(message) : Uint8Array.from(message);
       const size = bytes.length;
-      read.arrive(size);
       onOutput(bytes, marks, () => read.parse(size));
     } else if (message.kind === "marks") {
       signed = message.marks;
     } else if (message.kind === "held") {
       onHeld?.(message.move);
+    } else if (message.kind === "waiting") {
+      read.say();
     } else {
       onReplayed?.(message);
     }

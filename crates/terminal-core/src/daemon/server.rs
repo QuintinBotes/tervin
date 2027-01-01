@@ -114,27 +114,33 @@ use tervin_core::PaneId;
 
 /// Most bytes the daemon will hold for one connection before closing it.
 ///
-/// The pump flushes at 32 KiB, so this is roughly 256 flushes of backlog: a
-/// client that is merely busy drains it. The panes that fill it are made to wait long
-/// before, above [`BEHIND_BYTES`], so what reaches it is several attaches at once, or panes
-/// whose program could not be held. Past this the choice is between memory without a bound
-/// and dropping bytes, and both are worse than saying so and hanging up.
-const MAX_CLIENT_BACKLOG_BYTES: usize = 8 * 1024 * 1024;
+/// A client that is merely busy drains it, and the panes that fill it are made to wait long
+/// before, above [`BEHIND_BYTES`]. What comes on top is what each of them had read by then: 256
+/// KiB on macOS, several times that on the wire where it is all titles and marks. So this is room
+/// for a dozen such panes at once, or for several attaches. Past it the choice is between memory
+/// without a bound and dropping bytes, and both are worse than saying so and hanging up.
+const MAX_CLIENT_BACKLOG_BYTES: usize = 32 * 1024 * 1024;
 
 /// How far behind a connection may be before a pane that writes to it is made to wait
 /// (#1073), and how far down it has to come before that pane goes on.
 ///
-/// A quarter of the bound above, which leaves the rest for what was read before the wait took
-/// effect and for a whole replay. Far more than a socket needs to stay busy, so a program is
-/// slowed to the pace of its slowest reader and never below it.
-const BEHIND_BYTES: usize = MAX_CLIENT_BACKLOG_BYTES / 4;
+/// Far more than a socket needs to stay busy, so a program is slowed to the pace of its slowest
+/// reader and never below it, and little beside what a window may have waiting itself.
+const BEHIND_BYTES: usize = 2 * 1024 * 1024;
 const CAUGHT_UP_BYTES: usize = BEHIND_BYTES / 4;
+
+/// How much of such a queue has to be one pane's before it is that pane that waits: two flushes
+/// of its pump, so a prompt or an echo beside a busy pane never is.
+const BUSY_BYTES: usize = 64 * 1024;
 
 /// How long a connection that is behind may take nothing at all before it is ended.
 ///
 /// Its panes wait for it meanwhile, and another window may be showing them. Under one
 /// [`LEASE`](crate::hold::LEASE), so the first output after a lease runs out finds it over.
 const STOPPED_READING: Duration = Duration::from_secs(10);
+
+/// Size of each write to a client: read within [`STOPPED_READING`] by one that takes 7 KiB a second.
+const WRITE_PIECE: usize = 64 * 1024;
 
 /// Size of each read from a client connection.
 ///
@@ -1406,17 +1412,26 @@ struct Client {
     wake: Condvar,
 }
 
+/// A frame, and the pane that printed it where that can be made to wait.
+type Queued = (Arc<Vec<u8>>, Option<Arc<Hold>>);
+
 struct Outbox {
-    queued: VecDeque<Arc<Vec<u8>>>,
+    queued: VecDeque<Queued>,
     /// Bytes across `queued`, tracked rather than summed: the check runs on the
     /// pump thread once per flush.
     bytes: usize,
     /// Nothing more will be queued. The writer sends what is left and hangs up.
     closing: bool,
-    /// The panes waiting for this connection to catch up.
-    waiting: Vec<Arc<Hold>>,
+    /// The panes with output in `queued`, and the ones waiting for this connection to catch up.
+    live: Vec<Live>,
     /// When the writer last took something, or last had nothing to take.
     moved: Instant,
+}
+
+struct Live {
+    hold: Arc<Hold>,
+    bytes: usize,
+    waits: bool,
 }
 
 impl Outbox {
@@ -1425,16 +1440,41 @@ impl Outbox {
             queued: VecDeque::new(),
             bytes: 0,
             closing: false,
-            waiting: Vec::new(),
+            live: Vec::new(),
             moved: Instant::now(),
         }
     }
 
     /// Let the panes that waited for this connection go on.
     fn caught_up(&mut self, who: u64) {
-        for hold in self.waiting.drain(..) {
-            hold.set(who, false);
+        for pane in self.live.iter_mut().filter(|pane| pane.waits) {
+            pane.hold.set(who, false);
+            pane.waits = false;
         }
+        self.live.retain(|pane| pane.bytes > 0);
+    }
+
+    /// The next frame to write, and the panes that go on for it.
+    fn take(&mut self, who: u64) -> Option<Arc<Vec<u8>>> {
+        let (frame, hold) = self.queued.pop_front()?;
+        self.bytes = self.bytes.saturating_sub(frame.len());
+        self.moved = Instant::now();
+        if let Some(at) = hold.and_then(|hold| self.of(&hold)) {
+            self.live[at].bytes -= frame.len();
+            if self.live[at].bytes == 0 && !self.live[at].waits {
+                self.live.swap_remove(at);
+            }
+        }
+        if self.bytes <= CAUGHT_UP_BYTES {
+            self.caught_up(who);
+        }
+        Some(frame)
+    }
+
+    fn of(&self, hold: &Arc<Hold>) -> Option<usize> {
+        self.live
+            .iter()
+            .position(|pane| Arc::ptr_eq(&pane.hold, hold))
     }
 }
 
@@ -1504,13 +1544,23 @@ impl Client {
                 )
             } else {
                 out.bytes = bytes;
-                out.queued.push_back(frame);
-                if let Some(hold) = hold.filter(|_| bytes > BEHIND_BYTES) {
-                    hold.set(self.queue_hold(), true);
-                    if !out.waiting.iter().any(|waiting| Arc::ptr_eq(waiting, hold)) {
-                        out.waiting.push(Arc::clone(hold));
+                if let Some(hold) = hold {
+                    let at = out.of(hold).unwrap_or_else(|| {
+                        out.live.push(Live {
+                            hold: Arc::clone(hold),
+                            bytes: 0,
+                            waits: false,
+                        });
+                        out.live.len() - 1
+                    });
+                    let pane = &mut out.live[at];
+                    pane.bytes += frame.len();
+                    if bytes > BEHIND_BYTES && pane.bytes > BUSY_BYTES {
+                        hold.set(self.queue_hold(), true);
+                        pane.waits = true;
                     }
                 }
+                out.queued.push_back((frame, hold.cloned()));
                 drop(out);
                 self.wake.notify_one();
                 return;
@@ -1534,6 +1584,7 @@ impl Client {
             }
             out.queued.clear();
             out.bytes = 0;
+            out.live.iter_mut().for_each(|pane| pane.bytes = 0);
             out.caught_up(self.queue_hold());
             let mut wire = Vec::new();
             // About the connection, which is what is ending.
@@ -1543,7 +1594,7 @@ impl Client {
             };
             if encode_control(&refusal, &mut wire).is_ok() {
                 out.bytes = wire.len();
-                out.queued.push_back(Arc::new(wire));
+                out.queued.push_back((Arc::new(wire), None));
             }
             out.closing = true;
         }
@@ -1638,12 +1689,7 @@ fn write_loop(supervisor: Weak<Supervisor>, client: Arc<Client>, mut stream: Uni
         let next = {
             let mut out = client.outbox.lock();
             loop {
-                if let Some(frame) = out.queued.pop_front() {
-                    out.bytes = out.bytes.saturating_sub(frame.len());
-                    out.moved = Instant::now();
-                    if out.bytes <= CAUGHT_UP_BYTES {
-                        out.caught_up(client.queue_hold());
-                    }
+                if let Some(frame) = out.take(client.queue_hold()) {
                     break Some(frame);
                 }
                 if out.closing {
@@ -1653,7 +1699,13 @@ fn write_loop(supervisor: Weak<Supervisor>, client: Arc<Client>, mut stream: Uni
             }
         };
         let Some(frame) = next else { break };
-        if stream.write_all(&frame).is_err() {
+        // In pieces, so that a reader which is slow with one large frame is seen to read.
+        let sent = frame.chunks(WRITE_PIECE).try_for_each(|piece| {
+            stream.write_all(piece)?;
+            client.outbox.lock().moved = Instant::now();
+            Ok::<_, std::io::Error>(())
+        });
+        if sent.is_err() {
             break;
         }
     }

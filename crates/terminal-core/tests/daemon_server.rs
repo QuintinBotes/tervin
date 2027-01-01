@@ -666,7 +666,8 @@ fn a_client_that_stops_reading_is_told_it_lost_output_instead_of_being_shown_a_p
 /// Everything `client` is sent of `pane`, up to its exit.
 fn output_until_exit(client: &mut RawClient, pane: &PaneId) -> Vec<u8> {
     let deadline = Instant::now() + Duration::from_secs(60);
-    let mut output = Vec::new();
+    // With what came before the answer that opened it.
+    let mut output = std::mem::take(&mut client.output);
     loop {
         match client.next_message(deadline) {
             Some(Message::Chunk(chunk)) => output.extend(chunk.bytes),
@@ -690,18 +691,99 @@ fn a_client_slower_than_its_pane_is_waited_for() {
 
     // Three times what is queued for a connection, read at a few MB a second.
     let pane = PaneId::from("pane_fast");
-    open_pane(&mut client, &pane, "seq -f %.0f 1 3000000");
+    // `-opost`, because the macOS terminal driver writes some `\r` twice when it is full.
+    open_pane(&mut client, &pane, "stty -opost; seq -f %.0f 1 3000000");
     client.read_piece = 16 * 1024;
     client.dawdle = Duration::from_millis(1);
 
     let output = output_until_exit(&mut client, &pane);
-    let whole: String = (1..=3_000_000).map(|n| format!("{n}\r\n")).collect();
+    let whole: String = (1..=3_000_000).map(|n| format!("{n}\n")).collect();
     assert!(
         output == whole.as_bytes(),
         "{} bytes arrived of {}, or not in order",
         output.len(),
         whole.len()
     );
+}
+
+#[test]
+fn a_quiet_pane_beside_a_busy_one_is_not_made_to_wait_with_it() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+    let mut behind = RawClient::connect(&socket);
+    behind.handshake();
+    let quiet = PaneId::from("pane_quiet");
+    open_pane(&mut behind, &quiet, "exec cat");
+    open_pane(&mut behind, &PaneId::from("pane_busy"), "cat /dev/zero");
+    // Reads nothing more, so its queue is over the mark and stays there.
+    std::thread::sleep(Duration::from_secs(1));
+
+    let mut other = RawClient::connect(&socket);
+    other.handshake();
+    attach_pane(&mut other, &quiet);
+    let asked = Instant::now();
+    for word in ["one", "two", "three"] {
+        other.send_input(&quiet, format!("{word}\n").as_bytes());
+        other.output_until(|output| output.contains(word));
+    }
+    assert!(
+        asked.elapsed() < Duration::from_secs(3),
+        "it waited with it"
+    );
+}
+
+#[test]
+fn a_client_that_reads_one_large_frame_slowly_is_not_taken_for_one_that_stopped() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+    // Inside synchronized output, so the pump hands over a whole batch at a time.
+    let pane = PaneId::from("pane_slow");
+    open_pane(&mut client, &pane, "printf '\\033[?2026h'; cat /dev/zero");
+    client.read_piece = 4 * 1024;
+    client.dawdle = Duration::from_millis(100);
+
+    // Past the lease, when the pane goes on and the daemon looks at how long nothing was taken.
+    let deadline = Instant::now() + terminal_core::hold::LEASE + Duration::from_secs(4);
+    while let Some(message) = client.next_message(deadline) {
+        if let Message::Control(ControlMessage::Refused { reason, .. }) = message {
+            panic!("{reason}");
+        }
+    }
+    assert!(!client.eof, "the daemon hung up");
+}
+
+#[test]
+fn closing_a_program_that_closed_its_terminal_ends_it_and_holds_nobody_up() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+    let (gone, quiet) = (PaneId::from("pane_gone"), PaneId::from("pane_quiet"));
+    open_pane(&mut client, &quiet, "exec cat");
+    open_pane(
+        &mut client,
+        &gone,
+        "exec sleep 30 </dev/null >/dev/null 2>&1",
+    );
+    // Long enough for the reader to have seen the terminal close.
+    std::thread::sleep(Duration::from_millis(500));
+    let asked = Instant::now();
+    client.send(&ControlMessage::Close {
+        pane_id: gone.clone(),
+    });
+    client.send_input(&quiet, b"still here\n");
+    client.output_until(|output| output.contains("still here"));
+    // Its exit may have come before that.
+    let over = |said: &ControlMessage| matches!(said, ControlMessage::Exited { pane_id, .. } if *pane_id == gone);
+    if !client.controls.iter().any(over) {
+        output_until_exit(&mut client, &gone);
+    }
+    assert!(asked.elapsed() < Duration::from_secs(5), "it waited for it");
 }
 
 #[test]

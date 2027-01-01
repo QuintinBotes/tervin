@@ -89,3 +89,26 @@ it("says that output was lost where xterm would take no more, and goes on counti
   // The refused one is not waiting for anything.
   expect(parsed).toHaveBeenCalled();
 });
+
+it("answers the host's question with what it parsed so far, and hands the pane nothing for it", () => {
+  const internals = window as unknown as { __TAURI_INTERNALS__?: unknown };
+  const before = internals.__TAURI_INTERNALS__;
+  const asked: unknown[] = [];
+  let say: (message: unknown) => void = () => {};
+  internals.__TAURI_INTERNALS__ = {
+    transformCallback: (callback: typeof say) => ((say = callback), 7),
+    invoke: async (...call: unknown[]) => void asked.push(call.slice(0, 2)),
+  };
+  try {
+    const drawn: (() => void)[] = [];
+    api.outputChannel((_bytes, _marks, parsed) => drawn.push(parsed!));
+    say({ index: 0, message: new Uint8Array(3).buffer });
+    say({ index: 1, message: { kind: "waiting" } });
+    drawn[0]!();
+    say({ index: 2, message: { kind: "waiting" } });
+    expect(drawn).toHaveLength(1);
+    expect(asked).toEqual([0, 3].map((total) => ["pty_output_read", { channel: 7, total }]));
+  } finally {
+    internals.__TAURI_INTERNALS__ = before;
+  }
+});

@@ -7114,10 +7114,10 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // one xterm buffer and is gone with the pane; the feed is where an exit can
       // still be read beside the agent event that caused it.
       noteLogLine(lineFromPaneExit(paneId, payload.exitCode, new Date().toISOString()));
-      term.writeln(
+      handles.images.writeAfter(
         `\r\n\x1b[90m[process exited${
           payload.exitCode === null ? "" : ` with status ${payload.exitCode}`
-        }]\x1b[0m`,
+        }]\x1b[0m\r\n`,
       );
     };
     const exitUnlisten = onHost<{ paneId: string; exitCode: number | null }>(
