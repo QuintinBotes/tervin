@@ -5005,7 +5005,7 @@ It asks only when something runs or cannot be judged (#1025). Idle is what a she
 itself, and for a kept terminal the supervisor must also see the shell in front, because a hook can be late. The
 unsaved files are each window's own list, with notebooks and specs in it (`components/drafts.ts`): paths, never text.
 
-**`project_extras.rs` is the one answer to which extras a project has: Tervin's own screens, and what its agents load (#1070).** One row a project in
+**`project_extras.rs` is the one answer to which extras a project has: Tervin's own screens, what its agents load, and the services Tervin asks for it (#1070).** One row a project in
 `kv`, never in the project's files, since a repository could otherwise switch something on by being cloned. `folder` says
 whose row a directory has, for every reader and writer: the outermost repository, a linked worktree's main checkout only
 where that checkout's own record names the worktree back, and nothing for home and above. Nothing is inherited from a
@@ -5023,6 +5023,12 @@ checked. So only names of letters, digits, `-` and `_` are written, and each ses
 `Shared::has_its_gate` ends one that names itself or acts before Tervin's `SessionStart` hook was heard, and a
 launch whose gate could not be made starts nothing. A Codex that
 does not start with its overrides is an error and never `exec`.
+
+`project_extras/services.rs` holds `MayAsk`, which everything that asks Slack, GitHub or SCF carries. It is given its projects where the
+thing arose, never from the project in front as it is sent, and `now` reads the row again after the last await. It fails closed where
+the screens do not: a row that cannot be read, or a folder whose project cannot be told, asks nothing. `connect::may_tell` is its
+one maker for a post, `Gh::for_project` the one way to a `gh` and `scf::act` the last check before SCF is written to. What ends a lease is
+not under it, so `set` takes the lock every lease is taken under and refuses to switch SCF off while this project holds a run.
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and

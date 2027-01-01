@@ -9,12 +9,14 @@ use scf_server::{serve, Act, Seen, Server};
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use block_engine::run::{Actor, Gate as RunGate, Outcome};
 use serde_json::{json, Value};
+use tervin_app::project_extras::services::{MayAsk, SCF};
 use tervin_app::scf::{self, Answer, Desk, Sent, SentState};
-use tervin_app::work;
+use tervin_app::{project_extras, work};
 use tervin_core::binaries::LoginVar;
 use tervin_core::requests::{self, By, Ended, Feature};
 
@@ -235,7 +237,7 @@ impl Gate {
 /// A window on one server, with a deciding token held for it.
 struct Window {
     dir: tempfile::TempDir,
-    store: block_engine::Store,
+    store: Arc<block_engine::Store>,
     desk: Desk,
 }
 
@@ -247,17 +249,23 @@ impl Window {
         let desk = Desk::default();
         let shown = desk.held(&store).unwrap().digest;
         desk.hold(&store, &format!("  {DECIDE}\n"), &shown).unwrap();
+        let store = Arc::new(store);
         Self { dir, store, desk }
     }
 
+    fn may(&self) -> MayAsk {
+        MayAsk::of(&self.store, self.dir.path(), SCF)
+    }
+
     async fn open(&self) -> Result<scf::Approval, String> {
-        scf::approval(&self.store, &self.desk, GATE, env, no_login).await
+        scf::approval(&self.store, &self.may(), &self.desk, GATE, env, no_login).await
     }
 
     async fn press(&self, action: &str, note: Option<&str>, shown: &str) -> Result<Sent, String> {
         let note = note.map(str::to_string);
         scf::decide(
             &self.store,
+            &self.may(),
             &self.desk,
             GATE,
             action,
@@ -583,7 +591,7 @@ async fn neither_token_reaches_the_window_or_the_database_and_the_note_is_not_ke
 async fn the_deciding_token_is_not_given_to_scfs_command_line_and_is_out_of_what_it_says() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let store = block_engine::Store::open_in_memory().unwrap();
+    let store = Arc::new(block_engine::Store::open_in_memory().unwrap());
     scf::save_settings(&store, "https://scf.test", "SCF_FIXTURE_TOKEN").unwrap();
     let held = "scfpat_held_by_the_app_itself";
     let shown = scf::desk().held(&store).unwrap().digest;
@@ -603,7 +611,8 @@ async fn the_deciding_token_is_not_given_to_scfs_command_line_and_is_out_of_what
         let on = Some(dir.path().as_os_str());
         tervin_core::binaries::locate_with(name, on, Ok(std::ffi::OsStr::new("")))
     };
-    let said = scf::read_with(&store, "board", None, locate, env, no_login).await;
+    let may = MayAsk::of(&store, dir.path(), SCF);
+    let said = scf::read_with(&store, &may, "board", None, locate, env, no_login).await;
     scf::desk().forget();
     let said = said.unwrap_err();
     let child = std::fs::read_to_string(&seen).unwrap();
@@ -681,6 +690,7 @@ impl Window {
         let (task, criteria) = (&card.task, &card.criteria);
         scf::start(
             &self.store,
+            &self.may(),
             &self.desk,
             task,
             criteria,
@@ -768,6 +778,7 @@ async fn a_task_edited_since_the_sheet_was_read_is_not_sent() {
     assert!(why.contains("changed after it was shown"), "{why}");
     let bad = scf::start(
         &w.store,
+        &w.may(),
         &w.desk,
         &card.task,
         &card.criteria,
@@ -1018,4 +1029,62 @@ async fn a_cut_answer_is_not_listed_as_answered() {
         .find(|row| row.to.as_deref() == Some(server.base.as_str()))
         .expect("no row");
     assert_eq!((row.ended, row.received), (Ended::CutOff, Some(4)));
+}
+
+/// Switch SCF off for the project in `dir`, by its row.
+fn switch_off(store: &block_engine::Store, dir: &Path) {
+    let row = r#"{"v":1,"base":"all","except":["service:scf"]}"#;
+    let folder = project_extras::folder(dir).unwrap();
+    let key = format!("{}{folder}", project_extras::PREFIX);
+    store.kv_set(&key, row).unwrap();
+}
+
+#[tokio::test]
+async fn scf_is_sent_no_answer_and_no_start_for_a_project_it_is_off_for() {
+    let server = gate().serve();
+    let w = Window::on(&server);
+    let read = w.open().await.unwrap();
+    let card = a_card("Every call goes through it.");
+    let sheet = w.sheet(&card).unwrap();
+    let before = server.seen().len();
+    switch_off(&w.store, w.dir.path());
+    let refused = [
+        w.open().await.unwrap_err(),
+        w.press("approve", None, &read.digest).await.unwrap_err(),
+        w.start(&card, &sheet.digest).await.unwrap_err(),
+    ];
+    for why in refused {
+        assert!(why.starts_with("SCF is off for this project"), "{why}");
+    }
+    assert_eq!(server.seen().len(), before, "SCF was asked");
+    assert!(w.link(&card).is_none(), "a run that was never asked for");
+}
+
+#[tokio::test]
+async fn a_start_switched_off_while_its_token_is_read_is_not_sent() {
+    let server = serve(move |_, _| Act::Json(202, json!({})));
+    let w = Window::on(&server);
+    let card = a_card("Every call goes through it.");
+    let sheet = w.sheet(&card).unwrap();
+    let login = |_: &str| {
+        switch_off(&w.store, w.dir.path());
+        Ok(LoginVar::Set(START.into()))
+    };
+    let why = scf::start(
+        &w.store,
+        &w.may(),
+        &w.desk,
+        &card.task,
+        &card.criteria,
+        REMOTE,
+        TASK,
+        &sheet.digest,
+        |_| None,
+        login,
+    )
+    .await
+    .unwrap_err();
+    assert!(why.starts_with("SCF is off for this project"), "{why}");
+    assert!(server.seen().is_empty());
+    assert!(w.link(&card).is_none(), "the card says a run was started");
 }

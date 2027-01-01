@@ -3,12 +3,22 @@
 #[path = "../../tervin-connect/tests/support/servers.rs"]
 mod servers;
 
+use std::path::Path;
+use std::sync::Arc;
+
 use block_engine::run::Gate;
 use servers::{Http, Reply};
 use tervin_app::connect::{self, Context, Event};
 use tervin_app::macos::notify::SlackCells;
+use tervin_app::project_extras::services::{MayAsk, SLACK};
 use tervin_core::binaries::LoginVar;
 use tervin_core::ThreadState;
+
+/// For something in no project, which no switch is kept for.
+fn may() -> MayAsk {
+    let store = Arc::new(block_engine::Store::open_in_memory().unwrap());
+    MayAsk::of(&store, Path::new("/"), SLACK)
+}
 
 fn board() -> (tempfile::TempDir, tervin_work::Store) {
     let dir = tempfile::tempdir().unwrap();
@@ -90,6 +100,7 @@ async fn an_approval_request_reaches_every_on_channel_exactly_once() {
     let env = move |name: &str| (name == "SLACK_WEBHOOK_URL").then(|| url.clone());
     let delivered = connect::deliver_with(
         &board,
+        &may(),
         Event::Approval,
         &context(),
         &all_on(),
@@ -131,6 +142,7 @@ async fn a_cell_that_is_off_sends_nothing_and_records_nothing() {
     ] {
         assert!(connect::deliver_with(
             &board,
+            &may(),
             event,
             &context(),
             &off,
@@ -154,6 +166,7 @@ async fn every_delivery_is_recorded_with_its_destination_and_outcome() {
     let env = move |name: &str| (name == "SLACK_WEBHOOK_URL").then(|| url.clone());
     connect::deliver_with(
         &board,
+        &may(),
         Event::RunFailed,
         &context(),
         &all_on(),
@@ -167,6 +180,7 @@ async fn every_delivery_is_recorded_with_its_destination_and_outcome() {
     // No webhook at all is a delivery that failed, and it is recorded as one.
     connect::deliver_with(
         &board,
+        &may(),
         Event::GateRefused,
         &context(),
         &all_on(),
@@ -205,6 +219,7 @@ async fn with_include_command_text_on_the_post_carries_it() {
     };
     connect::deliver_with(
         &board,
+        &may(),
         Event::GateRefused,
         &context(),
         &cells,
@@ -259,6 +274,7 @@ async fn an_approval_answered_before_the_post_is_not_posted() {
     let env = move |name: &str| (name == "SLACK_WEBHOOK_URL").then(|| url.clone());
     let sent = connect::deliver_with(
         &board,
+        &may(),
         Event::Approval,
         &context(),
         &all_on(),
@@ -296,6 +312,7 @@ async fn an_unreadable_slack_setting_sends_nothing_to_the_default_variable() {
     let env = move |name: &str| (name == "SLACK_WEBHOOK_URL").then(|| url.clone());
     let sent = connect::deliver_with(
         &board,
+        &may(),
         Event::Approval,
         &context(),
         &all_on(),

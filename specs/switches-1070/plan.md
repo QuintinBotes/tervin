@@ -109,8 +109,17 @@ with what was switched off; anything still loaded is said on the row and in the 
      and its Thread says so.
    - **Two plugins of one name, and no `init`** (14): `a_row_says_what_is_asked_what_was_seen_and_what_cannot_be_told`.
    - Less than was planned: in a plain project the servers of a plugin that is on stay out of Claude Code.
-3. Services. Each Slack post carries the project it is about, taken where it arises and not from the root in front. An
-   unknown project is not posted, and the switch is read again just before sending.
+3. Services. Built. Each Slack post carries the project it is about, taken where it arises and not from the root in front. An
+   unknown project is not posted, and the switch is read again just before sending. Where each claim is held:
+   - **Slack**: `slack_is_told_nothing_of_a_project_it_is_off_for`, also switched off while the webhook's variable is read, and
+     `a_post_is_about_the_project_it_arose_in_and_is_not_sent_where_none_can_be_told`. Home is no project and is posted as before.
+   - **GitHub**: `gh_is_not_asked_for_a_project_github_is_off_for` and `every_gh_this_crate_finds_is_found_for_a_project`.
+   - **SCF**: `scf_is_sent_no_answer_and_no_start_for_a_project_it_is_off_for`, `forge_cli_is_not_run_for_a_project_scf_is_off_for`,
+     `a_follow_stops_when_scf_is_switched_off_for_its_project_and_none_starts`, `a_runner_asks_scf_nothing_for_a_project_it_is_off_for`
+     and `scf_cannot_be_switched_off_while_a_run_is_leased_for_this_project`.
+   - **A row that cannot be read** asks no service:
+     `a_row_that_cannot_be_read_lets_no_service_be_asked_and_the_next_change_keeps_it_so`.
+   - Less than was planned: a follow of a run that another Tervin on the same data shows ends at its next connection, not at once.
 
 A group is drawn on the page only in the slice that makes it work. Until then the page does not name it.
 

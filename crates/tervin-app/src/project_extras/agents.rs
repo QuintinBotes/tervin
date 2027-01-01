@@ -467,7 +467,8 @@ mod tests {
 
         fn switch(&self, extra: &str, on: bool) {
             let folder = folder(&self.root).unwrap();
-            set(&self.store, &self.root, &folder, extra, on).unwrap();
+            let board = tervin_work::Store::open_in_memory().unwrap();
+            set(&self.store, &board, &self.root, &folder, extra, on).unwrap();
         }
 
         /// A launch of a stand-in program that prints `plugins` for a list and answers
@@ -587,7 +588,8 @@ esac
             "skill:codex:plugin:x",
             "rules",
         ] {
-            let refused = set(&place.store, &place.root, &folder, extra, false);
+            let board = tervin_work::Store::open_in_memory().unwrap();
+            let refused = set(&place.store, &board, &place.root, &folder, extra, false);
             assert_eq!(
                 refused.unwrap_err().code,
                 "project_extra_unknown",

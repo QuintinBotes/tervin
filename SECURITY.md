@@ -232,6 +232,15 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `agent-runtime/src/acp/mod.rs` | Nowhere. `fetch` here is a tool kind an ACP agent named in a permission request, matched to a Role's Web kind to decide whether the Role allows it. | Nothing. |
 | `agent-runtime/src/acp/v2.rs` | Nowhere. `fetch` here is a tool kind an ACP 2 agent named in a permission request, and the host is read out of the address it gave, for the approval sheet. | Nothing. |
 
+**Slack, GitHub and SCF are also switched for each project** (#1070), in Settings, This project. All three are off in a project you
+never used in Tervin, and where its row cannot be read. Off, a post to Slack about that project, Tervin's own `gh` and every request to
+SCF in the rows above are not made. The switch is read again just before each one (`slack_is_told_nothing_of_a_project_it_is_off_for`,
+`gh_is_not_asked_for_a_project_github_is_off_for`, `scf_is_sent_no_answer_and_no_start_for_a_project_it_is_off_for`). A post is
+about where the event happened, and is not sent where Tervin cannot tell the project, as for one on another computer
+(`a_post_is_about_the_project_it_arose_in_and_is_not_sent_where_none_can_be_told`). What happens in your home folder is in no project
+and is posted as before, and so is Slack's Test connection. The switch covers those three and nothing else in this document: not
+`git fetch` or `push`, a tracker's test, a model endpoint, or what an agent, Orbit or a partner does.
+
 **You can read what was sent.** Diagnostics, Requests lists each request the rows above made since Tervin was opened
 (#1019): when, for what, the scheme, host and port, how it ended, and body bytes each way where Tervin counted them. It never holds a path, a
 query, a user name, a header, a token, a body or an error's words. Where another program was asked (`git`, `ssh`, `mosh`, `gh`, an

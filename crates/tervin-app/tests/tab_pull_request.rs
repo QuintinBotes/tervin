@@ -243,3 +243,34 @@ async fn a_worktree_is_asked_about_only_while_its_own_project_is_open() {
     assert_eq!(read.branch.as_deref(), Some("ours"));
     assert_eq!(read.pull_request.map(|p| p.number), Some(7));
 }
+
+#[tokio::test]
+async fn gh_is_not_asked_for_a_project_github_is_off_for() {
+    let Some(f) = Fixture::new(ORIGIN, LISTED) else {
+        return;
+    };
+    f.switch(ON);
+    let folder = tervin_app::project_extras::folder(&f.project).unwrap();
+    let key = format!("{}{folder}", tervin_app::project_extras::PREFIX);
+    let off = r#"{"v":1,"base":"all","except":["service:github"]}"#;
+    // Switched off while `gh` was being looked for: it is found, and not run.
+    let (store, late) = (f.store.clone(), key.clone());
+    let switched = move || store.kv_set(&late, off).unwrap();
+    let why = f.read_with(&f.project, Vec::new(), switched).await;
+    assert_eq!(why.unwrap_err(), "tab_pull_request");
+    assert!(f.looked_for_gh());
+    assert_eq!(f.asked(), None);
+
+    // Off before, or a row that cannot be read: it is not even looked for.
+    std::fs::remove_file(f.dir.path().join("looked")).unwrap();
+    for row in [off, "{"] {
+        f.store.kv_set(&key, row).unwrap();
+        assert!(f.read(&f.project).await.is_err(), "{row}");
+        assert!(!f.looked_for_gh() && f.asked().is_none(), "{row}");
+    }
+    f.store
+        .kv_set(&key, r#"{"v":1,"base":"all","except":[]}"#)
+        .unwrap();
+    assert!(f.read(&f.project).await.is_ok());
+    assert!(f.asked().is_some());
+}

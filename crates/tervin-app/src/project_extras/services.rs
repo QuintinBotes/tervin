@@ -82,20 +82,20 @@ impl MayAsk {
         let name = name(self.service);
         if !self.told {
             return Err(format!(
-                "Tervin cannot tell which project this is for, so {name} was not asked."
+                "Tervin cannot tell which project this is for, so it does not ask {name}."
             ));
         }
         for folder in &self.projects {
             let (_, row, readable) = standing(&self.store, folder);
             if !readable {
                 return Err(format!(
-                    "What was saved for this project could not be read, so {name} was not asked. \
-                     Switch it on in Settings, This project."
+                    "What was saved for this project could not be read, so Tervin does \
+                     not ask {name}. Switch it on in Settings, This project."
                 ));
             }
             if !row.is_on(self.service) {
                 return Err(format!(
-                    "{name} is off for this project, so it was not asked. Switch it on in \
+                    "{name} is off for this project, so Tervin does not ask it. Switch it on in \
                      Settings, This project."
                 ));
             }

@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
+import { useExtras } from "../../lib/extras";
 import { useWorkspace } from "../../lib/store";
 import { BoardSurface } from "./BoardSurface";
 import { ScfView } from "./ScfView";
@@ -30,6 +31,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   useWorkspace.setState({ boardView: "tasks" });
+  useExtras.setState({ now: null });
 });
 
 async function readAs(kind: api.ScfCommand, rows: Array<Record<string, unknown>>) {
@@ -342,6 +344,28 @@ describe("Board, SCF", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Task actions" }));
     await screen.findByRole("menuitem", { name: "Duplicate" });
     expect(screen.queryByRole("menuitem", { name: "Start in SCF" })).toBeNull();
+  });
+
+  it("the_scf_view_goes_when_scf_is_off_for_the_project_and_the_board_falls_back_to_its_tasks", async () => {
+    const link: api.ScfLink = { server: "https://scf.test", scf_task_id: "s", run_id: "r-1", workflow_run_id: null, at: "2026-12-24T09:00:00Z", unseen_at: null };
+    vi.spyOn(api, "taskList").mockResolvedValue([card(link)]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    vi.spyOn(api, "scfSettingsGet").mockResolvedValue({ url: "https://scf.test", token_env: "SCF_TOKEN" });
+    const read = vi.spyOn(api, "scfRead");
+    useWorkspace.setState({ boardView: "scf" });
+    const switched = (on: boolean) =>
+      useExtras.setState({ now: { project: "/p", readable: true, screens: [], services: [{ id: "service:scf", on }] } });
+    switched(true);
+    render(<BoardSurface />);
+    await screen.findByRole("tab", { name: "SCF" });
+    const before = read.mock.calls.length;
+
+    act(() => switched(false));
+    expect(screen.queryByRole("tab", { name: "SCF" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Task actions" }));
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    for (const name of ["Start in SCF", "Follow its SCF run"]) expect(screen.queryByRole("menuitem", { name })).toBeNull();
+    expect(read.mock.calls.length).toBe(before);
   });
 
   it("follow_takes_the_run_that_was_read_and_not_what_the_field_says_now", async () => {

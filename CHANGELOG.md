@@ -22,8 +22,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - With the message box off, letters from other agents and held prompts are still shown, and a held prompt is still sent.
 - Agents that Tervin starts there get none of your plugins, MCP servers or Codex skills until you switch them on, on the
   same page. publish-guard, circuit-breaker and Tervin's own servers always stay.
-- It does not reach an agent you start in a terminal, one in a container, Orbit or a partner. Outside services are as
-  they were.
+- Slack, GitHub and SCF are off there too, each with its switch on that page. Off, Tervin posts nothing about that project to Slack,
+  not even that an agent waits for you, asks GitHub nothing with `gh`, and asks SCF nothing. It covers those three only.
+- SCF cannot be switched off while Tervin holds a run of it for that project: send the run or give it back first.
+- In every project, what happened on another computer is no longer posted to Slack, because Tervin cannot tell its project.
+- It does not reach an agent you start in a terminal, one in a container, Orbit or a partner.
 
 ### A Claude Code that did not load Tervin's checks is stopped
 

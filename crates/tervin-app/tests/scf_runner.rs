@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use tervin_app::commands::CommandError;
 use tervin_app::scf::{self, Desk, SentState};
 use tervin_app::scf_runner::{self, Host, LeaseState, Runner, Taken, Timing};
-use tervin_app::work;
+use tervin_app::{project_extras, work};
 use tervin_core::binaries::LoginVar;
 use tervin_core::events::{CostSnapshot, DecisionAuthority, EventPayload};
 use tervin_core::thread::AgentIdentity;
@@ -1713,4 +1713,62 @@ fn nothing_but_the_window_registers_leases_or_sends() {
             assert!(!text.contains(word), "{name} names {word}");
         }
     }
+}
+
+// ------------------------------------------------------------------ the project's switch (#1070)
+
+impl Window {
+    fn switch(&self, root: &Path, on: bool) -> Result<(), CommandError> {
+        let shown = project_extras::folder(root).unwrap();
+        let scf = project_extras::services::SCF;
+        project_extras::set(&self.store, &self.board, root, &shown, scf, on).map(|_| ())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scf_cannot_be_switched_off_while_a_run_is_leased_for_this_project() {
+    let window = Window::new();
+    let task = window.take().await;
+    let refused = window.switch(&window.root, false).unwrap_err();
+    assert_eq!(refused.code, "scf_leased");
+    assert!(
+        refused.message.contains(RUN) && refused.message.contains("give it back first"),
+        "{}",
+        refused.message
+    );
+    // It is another project's to switch.
+    let other = window.dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    window.switch(&other, false).unwrap();
+
+    let sheet = window.host().result_sheet(&task).unwrap();
+    window.host().give_back(&task, &sheet.digest).await.unwrap();
+    window.switch(&window.root, false).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_asks_scf_nothing_for_a_project_it_is_off_for() {
+    let window = Window::new();
+    let task = window.take().await;
+    let result = window.host().result_sheet(&task).unwrap();
+    window
+        .host()
+        .give_back(&task, &result.digest)
+        .await
+        .unwrap();
+    let sheet = window.host().look(RUN).await.unwrap();
+    let shown = window.host().state().unwrap().digest;
+    window.switch(&window.root, false).unwrap();
+    let before = window.server.seen().len();
+    let refused = [
+        window.host().register(&shown).await.err(),
+        window.host().look(RUN).await.err(),
+        window.host().lease(RUN, &sheet.digest).await.err(),
+        window.host().ask(&task).await.err(),
+    ];
+    for why in refused {
+        let why = why.expect("SCF was asked");
+        assert!(why.starts_with("SCF is off for this project"), "{why}");
+    }
+    assert_eq!(window.server.seen().len(), before);
 }
