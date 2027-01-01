@@ -159,6 +159,7 @@ import {
 } from "./lib/triggers";
 // `ui/src/shell/` is the furniture the design draws around a surface. `Shell` is the frame
 // the window is: the sidebar, the surface area beside it and the toast host.
+import { isOff, useExtras, useProjectExtras } from "./lib/extras";
 import { useNoticeMuteReads } from "./lib/noticemutes";
 import { MutedMark } from "./surfaces/terminal/MutedMark";
 import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
@@ -412,15 +413,17 @@ const triggerFirePorts: TriggerFirePorts = {
  * **All nine are built and reached the same way.** Usage was hidden, offered by no route,
  * while it was not built; spec 011 built it, and the flag went with its only member.
  */
-export const SURFACES: { id: Surface; label: string; primary: boolean }[] = [
+// `optional` is one a project may switch off (#1070). Terminal and Settings never are: without them
+// there is no way back.
+export const SURFACES: { id: Surface; label: string; primary: boolean; optional?: true }[] = [
   // What a launch opens on, which is `store.ts`'s default.
   { id: "terminal", get label() { return t("app.terminal"); }, primary: true },
-  { id: "board", get label() { return t("app.board"); }, primary: true },
+  { id: "board", get label() { return t("app.board"); }, primary: true, optional: true },
   // The question this surface answers, *what is waiting on you*, is the one with a
   // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits about
   // a minute, or a few seconds on an older release, before the call is denied.
-  { id: "agents", get label() { return t("app.agents"); }, primary: true },
-  { id: "review", get label() { return t("app.review"); }, primary: true },
+  { id: "agents", get label() { return t("app.agents"); }, primary: true, optional: true },
+  { id: "review", get label() { return t("app.review"); }, primary: true, optional: true },
   // Commands, runs and decisions: what ran, what was launched, and what was answered.
   { id: "history", get label() { return t("app.history"); }, primary: false },
   // The agent graph at full width, which the Terminal's right-hand column previews.
@@ -1564,6 +1567,7 @@ export default function App() {
     void api.panePlacesSet(JSON.parse(places) as api.PanePlace[]).catch(() => {});
   }, [places]);
   useNoticeMuteReads();
+  useProjectExtras();
 
   // Which pane the keyboard is in, for the host: an agent paused there goes on (#1006).
   const lookedAt = paneLookedAt(s);
@@ -3537,6 +3541,7 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
   const context = useKeyContext();
   const [width, setWidth] = useState(() => window.innerWidth);
   const railExpanded = useWorkspace((s) => s.railExpanded);
+  const extras = useExtras((s) => s.now);
 
   useEffect(() => {
     const onResize = () => setWidth(window.innerWidth);
@@ -3557,7 +3562,8 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
   // and says nothing about dispatch; what the map records is the action it carries.
   const listed = keymap
     .activeIn(context)
-    .filter((binding) => ACTION_STATUS[binding.action ?? binding.id]?.where === "window");
+    .filter((binding) => ACTION_STATUS[binding.action ?? binding.id]?.where === "window")
+    .filter((binding) => !isOff(binding.action ?? binding.id, extras));
 
   // At least one, so the narrowest possible window shows a hint and a count rather
   // than a count alone.
@@ -4274,6 +4280,9 @@ export function dispatchAction(
   performable: boolean,
 ): ActionOutcome {
   const s = useWorkspace.getState();
+
+  // Switched off for this project, so the key is the program's.
+  if (isOff(action)) return "unhandled";
 
   // The surface moves, answered from the one list before the switch rather than as a case
   // each inside it. Written out, the pair that has to agree, the action id and the surface

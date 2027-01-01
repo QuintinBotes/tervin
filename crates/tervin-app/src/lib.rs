@@ -118,6 +118,7 @@ mod preview_keeps;
 mod preview_window;
 #[cfg(target_os = "macos")]
 mod profile_seal;
+pub mod project_extras;
 pub mod project_rules;
 pub mod proofmesh;
 pub mod proofmesh_watch;
@@ -1615,6 +1616,8 @@ pub fn run() -> anyhow::Result<()> {
             past_notices::notice_project_mute,
             past_notices::notice_project_unmute,
             past_notices::notice_muted_panes,
+            project_extras::project_extras_get,
+            project_extras::project_extras_set,
             notice_sound::notice_sound,
             notice_sound::notice_sound_save,
             notice_sound::notice_sound_choose,

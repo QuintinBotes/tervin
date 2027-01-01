@@ -2254,7 +2254,8 @@ export function deferralTarget(
   // before the width condition, which is the inspector's alone: the Agents surface is one
   // full-width column at every width the window config permits, so the queue is drawn
   // whenever this surface is.
-  if (state.surface === "agents") return "queue";
+  // A Role filter there leaves some requests out, and one of those is not drawn on it at all.
+  if (state.surface === "agents") return onAgents(state, request.thread_id) ? "queue" : null;
   // The condition pressing the button cannot fix, for the inspector's arm. The move may
   // open a *closed* inspector, which is why this does not simply ask `inspectorVisible`;
   // below the width threshold no second column is drawn whatever the preference says, so
@@ -2628,6 +2629,8 @@ interface WorkspaceState {
    * sets it while Agents is unmounted. Not persisted, so a fresh launch shows every Thread.
    */
   agentsRoleFilter: { id: string; name: string } | null;
+  /** What waits on a screen this project has switched off. Written by `lib/extras.ts` alone. */
+  hiddenWaiting: WaitingItem[];
   /**
    * The Thread a Replay is playing, or null (spec 017 US4). A new object per press, so a second
    * Replay of the same Thread starts the playhead from zero again. The track draws this Thread
@@ -6236,6 +6239,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   fleetView: "trace",
   fleetSelection: null,
   agentsRoleFilter: null,
+  hiddenWaiting: [],
   fleetReplay: null,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
@@ -6432,7 +6436,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       state.setSurface("terminal");
     } else if (item.kind === "plan") {
       state.showBoard("specs");
+    } else if (item.from === "verdict") {
+      state.setSurface("review");
     } else {
+      if (!onAgents(state, item.threadId)) state.setAgentsRoleFilter(null);
       state.setSurface("agents");
     }
   },
@@ -11145,6 +11152,16 @@ export interface WaitingItem {
   needs: string;
   /** The pane the Thread sits in. Null sends a click to the place the answer is. */
   paneId: string | null;
+  /** The Thread it is about, which a Role filter on Agents can leave out. */
+  threadId: string | null;
+  /** Waits on a screen this project has switched off, and no agent of this window asked (#1070). */
+  from?: "orbit" | "verdict";
+}
+
+/** Who or what an item is from, in the words its row opens with. */
+export function waitingName(item: WaitingItem): string {
+  if (item.from) return t(`waiting.from.${item.from}`);
+  return item.agent ?? t("waiting.command");
 }
 
 /**
@@ -11164,7 +11181,7 @@ export function waitingItems(state: WorkspaceState): WaitingItem[] {
   const planned = new Set(threadsAwaitingPlan(state).map((thread) => thread.id));
   const items: WaitingItem[] = waiting.map((thread) => {
     const request = state.pendingApprovals.find((r) => r.thread_id === thread.id);
-    const base = { id: `thread:${thread.id}`, agent: thread.title, paneId: paneToAnswer(state, thread) };
+    const base = { id: `thread:${thread.id}`, agent: thread.title, paneId: paneToAnswer(state, thread), threadId: thread.id };
     // A request first: a Thread that proposed a plan an hour ago and now holds a command
     // is waiting on the command, and its row has to name it.
     if (request) return { ...base, kind: "approval", needs: request.action };
@@ -11197,9 +11214,17 @@ export function waitingItems(state: WorkspaceState): WaitingItem[] {
       kind: "approval",
       needs: request.action,
       paneId: pane,
+      threadId: request.thread_id,
     });
   }
+  items.push(...state.hiddenWaiting);
   return items;
+}
+
+/** Whether the Agents surface, filtered by Role as it is now, draws a request of this Thread. */
+export function onAgents(state: WorkspaceState, threadId: string | null): boolean {
+  const filter = state.agentsRoleFilter;
+  return !filter || (threadId !== null && state.threads[threadId]?.role?.id === filter.id);
 }
 
 /** One thing that is wrong, in a sentence, and where a click on it goes. */

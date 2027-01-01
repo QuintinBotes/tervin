@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A new project starts as a plain terminal
+
+- In a folder you never used in Tervin, Board, Agents, Review and the message box are off. Settings, This project switches
+  each of them on (#1070). A folder you used before keeps everything.
+- A screen that is off is not in the sidebar, More or the palette, and Tervin leaves its key to the program in the pane.
+- It still opens when something on it waits for you. Orbit's questions and Tasks in Review are then listed under Waiting on
+  you, which they were not before.
+- With the message box off, letters from other agents and held prompts are still shown, and a held prompt is still sent.
+- It switches screens only. Plugins, skills, MCP servers and outside services are as they were.
+
 ### What a real Claude Code and a real Codex showed
 
 - Codex in a pane is offered again after a restart. It never was with Codex 0.180.0, which holds one more session open than the

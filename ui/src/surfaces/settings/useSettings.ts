@@ -116,6 +116,7 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "bridge", get name() { return t("settings.bridge"); }, get line() { return t("settings.section.bridge"); } },
   ],
   advanced: [
+    { id: "extras", get name() { return t("extras.name"); }, get line() { return t("extras.line"); } },
     { id: "integrations", get name() { return t("settings.nav.integrations"); }, get line() { return t("settings.nav.integrations.line"); } },
     // A Role is board vocabulary, and no section on this page is about the board.
     { id: "roles", get name() { return t("settings.roles"); }, get line() { return t("settings.section.roles"); } },

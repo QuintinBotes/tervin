@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/sidebar";
 import { WaitingBlock } from "@/design/tervin/WaitingBlock";
 import type { Keymap } from "@/lib/keymap";
+import { isDrawn, useExtras } from "@/lib/extras";
 import { t } from "@/lib/strings";
 import { useWorkspace } from "@/lib/store";
 import { useChangeSetCount } from "@/surfaces/review/changesets";
@@ -70,6 +71,7 @@ const RAIL_MENU = "w-auto";
 
 export function Sidebar({ keymap }: { keymap: Keymap }) {
   const s = useWorkspace();
+  const extras = useExtras((e) => e.now);
   const width = useSyncExternalStore(subscribeToResize, () => window.innerWidth);
   const rail = sidebarIsRail(width, s.railExpanded);
   const row = cn(ROW, rail && RAIL_ROW);
@@ -115,7 +117,7 @@ export function Sidebar({ keymap }: { keymap: Keymap }) {
         </div>
 
         <SidebarMenu className={cn("gap-0.5", rail && RAIL_MENU)}>
-          {SURFACES.filter((surface) => surface.primary).map((surface) => {
+          {SURFACES.filter((surface) => surface.primary && isDrawn(surface.id, s.surface, extras)).map((surface) => {
             const Icon = NAV_ICONS[surface.id];
             const badge = badgeFor(surface.id, counts);
             return (

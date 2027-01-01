@@ -82,6 +82,7 @@ import {
 import { Toggle } from "./ui/toggle";
 import { makeTaskFromPane } from "../lib/blocktask";
 import { keymapInForce } from "../lib/ghostty";
+import { isOff, useExtras } from "../lib/extras";
 import { ACTION_STATUS, DEFAULT_BINDINGS } from "../lib/keymap";
 import { currentProjectFirst, projectName } from "../lib/layouts";
 import { goToSpace, moveTabsToSpace, renameSpace } from "../lib/asides";
@@ -105,6 +106,7 @@ import {
   threadsNeedingUser,
   useWorkspace,
   waitingItems,
+  waitingName,
 } from "../lib/store";
 import {
   chooseProject,
@@ -418,6 +420,7 @@ export const CONTEXT_BOOST = 50;
 export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const masked = useMasked();
   const s = useWorkspace();
+  const extras = useExtras((e) => e.now);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -646,7 +649,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       const needs = item.kind === "approval" ? t("commandPalette.approve", { needs: item.needs }) : item.needs;
       out.push({
         id: `waiting.${item.id}`,
-        label: item.agent === null ? t("commandPalette.answer", { needs }) : t("commandPalette.answer2", { agent: item.agent, needs }),
+        label: item.agent === null && !item.from ? t("commandPalette.answer", { needs }) : t("commandPalette.answer2", { agent: waitingName(item), needs }),
         category: "Waiting",
         waiting: item.kind === "approval" ? "waitingApproval" : "waitingAnswer",
         run: () => s.showWaiting(item),
@@ -2009,8 +2012,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       if (keys) entry.keys = keys;
     }
 
-    return out;
-  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, settingsSets, windows, mutes, keepsSignIns]);
+    return out.filter((entry) => !isOff(entry.id, extras));
+  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, settingsSets, windows, mutes, keepsSignIns, extras]);
 
   const grouped = useMemo(() => {
     // Derived here rather than held, so the boost follows the workspace instead of

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readHiddenWaiting } from "../../lib/extras";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -179,6 +180,8 @@ export function useVerdict(chooseRoot: (path: string) => void,
       setProblem(failure ? t("verdict.pendingVerdictsCouldNotBe", { failure, reason: describeError(error) }) : describeError(error));
     }
     if (current()) setLoading(false);
+    // A verdict given here leaves the waiting slot too, where Review is switched off.
+    void readHiddenWaiting();
   }, [sameProject, here]);
   useEffect(() => {
     selection.current = null;

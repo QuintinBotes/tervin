@@ -1208,6 +1208,7 @@ export function useBoard(scf = false): BoardView {
                     kind: "approval",
                     needs: "",
                     paneId: thread.windowPaneId ?? null,
+                    threadId: thread.id,
                   }),
               },
       arena: entry.arena ? { line: arenaLine(entry.arena, lanes), lanes } : null,

@@ -1646,6 +1646,8 @@ impl AppState {
             false => tervin_work::Store::open_current(&board)?,
         });
         if opens {
+            // Before anything below can record a folder, which would then count as used (#1070).
+            crate::project_extras::read_used_projects(&store, &work);
             crate::connect::install(Arc::clone(&store), Arc::clone(&work));
         }
         let mut notices = Vec::new();
@@ -4229,7 +4231,7 @@ fn is_within(path: &Path, root: &Path) -> bool {
 /// copies of the same pair of refusals, and this is the direction they were free to
 /// drift in: a launch cwd of `/Users` is improbable, a `cd ..` is one keystroke, and
 /// only one of the two was ever reached without a person doing anything.
-fn carries_no_intent(cwd: &Path, home: Option<&Path>) -> bool {
+pub(crate) fn carries_no_intent(cwd: &Path, home: Option<&Path>) -> bool {
     cwd.parent().is_none() || home.is_some_and(|h| is_within(h, cwd))
 }
 

@@ -35,6 +35,7 @@ import {
   KEY_CONTEXTS,
   type KeyBinding,
 } from "../lib/keymap";
+import { isOff, useExtras } from "../lib/extras";
 import { t } from "../lib/strings";
 import { useKeymap, useWorkspace } from "../lib/store";
 import { Button } from "./ui/button";
@@ -99,6 +100,7 @@ export function KeyReference() {
   // overrides, so this is the same object rather than a second copy that could be
   // built from a different set.
   const keymap = useKeymap();
+  const extras = useExtras((e) => e.now);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -123,6 +125,7 @@ export function KeyReference() {
 
     /** What `ACTION_STATUS` says a row's action reaches, or null for a working one. */
     const elsewhereFor = (action: string): string | null => {
+      if (isOff(action, extras)) return t("extras.off");
       const status = ACTION_STATUS[action];
       return status === undefined || status.where === "window"
         ? null
@@ -179,7 +182,7 @@ export function KeyReference() {
           elsewhere: elsewhereFor(binding.action ?? binding.id),
         })),
     ];
-  }, [keymap, customs]);
+  }, [keymap, customs, extras]);
 
   const hits = rows.filter((row) => matches(row, query.trim()));
 

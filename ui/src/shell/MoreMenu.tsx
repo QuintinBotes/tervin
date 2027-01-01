@@ -30,6 +30,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { SidebarMenuButton } from "@/components/ui/sidebar";
 import * as api from "@/lib/api";
+import { isDrawn, useExtras } from "@/lib/extras";
 import type { Keymap } from "@/lib/keymap";
 import { t } from "@/lib/strings";
 import { useWorkspace } from "@/lib/store";
@@ -38,10 +39,11 @@ import { NAV_ICONS } from "./nav-icons";
 
 export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boolean; rowClass: string }) {
   const s = useWorkspace();
+  const extras = useExtras((e) => e.now);
   const about = useAbout();
   // Controlled, because where the current-place mark sits depends on it.
   const [open, setOpen] = useState(false);
-  const places = SURFACES.filter((surface) => !surface.primary);
+  const places = SURFACES.filter((surface) => !surface.primary && isDrawn(surface.id, s.surface, extras));
   const here = places.find((surface) => surface.id === s.surface);
   const referenceChord = keymap.keysFor("keybindings.reference");
 
@@ -84,6 +86,16 @@ export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boo
           );
         })}
         <DropdownMenuSeparator />
+        {/* A new project is a plain terminal, and this is the way back to the rest. */}
+        <DropdownMenuItem
+          data-testid="more-extras"
+          onClick={() => {
+            useWorkspace.setState({ settingsPage: "extras" });
+            s.setSurface("settings");
+          }}
+        >
+          <span className="flex-1">{t("extras.menu")}</span>
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => s.setReference(true)}>
           <span className="flex-1">{t("menu.keyboard")}</span>
           {referenceChord && <Kbd>{referenceChord}</Kbd>}

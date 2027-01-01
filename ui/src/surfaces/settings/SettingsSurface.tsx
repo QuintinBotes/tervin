@@ -73,6 +73,7 @@ import { LanguageRow } from "./language";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
 import { NoticeOptions } from "./notices";
+import { ExtrasSection } from "./extras";
 import { NoticeSoundRows } from "./noticesound";
 import { MutedProjects, PastNotices } from "./pastnotices";
 import { NotificationContext, NotificationMatrix, useNotificationSettings } from "./notifications";
@@ -113,6 +114,8 @@ function GroupBody({ id }: { id: string }) {
   // Save is pressed, so a form opened in one project would land in the next (#402).
   const projectRoot = useWorkspace((s) => s.environment?.project_root ?? null);
   switch (id) {
+    case "extras":
+      return <ExtrasSection />;
     case "integrations":
       return <IntegrationsPanel />;
     case "roles":
