@@ -1104,8 +1104,38 @@ A client going away removes a subscriber and does nothing else, because `impl Dr
 kills the child and only an explicit `Close` should do that: a reload that tidied up after itself
 would kill the build the daemon exists to keep. When a child does exit, the supervisor records the
 pane and its status before reaping, so a client attaching afterwards is told the pane finished
-rather than refused. A subscriber's queue is bounded, and a full one is not drained quietly: the
-backlog is discarded, a refusal *naming the loss* is queued in its place, and the connection ends.
+rather than refused. A subscriber's queue is bounded. A pane that puts it over 2 MiB waits until it is
+down to 512 KiB (next section). One that fills all the same, or that takes nothing for 10 seconds, is not
+drained quietly: the backlog is discarded, a refusal *naming the loss* is queued in its place, and the
+connection ends.
+
+### A program that outruns its window waits
+
+xterm.js throws away what is written once 50,000,000 bytes wait to be parsed, so a pane's program is made
+to wait long before (#1073). `terminal-core/src/hold.rs` is a `Hold` per session, which the pane's reader
+thread asks before each read: while it is held the kernel's buffer fills and the program's own write waits.
+Typing, a resize, a signal and every other pane use other threads and go on
+(`a_pane_that_waits_stops_no_other_pane_and_still_takes_ctrl_c`).
+
+`tervin-app/src/output_flow.rs` counts, for each pane's `Route`, what was sent to its channel less what the
+window said it has parsed, with `pty_output_read`, from xterm's write callback
+(`ui/src/lib/outputread.ts`). Over 16 MiB the pane is held and under 4 MiB it goes on; the file says why
+those. The daemon's panes are held with the `hold` message, per pane, and the daemon's own queue for a
+connection holds them too.
+
+- **A hold is a lease of 15 seconds**, asked for again while it is wanted. So a page that reloaded, a
+  process that hung and a message that was lost all end by themselves. A report is a total since the channel
+  began, so a later one makes up for it, and a channel is one pane to one page, so a stale one counts for
+  nothing (`a_lost_report_is_made_up_for_by_the_next`).
+- **A window silent for two leases is taken for gone**, and its program runs on until it is heard
+  (`a_program_whose_window_never_says_what_it_read_goes_on_and_ends`). A hidden window is not silent: what
+  the host sends reaches a page whose timers WebKit slows, and it answers to that.
+- **`PaneStatus.holds` says a daemon can**, so the protocol took no step and no live pane has to end for
+  this. An older one is never sent the message, which it would hang up on, and its panes, new ones too, do not wait
+  (`a_daemon_from_before_this_keeps_working_and_is_never_asked_to_hold`).
+- **A pane's program goes at the pace of its slowest viewer**, `tervin attach` included.
+- **tmux control mode is not covered.** Every pane of a session is on one stream from tmux, so there is no
+  reader to stop for one. Output xterm refuses, there or in a pane of an older daemon, is said in a notice.
 
 ### A reattached pane is given its screen, and its bytes when there is none
 
@@ -5327,7 +5357,7 @@ The window giving the pane away reads its terminal (`ui/src/terminal/paneparcel.
 body, and keeps the terminal. The other draws all of it, registers its listeners, and only then calls
 `pane_move_take`, which sets the pane's owner and its channel and sends what was held. **Setting a move's
 `ending` is the one decision**: the taking window, the 15-second limit, a closing window and a full hold (64
-MiB) all do it, and whoever is second finds it set. The entry stays until its panes are let go, so no second move
+MiB, which only a program that cannot be made to wait reaches) all do it, and whoever is second finds it set. The entry stays until its panes are let go, so no second move
 or reattach begins on a pane that is still being read out. Anything but a take gives the pane back to the
 window that never put its terminal down. That window cannot close meanwhile: `window::waits_for_a_move` holds
 its close back, and one whose pane came back stays open. Until the take, the receiving window's copy is

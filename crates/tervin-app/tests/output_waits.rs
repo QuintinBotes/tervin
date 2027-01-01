@@ -206,7 +206,6 @@ impl Page {
         channel
     }
 
-    /// At some 40 MB a second, which no pseudo-terminal's reader is as slow as.
     fn parse(&self, bytes: &[u8]) {
         self.counting.lock().unwrap().read(bytes);
         let mut text = self.text.lock().unwrap();
@@ -214,7 +213,6 @@ impl Page {
             text.extend_from_slice(bytes);
         }
         drop(text);
-        std::thread::sleep(Duration::from_nanos(bytes.len() as u64 * 25));
         self.parsed.fetch_add(bytes.len() as u64, Ordering::SeqCst);
     }
 
@@ -236,7 +234,7 @@ impl Drop for Page {
     }
 }
 
-/// Reads what `seq 1 …` prints on a terminal, and says where it first is anything else.
+/// Reads what `seq 1 …` prints, and says where it first is anything else.
 #[derive(Default)]
 struct Counting {
     line: u64,
@@ -249,7 +247,7 @@ impl Counting {
         for byte in bytes {
             if self.owed.is_empty() {
                 self.line += 1;
-                self.owed.extend(format!("{}\r\n", self.line).bytes());
+                self.owed.extend(format!("{}\n", self.line).bytes());
             }
             if self.owed.pop_front() != Some(*byte) && self.wrong_at.is_none() {
                 self.wrong_at = Some(self.line);
@@ -258,18 +256,31 @@ impl Counting {
     }
 }
 
-/// Over twice what xterm takes, so a pace that only happens to be slow enough does not pass.
-const LINES: u64 = 11_500_000;
+/// Lines past what xterm takes in all, and lines past the mark and under it.
+const LINES: u64 = 8_000_000;
+const SOME: u64 = 4_000_000;
+
+/// `-opost`, because the kernel's own `\n` to `\r\n` is not exact: where a terminal is full it can
+/// write the `\r` twice, read by nothing but `os.read` too.
+fn count(lines: u64) -> String {
+    format!("stty -opost; seq -f %.0f 1 {lines}")
+}
 
 fn every_byte_arrives(app: &App) {
     let page = Page::new();
-    app.pane(&format!("seq -f %.0f 1 {LINES}"), &page);
+    // A page that does not get to parse, until the program waits or xterm would be refusing.
+    page.frozen.store(true, Ordering::SeqCst);
+    app.pane(&count(LINES), &page);
+    until("the program waiting", || {
+        page.stands_still() || page.refused.load(Ordering::SeqCst) > 0
+    });
+    page.frozen.store(false, Ordering::SeqCst);
     until("the program ending", || page.exited.load(Ordering::SeqCst));
     page.over.store(true, Ordering::SeqCst);
 
     let most = page.most_waiting.load(Ordering::SeqCst);
     println!("most waiting: {most} bytes");
-    assert!(page.arrived.load(Ordering::SeqCst) > 2 * XTERM_TAKES);
+    assert!(page.arrived.load(Ordering::SeqCst) > XTERM_TAKES);
     assert_eq!(page.refused.load(Ordering::SeqCst), 0, "xterm refused some");
     let counting = page.counting.lock().unwrap();
     assert_eq!(counting.wrong_at, None, "a line is missing or out of place");
@@ -371,12 +382,12 @@ fn a_program_whose_window_never_says_what_it_read_goes_on_and_ends() {
     let page = Page::new();
     page.mute.store(true, Ordering::SeqCst);
     // Under what xterm takes, as nothing is known of a window that says nothing.
-    app.pane("seq -f %.0f 1 4000000", &page);
+    app.pane(&count(SOME), &page);
     until("the pane waiting", || page.stands_still());
     until("the program going on and ending", || {
         page.exited.load(Ordering::SeqCst)
     });
-    assert_eq!(page.counting.lock().unwrap().line, 4_000_000);
+    assert_eq!(page.counting.lock().unwrap().line, SOME);
 }
 
 #[test]
@@ -384,7 +395,7 @@ fn a_lost_report_is_made_up_for_by_the_next() {
     let app = App::in_process();
     let page = Page::new();
     page.mute.store(true, Ordering::SeqCst);
-    app.pane("seq -f %.0f 1 4000000", &page);
+    app.pane(&count(SOME), &page);
     until("the pane waiting", || page.stands_still());
     until("all of it being parsed", || {
         page.parsed.load(Ordering::SeqCst) == page.arrived.load(Ordering::SeqCst)
@@ -401,7 +412,7 @@ fn a_busy_pane_moves_to_another_window_whole_and_waits_for_that_one() {
     let app = App::in_process();
     let (from, to) = (Page::new(), Page::new());
     from.frozen.store(true, Ordering::SeqCst);
-    let id = app.pane(&format!("seq -f %.0f 1 {LINES}"), &from);
+    let id = app.pane(&count(LINES), &from);
     until("the pane waiting", || from.stands_still());
 
     let (number, _) = begin(&app.state, "main", "main-2", vec![id.clone()], PATIENCE).unwrap();
@@ -423,7 +434,7 @@ fn a_busy_pane_moves_to_another_window_whole_and_waits_for_that_one() {
         from.parsed.load(Ordering::SeqCst) == from.arrived.load(Ordering::SeqCst)
     });
     let both = from.arrived.load(Ordering::SeqCst) + to.arrived.load(Ordering::SeqCst);
-    let whole: u64 = (1..=LINES).map(|n| n.ilog10() as u64 + 3).sum();
+    let whole: u64 = (1..=LINES).map(|n| n.ilog10() as u64 + 2).sum();
     assert_eq!(both, whole);
 }
 
@@ -507,13 +518,13 @@ fn a_daemon_from_before_this_keeps_working_and_is_never_asked_to_hold() {
     let page = Page::new();
     page.frozen.store(true, Ordering::SeqCst);
     // Past the mark and under what xterm takes: nothing waits, nothing is lost.
-    let id = app.pane("seq -f %.0f 1 4000000; exec cat", &page);
+    let id = app.pane(&format!("{}; exec cat", count(SOME)), &page);
     until("all of it arriving", || {
-        page.arrived.load(Ordering::SeqCst) > 33_000_000
+        page.arrived.load(Ordering::SeqCst) > 30_000_000
     });
     page.frozen.store(false, Ordering::SeqCst);
     until("all of it being drawn", || {
-        page.counting.lock().unwrap().line >= 4_000_000
+        page.counting.lock().unwrap().line >= SOME
     });
     assert!(page.most_waiting.load(Ordering::SeqCst) > WAITS_ABOVE);
     assert_eq!(page.counting.lock().unwrap().wrong_at, None);

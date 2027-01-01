@@ -6764,7 +6764,7 @@ export const STRINGS = {
 
   // components/TerminalPane.tsx
   "terminalPane.outputLost":
-    "A pane lost some of its output. Its program printed faster than the pane is drawn and Tervin could not make it wait, as with a tmux pane, or a terminal kept since before this version.",
+    "A pane lost some of its output. Its program printed faster than the pane is drawn and Tervin could not make it wait, as with a tmux pane, or while an older version's process still keeps your terminals running.",
   "terminalPane.onTheAlternateScreen": "on the alternate screen",
   "terminalPane.aPaneWasReattachedIts": "A pane was reattached{boundary}; its session is still running.",
   "terminalPane.notEverythingCameBack": "Not everything came back: {missing}.",

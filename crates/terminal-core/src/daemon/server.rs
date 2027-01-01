@@ -22,7 +22,11 @@
 //! each subscriber's **bounded** queue and returns; the per-client writer thread
 //! does the blocking write.
 //!
-//! A queue that fills is not drained quietly. The connection is closed with a
+//! Nothing is lost that way, because a pane that fills a queue is not read until the
+//! queue is shorter: its reader asks a [`Hold`] first (#1073). That is one thread of one
+//! pane, so input, other panes and every request go on meanwhile.
+//!
+//! A queue that fills all the same is not drained quietly. The connection is closed with a
 //! stated reason, because a pane that has silently lost output is exactly the
 //! "looks live and is not" failure this subsystem exists to prevent.
 //!
