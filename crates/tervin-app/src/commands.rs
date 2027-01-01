@@ -16106,6 +16106,7 @@ pub const SETTINGS_PAGES: &[&str] = &[
     "providers",
     "isolation",
     "bridge",
+    "extras",
     "integrations",
     "roles",
     "boardRules",

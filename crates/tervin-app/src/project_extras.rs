@@ -501,21 +501,33 @@ mod tests {
 
     #[test]
     fn two_windows_changing_two_switches_keep_both() {
-        let place = Arc::new(Place::new());
+        let place = Place::new();
         let repo = place.folder("repo");
         visit(&place, &repo);
         place.read();
-        // Each through a connection of its own, as two windows of two Tervins have.
-        std::thread::scope(|scope| {
-            for extra in SCREENS {
-                let (place, repo) = (Arc::clone(&place), repo.clone());
-                scope.spawn(move || {
-                    let store = Store::open(&place.dir.path().join("workspace.db")).unwrap();
-                    set(&store, &repo, repo.to_str().unwrap(), extra, false).unwrap();
-                });
-            }
+        // Each through a connection of its own, as two windows of two Tervins have, and let go at
+        // once, over and over: a write that loses another's is only sometimes in its way.
+        let stores = SCREENS.map(|extra| {
+            (
+                extra,
+                Store::open(&place.dir.path().join("workspace.db")).unwrap(),
+            )
         });
-        assert_eq!(place.on(&repo), NONE);
+        let shown = repo.to_str().unwrap();
+        for round in 0..50 {
+            let on = round % 2 == 1;
+            let together = std::sync::Barrier::new(SCREENS.len());
+            std::thread::scope(|scope| {
+                for (extra, store) in &stores {
+                    scope.spawn(|| {
+                        together.wait();
+                        set(store, &repo, shown, extra, on).unwrap();
+                    });
+                }
+            });
+            let all: &[&str] = if on { &SCREENS } else { &[] };
+            assert_eq!(place.on(&repo), all, "round {round}");
+        }
     }
 
     #[test]
