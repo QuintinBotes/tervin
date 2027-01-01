@@ -164,10 +164,11 @@ jobs:
         # against a crate already in `Cargo.lock` is news, and a lane that only reacted to
         # our own diffs would never carry it.
         #
-        # It has fired twice, and the first is the thing to know about this step: RUSTSEC-2026-0258
+        # It has fired three times, and the first is the thing to know about this step: RUSTSEC-2026-0258
         # against `h2` 0.4.15 was filed on 2026-08-17 and turned this lane red on a tree
         # whose commits had changed no dependency. `cargo update -p h2` to 0.4.17 closed it.
-        # RUSTSEC-2026-0740 and 0741, against zbus and zvariant, closed the same way on 2026-12-30.
+        # RUSTSEC-2026-0740 and 0741, against zbus and zvariant, closed the same way on 2026-12-30,
+        # and RUSTSEC-2026-0752, against zbus again, on 2027-01-01.
         #
         # `cargo audit` fails on a vulnerability and warns on the rest. Read on 2026-12-30
         # it exits 0 with six warnings — five unmaintained crates and one unsoundness,

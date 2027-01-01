@@ -1341,7 +1341,9 @@ impl Normalizer {
         // echoes the hook's command line back only when the hook *blocked*; a hook that
         // merely failed carries nothing but its own stderr. Matching on the command line
         // alone therefore recognised the gate exactly when it worked and missed it every
-        // time it broke — so Tervin reported its own failures as the user's hooks.
+        // time it broke — so Tervin reported its own failures as the user's hooks. Claude Code
+        // 2.1.358 echoes no command line on a block either, so the reason Tervin just gave for a
+        // call still open says whose it is.
         //
         // Tervin's client never prints an answer, so a rewrite is another hook's whatever its
         // command says.
@@ -1354,7 +1356,11 @@ impl Normalizer {
             && (value.to_string().contains(crate::claude::hooks::HOOK_FLAG)
                 || stderr
                     .as_deref()
-                    .is_some_and(|s| s.contains(crate::claude::hooks::HOOK_STDERR_PREFIX)));
+                    .is_some_and(|s| s.contains(crate::claude::hooks::HOOK_STDERR_PREFIX))
+                || (exit_code == 2
+                    && self.hook_refusals.values().any(|reason| {
+                        !reason.trim().is_empty() && stderr.as_deref() == Some(reason.trim())
+                    })));
 
         self.hook_runs.push(crate::runtime::HookRun {
             name: name.clone(),
@@ -4709,6 +4715,29 @@ mod tests {
         assert_eq!(n.hook_runs.len(), 1);
         assert!(n.hook_runs[0].is_tervin);
         assert!(n.denials.is_empty(), "the gate records its own denials");
+    }
+
+    #[test]
+    fn a_block_that_echoes_only_tervins_reason_is_tervins() {
+        // Claude Code 2.1.358, seen 2027-01-01: the hook's stderr alone, with no command line.
+        let blocked = |said: &str| {
+            serde_json::json!({
+                "type": "system", "subtype": "hook_response",
+                "hook_name": "PreToolUse:Bash", "hook_event": "PreToolUse",
+                "stdout": "", "stderr": said, "exit_code": 2, "outcome": "error"
+            })
+        };
+        let mut n = normalizer();
+        n.ingest(&shell_line("t1", "ls"));
+        n.refused("t1", "Denied by Tervin Rules: not here".into());
+        let events = n.ingest(&blocked("Denied by Tervin Rules: not here\n"));
+        assert!(events.is_empty(), "said twice: {events:?}");
+        assert!(n.hook_runs[0].is_tervin);
+
+        // Another hook that blocks the same call is still its own.
+        let events = n.ingest(&blocked("no writes to production"));
+        assert_eq!(kinds(&events), ["permission.denied"]);
+        assert!(!n.hook_runs[1].is_tervin);
     }
 
     /// Shape copied from a real session, not invented.

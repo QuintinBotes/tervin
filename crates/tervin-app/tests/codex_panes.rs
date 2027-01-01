@@ -1,7 +1,7 @@
 //! Which Codex session a pane has open (#1006), with a real shell on a real PTY.
 //!
-//! No real Codex is started: this test binary, copied to a file named `codex`, holds the lock files
-//! a real one was seen to hold on 2026-12-30.
+//! No real Codex is started: this test binary, copied to a file named `codex`, holds the files
+//! a real one was seen to hold on 2027-01-01.
 
 #![cfg(target_os = "macos")]
 
@@ -23,6 +23,7 @@ use tervin_core::{PaneId, SessionId};
 const PATIENCE: Duration = Duration::from_secs(30);
 const STAND_IN: &str = "TERVIN_CODEX_STAND_IN";
 const ONE: &str = "01a2c348-1977-7d83-9e15-43e4abe913f6";
+const DAY: &str = "sessions/2027/01/01";
 const TWO: &str = "01a265f3-6431-7b81-b34d-5a2e7b83274c";
 
 /// Not a test: what the copy named `codex` runs. A line opens the file it names, and `quit` ends it.
@@ -54,7 +55,9 @@ impl Pane {
     fn with(name: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         for home in ["home", "other"] {
-            std::fs::create_dir_all(folder.path().join(home).join("thread-writer-locks")).unwrap();
+            for held in [DAY, "thread-writer-locks"] {
+                std::fs::create_dir_all(folder.path().join(home).join(held)).unwrap();
+            }
         }
         let agent = folder.path().join(name);
         std::fs::copy(std::env::current_exe().unwrap(), &agent).unwrap();
@@ -121,6 +124,11 @@ impl Pane {
         locks.join(format!("{id}.lock"))
     }
 
+    fn rollout(&self, home: &str, id: &str) -> PathBuf {
+        let day = self.folder.path().join(home).join(DAY);
+        day.join(format!("rollout-2027-01-01T00-27-43-{id}.jsonl"))
+    }
+
     /// Have the stand-in open `path`, its `nth` file.
     fn holds(&self, path: &Path, nth: usize) {
         self.line(&path.display().to_string());
@@ -142,20 +150,24 @@ impl Drop for Pane {
 fn the_one_session_a_panes_codex_has_open_is_known_and_two_are_not() {
     let pane = Pane::with("codex");
     // Held by another process, this one: it is not the pane's.
-    let elsewhere = File::create(pane.lock("home", TWO)).unwrap();
+    let elsewhere = File::create(pane.rollout("home", TWO)).unwrap();
     assert_eq!(pane.open(), None, "a Codex that holds no session");
     drop(elsewhere);
 
     // An ordinary file of its home is no session.
     pane.holds(&pane.home().join("history.jsonl"), 1);
     assert_eq!(pane.open(), None);
+    // Nor are the two locks a real one holds before its first message.
     pane.holds(&pane.lock("home", ONE), 2);
+    pane.holds(&pane.lock("home", TWO), 3);
+    assert_eq!(pane.open(), None);
+    pane.holds(&pane.rollout("home", ONE), 4);
     assert_eq!(pane.open().as_deref(), Some(ONE));
     // The same one twice is one.
-    pane.holds(&pane.lock("home", ONE), 3);
+    pane.holds(&pane.rollout("home", ONE), 5);
     assert_eq!(pane.open().as_deref(), Some(ONE));
-    // As after `/new`.
-    pane.holds(&pane.lock("home", TWO), 4);
+    // As after `/new` and a message.
+    pane.holds(&pane.rollout("home", TWO), 6);
     assert_eq!(pane.open(), None, "one of two sessions was picked");
 
     pane.line("quit");
@@ -168,15 +180,15 @@ fn the_one_session_a_panes_codex_has_open_is_known_and_two_are_not() {
 #[test]
 fn a_session_in_another_codex_home_is_not_known() {
     let pane = Pane::with("codex");
-    pane.holds(&pane.lock("other", ONE), 1);
+    pane.holds(&pane.rollout("other", ONE), 1);
     assert_eq!(pane.open(), None);
     // Nor is one here beside it: which of them is on screen cannot be told.
-    pane.holds(&pane.lock("home", TWO), 2);
+    pane.holds(&pane.rollout("home", TWO), 2);
     assert_eq!(pane.open(), None);
 }
 
 #[test]
-fn a_lock_whose_name_is_no_uuid_is_not_a_session() {
+fn a_file_whose_name_ends_in_no_uuid_is_not_a_session() {
     let bare = ONE.replace('-', "");
     for name in [
         "--last",
@@ -184,7 +196,7 @@ fn a_lock_whose_name_is_no_uuid_is_not_a_session() {
         "01a2c348-1977-7d83-9e15-43e4abe913f6 x",
     ] {
         let pane = Pane::with("codex");
-        pane.holds(&pane.lock("home", name), 1);
+        pane.holds(&pane.rollout("home", name), 1);
         assert_eq!(pane.open(), None, "{name}");
     }
 }
@@ -192,7 +204,7 @@ fn a_lock_whose_name_is_no_uuid_is_not_a_session() {
 #[test]
 fn a_program_that_is_not_codex_has_no_codex_session() {
     let pane = Pane::with("claude");
-    pane.holds(&pane.lock("home", ONE), 1);
+    pane.holds(&pane.rollout("home", ONE), 1);
     assert_eq!(pane.open(), None);
 }
 
@@ -203,8 +215,8 @@ fn a_look_answers_for_each_live_pane_and_leaves_out_one_that_ended() {
     std::env::set_var("HOME", throwaway.path());
     let state = AppState::new().unwrap();
     let home = throwaway.path().canonicalize().unwrap().join("codex-home");
-    let locks = home.join("thread-writer-locks");
-    std::fs::create_dir_all(&locks).unwrap();
+    let day = home.join(DAY);
+    std::fs::create_dir_all(&day).unwrap();
     let agent = throwaway.path().join("codex");
     std::fs::copy(std::env::current_exe().unwrap(), &agent).unwrap();
 
@@ -240,9 +252,9 @@ fn a_look_answers_for_each_live_pane_and_leaves_out_one_that_ended() {
         &["--exact", "stand_in_codex", "--nocapture"],
     );
     let other = open("other", "/bin/sh", &["-c", "sleep 60; :"]);
-    let lock = locks.join(format!("{ONE}.lock"));
+    let rollout = day.join(format!("rollout-2027-01-01T00-27-43-{ONE}.jsonl"));
     (state.terminals)
-        .write(&codex, format!("{}\r", lock.display()).as_bytes())
+        .write(&codex, format!("{}\r", rollout.display()).as_bytes())
         .unwrap();
 
     let known = BTreeMap::from([
