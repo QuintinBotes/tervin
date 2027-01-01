@@ -113,13 +113,21 @@ struct Host {
 impl Host {
     async fn start() -> Self {
         let (cert, key) = certificate();
-        let tls = tokio_rustls::rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![CertificateDer::from_pem_slice(cert).unwrap()],
-                PrivateKeyDer::from_pem_slice(key).unwrap(),
-            )
-            .unwrap();
+        let tls = tokio_rustls::rustls::ServerConfig::builder_with_provider(Arc::new(
+            #[allow(
+                deprecated,
+                reason = "this server only has to be one reqwest can speak to"
+            )]
+            tokio_rustls::rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(cert).unwrap()],
+            PrivateKeyDer::from_pem_slice(key).unwrap(),
+        )
+        .unwrap();
         let tls = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let host = Self {

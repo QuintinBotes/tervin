@@ -548,13 +548,21 @@ mod tests {
             String::from_utf8_lossy(&made.stderr)
         );
         let read = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
-        let tls = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![CertificateDer::from_pem_slice(&read("cert")).unwrap()],
-                PrivateKeyDer::from_pem_slice(&read("key")).unwrap(),
-            )
-            .unwrap();
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+            #[allow(
+                deprecated,
+                reason = "this server only has to be one reqwest can speak to"
+            )]
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(&read("cert")).unwrap()],
+            PrivateKeyDer::from_pem_slice(&read("key")).unwrap(),
+        )
+        .unwrap();
         let tls = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = listener.local_addr().unwrap();
