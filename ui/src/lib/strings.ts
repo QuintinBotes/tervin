@@ -3593,6 +3593,7 @@ export const STRINGS = {
   "notices.volume.line": "Of this Mac's own volume. macOS gives Tervin no volume for its default sound.",
   // #1070: one project's own screens.
   "extras.name": "This project",
+  "extras.menu": "Screens in this project",
   "extras.line": "Which of Tervin's screens the open project has, and what its agents start with.",
   "extras.screens": "Screens in {project}",
   "extras.screens.line":

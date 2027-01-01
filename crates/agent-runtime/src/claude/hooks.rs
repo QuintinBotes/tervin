@@ -2985,6 +2985,7 @@ mod tests {
     fn stdin_for(event: &str) -> Value {
         match event {
             "TaskCompleted" => task_completed(),
+            "SessionEnd" => recorded_with("SessionStart", |v| v["hook_event_name"] = json!(event)),
             "" => recorded_with("Stop", |v| v["hook_event_name"] = json!("")),
             "SessionStart" | "PreToolUse" | "PermissionRequest" | "SubagentStart"
             | "SubagentStop" | "Stop" => recorded(event),

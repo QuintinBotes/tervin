@@ -853,7 +853,14 @@ describe("Pane layouts in the real window (spec 051)", () => {
     const task = answer.ok!;
     claim(task.worktree !== null && task.branch !== null, `the launch cut no worktree: ${JSON.stringify(task)}`);
 
-    await pressHandled("surface.board");
+    // A project Tervin has not seen before opens as a plain terminal (#1070), where the Board's
+    // chord belongs to the pane.
+    const { project } = await ipc<{ project: string | null }>("project_extras_get");
+    for (const extra of ["screen:board", "screen:review"]) await ipc("project_extras_set", { project, extra, on: true });
+    await browser.waitUntil(() => press("surface.board"), {
+      timeout: 15_000,
+      timeoutMsg: "the Board was switched on for this project and its chord still reached the pane",
+    });
     const control = await $(`[data-testid="board-card-${task.id}"] [data-testid="board-terminal"]`);
     await control.waitForDisplayed({ timeout: 20_000, timeoutMsg: "the launched Task's card offers no Open terminal" });
     const shell = await openBy(() => control.click(), "the card's Open terminal");
