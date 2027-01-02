@@ -7,11 +7,12 @@
  * the host reads the switch again at each request.
  */
 
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "./api";
 import { describeError, useWorkspace, type Surface, type WaitingItem } from "./store";
 
+/** `first` is on from before the window's first render until the first answer: see `main.tsx`. */
 export const useExtras = create<{ now: api.ProjectExtras | null; first: boolean }>()(() => ({ now: null, first: false }));
 
 /** What goes with each screen, by the id of its action or of its row in the palette. */
@@ -134,8 +135,6 @@ export function useProjectExtras(): void {
   const switches = useWorkspace((s) => s.projectSwitches);
   const surface = useWorkspace((s) => s.surface);
   const now = useExtras((s) => s.now);
-  // Before the first paint: a place that is off would be drawn and taken away again at every launch.
-  useLayoutEffect(() => useExtras.setState((s) => ({ first: !s.now })), []);
   useEffect(() => {
     // What the project before this one asks says nothing of this one.
     useExtras.setState((s) => (s.now ? { now: { ...s.now, services: [] } } : s));

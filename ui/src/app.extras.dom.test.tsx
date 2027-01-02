@@ -84,7 +84,7 @@ const places = () =>
 beforeEach(() => {
   installBrowserGaps();
   resetWorkspace();
-  useExtras.setState({ now: null });
+  useExtras.setState({ now: null, first: false });
   useWorkspace.setState({ surface: "terminal", hiddenWaiting: [], agentsRoleFilter: null, pendingApprovals: [], threads: {} });
 });
 
@@ -120,6 +120,7 @@ describe("a screen that is off", () => {
   it("a_place_is_not_drawn_at_a_launch_before_its_switch_was_read", async () => {
     let answer = (_: api.ProjectExtras) => {};
     vi.spyOn(api, "projectExtrasGet").mockImplementation(() => new Promise((done) => (answer = done)));
+    useExtras.setState({ first: true }); // As main.tsx does.
     await mountApp();
     const places = within(screen.getByTestId("sidebar"));
     expect(places.getByText("Terminal")).toBeTruthy();

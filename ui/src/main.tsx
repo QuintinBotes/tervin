@@ -30,6 +30,7 @@ import App from "./App";
 import "./design/fonts.css";
 import "./design/tailwind.css";
 import "./design/app.css";
+import { useExtras } from "./lib/extras";
 import { clearRendererAttempt } from "./lib/renderer";
 import {
   clearFileDropPreview,
@@ -308,6 +309,9 @@ uiLog("debug", "ui: bundle evaluated, mounting");
 
 // The remembered language first, or a Dutch window would draw one frame of English. English waits for nothing.
 void speakFirst().finally(() => {
+  // Or a place that is off would be drawn and taken away again at every launch. Not from an effect
+  // of App: the sidebar hears of that only after the first paint.
+  useExtras.setState({ first: true });
   ReactDOM.createRoot(root).render(
     // StrictMode double-invokes effects in development. The terminal effect is
     // written to tolerate that — it disposes its xterm instance and closes its PTY
