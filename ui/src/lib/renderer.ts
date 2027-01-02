@@ -250,8 +250,26 @@ export function chooseRenderer(): { mode: RendererMode; reason: string | null } 
  * reads it before the frame lands — which is every other pane in the same commit.
  */
 export function markRendererAttempt(mode: RendererMode): void {
+  attempting = mode;
   write(ATTEMPT_KEY, `${RUN_ID} ${mode}`);
+  // Still marked while the renderer is built, which a hidden page does at once and can die of.
+  if (document.hidden) setTimeout(followVisibility);
 }
+
+/** The attempt whose first frame has not been seen. */
+let attempting: RendererMode | null = null;
+
+/**
+ * A hidden page is given no frames, so one that is still owed says nothing of the renderer: a pane
+ * opened behind another window or a locked screen, and quit unseen, put every later launch on the
+ * slow one. The mark is off while the page is hidden and on again before the frame that shows it.
+ */
+function followVisibility(): void {
+  if (attempting === null) return;
+  if (document.hidden) remove(ATTEMPT_KEY);
+  else write(ATTEMPT_KEY, `${RUN_ID} ${attempting}`);
+}
+globalThis.document?.addEventListener("visibilitychange", followVisibility);
 
 /**
  * Confirm the current renderer works. Called after the first painted frame.
@@ -259,6 +277,7 @@ export function markRendererAttempt(mode: RendererMode): void {
  * Until this runs, the attempt marker is what makes the next launch fall back.
  */
 export function clearRendererAttempt(): void {
+  attempting = null;
   remove(ATTEMPT_KEY);
 }
 

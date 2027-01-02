@@ -84,7 +84,7 @@ const places = () =>
 beforeEach(() => {
   installBrowserGaps();
   resetWorkspace();
-  useExtras.setState({ now: null });
+  useExtras.setState({ now: null, first: false });
   useWorkspace.setState({ surface: "terminal", hiddenWaiting: [], agentsRoleFilter: null, pendingApprovals: [], threads: {} });
 });
 
@@ -115,6 +115,20 @@ describe("a screen that is off", () => {
     expect(rows("specs").join()).toMatch(/Specs/);
     expect(rows("stashes").join()).toMatch(/Stashes/);
     expect(rows("open thread").join()).toMatch(/claude-1/);
+  });
+
+  it("a_place_is_not_drawn_at_a_launch_before_its_switch_was_read", async () => {
+    let answer = (_: api.ProjectExtras) => {};
+    vi.spyOn(api, "projectExtrasGet").mockImplementation(() => new Promise((done) => (answer = done)));
+    useExtras.setState({ first: true }); // As main.tsx does.
+    await mountApp();
+    const places = within(screen.getByTestId("sidebar"));
+    expect(places.getByText("Terminal")).toBeTruthy();
+    expect(places.queryByText("Board")).toBeNull();
+
+    await act(async () => answer(without("screen:review")));
+    expect(places.getByText("Board")).toBeTruthy();
+    expect(places.queryByText("Review")).toBeNull();
   });
 
   it("a_hidden_screens_chord_reaches_the_terminal", async () => {

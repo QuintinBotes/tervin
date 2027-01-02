@@ -2492,13 +2492,27 @@ from 156, 213, 130, 131, 176 and 130 ms to what stands above
 **Memory for one pane with 10,000 lines**, as `footprint` counts it, twenty seconds after the last line: Tervin
 213 MB over its five processes (141 of them the page), Ghostty 82 MB in one.
 
+That is the release build behind a locked screen, where its page draws nothing. With the page drawing, by the e2e
+build, and with more terminals of 10,000 lines each:
+
+| Terminals | Tervin | Ghostty | Terminal.app |
+|---|---|---|---|
+| 1 | 510 MB | 82 MB | 102 MB |
+| 10 | 927 MB | 498 MB | 229 MB |
+| 30 | 1296 MB | 1422 MB | 518 MB |
+
+Tervin's are tabs of one window and the sum of its own process and three of WebKit's; the other two opened a window
+for each, and Ghostty was allowed 100 MB of scrollback a window so that it kept every line. One run each. Tervin
+starts six times heavier, which is the web view and its graphics process (236 MB, and 249 with 30), and adds about 27
+MB a terminal to Ghostty's 46. A few hundred MB is the price of the web view and is not a defect with an issue of its own.
+
 What this does not cover:
 
 - **The screen was locked.** Tervin's row is the e2e build, whose page counts as visible and draws; whether the
   other two drew is not known, and if they did not it flatters them.
 - **The time from a key to its glyph was not measured**, in any of the three. It takes a screen recording, and none
   was made.
-- **Memory with 10 and 30 panes was not taken**, nor Terminal.app's.
+- **Memory with the terminals side by side** in one window was not taken, in any of the three.
 
 ## A process that holds an agent (#911)
 

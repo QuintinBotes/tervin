@@ -5827,7 +5827,9 @@ background that vanishes silently is a setting somebody spends an afternoon look
 
 **Renderer fallback survives a GPU crash.** A marker is written before WebGL is created and cleared only
 after a frame paints; a surviving marker on next launch steps down `webgl → dom`. Without
-it, a driver crash makes the app permanently unopenable.
+it, a driver crash makes the app permanently unopenable. A hidden page is given no frames, so the marker is off while
+the page is hidden and back on before the frame that shows it: a pane opened behind a locked screen, and quit before
+anybody saw it, is not a crash (`a_hidden_page_that_was_quit_before_it_was_seen_is_not_read_as_a_crash`).
 
 The ladder had three rungs until xterm.js 6.0.0 and the middle one was a 2D canvas. It went because
 upstream removed it rather than because it was judged unnecessary: `@xterm/addon-canvas` published

@@ -72,6 +72,7 @@ const RAIL_MENU = "w-auto";
 export function Sidebar({ keymap }: { keymap: Keymap }) {
   const s = useWorkspace();
   const extras = useExtras((e) => e.now);
+  const first = useExtras((e) => e.first);
   const width = useSyncExternalStore(subscribeToResize, () => window.innerWidth);
   const rail = sidebarIsRail(width, s.railExpanded);
   const row = cn(ROW, rail && RAIL_ROW);
@@ -117,7 +118,7 @@ export function Sidebar({ keymap }: { keymap: Keymap }) {
         </div>
 
         <SidebarMenu className={cn("gap-0.5", rail && RAIL_MENU)}>
-          {SURFACES.filter((surface) => surface.primary && isDrawn(surface.id, s.surface, extras)).map((surface) => {
+          {SURFACES.filter((surface) => surface.primary && isDrawn(surface.id, s.surface, extras, first)).map((surface) => {
             const Icon = NAV_ICONS[surface.id];
             const badge = badgeFor(surface.id, counts);
             return (
